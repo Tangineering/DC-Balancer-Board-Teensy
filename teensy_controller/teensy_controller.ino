@@ -8085,7 +8085,7 @@ void hilWarmReset() {
 
     // ── Motor / drive controller ─────────────────────────────────────────────
     // The shared stop primitive: zeroes v_setpoint and the manual-motor state, clears the PI
-    // accumulator, resets the Youla drive controller's 5 states and sends 0 A. It touches no
+    // accumulator, resets the Youla drive controller's states and sends 0 A. It touches no
     // power-path switch, which is why it is safe here.
     haltMotorOutput();
 
@@ -9893,7 +9893,7 @@ void haltMotorOutput() {
     pi_motor_accum      = 0.0f;
     targetMotorTorque   = 0.0f;
     // fw v10: the Youla-H drive controller's state is the same class of hazard as
-    // pi_motor_accum, only larger — its 5 states encode recent i_cmd history through an exact
+    // pi_motor_accum, only larger — its states encode recent i_cmd history through an exact
     // integrator, so carrying them across a run means the first motorControl() tick of the
     // next run commands current from the previous run's history rather than from live error.
     // This is the SINGLE reset site for every profile start on the velocity path: 'D', 'T',

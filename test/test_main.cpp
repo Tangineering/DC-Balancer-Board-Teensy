@@ -340,7 +340,7 @@ static void reset_test_state() {
     shareHandoffPrevRatio = droopSlew_prev;
 
     // fw v10: Youla-H drive (velocity) controller state (drive_controller.h + wrapper). Zeroes
-    // the 5-state Hanus vector, the held output, and back-dates the Ts gate -- the same helper
+    // the Hanus state vector (DRIVE_CTRL_NSTATES; 4 = 3 + 1 since the 2026-11-20 C-04 law, 5 before), the held output, and back-dates the Ts gate -- the same helper
     // resetDriveControlState() the firmware itself calls at every reset site (haltMotorOutput(),
     // setManualMotorVelocity() entry edge, Idle->Run).
     resetDriveControlState();
@@ -16948,7 +16948,7 @@ static void test_youla_wrapper_gating() {
 static void test_drive_controller_coeff_pinning() {
     test_group("drive_controller_coeffs.h: pinned constants (fw v10)");
     check(DRIVE_CTRL_TS_US == 2000, "drive ctrl: DRIVE_CTRL_TS_US == 2000 (500 Hz, VESC UART floor)");
-    check(DRIVE_CTRL_NSTATES == 5, "drive ctrl: DRIVE_CTRL_NSTATES == 5 (Hanus realization)");
+    check(DRIVE_CTRL_NSTATES == 4, "drive ctrl: DRIVE_CTRL_NSTATES == 4 (Hanus realization, 3 + 1 states: C-04 law, tol 5e-5)");
     check(DRIVE_CTRL_NSOS == 2, "drive ctrl: DRIVE_CTRL_NSOS == 2 (cross-check biquads)");
     check(fabsf(DRIVE_CTRL_I_MIN - (-12.0f)) < 1e-6f, "drive ctrl: DRIVE_CTRL_I_MIN == -12.0 A (regen rail)");
     check(fabsf(DRIVE_CTRL_I_MAX - 12.0f) < 1e-6f, "drive ctrl: DRIVE_CTRL_I_MAX == +12.0 A (drive rail)");
@@ -16970,7 +16970,7 @@ static void test_drive_controller_coeff_pinning() {
         if (!std::isfinite(DRIVE_CTRL_L[i][0])) lFinite = false;
         if (DRIVE_CTRL_L[i][0] != 0.0f) lNonzero = true;
     }
-    check(lFinite, "drive ctrl: DRIVE_CTRL_L is finite in all 5 entries (fw v18 conditioning gain)");
+    check(lFinite, "drive ctrl: DRIVE_CTRL_L is finite in all DRIVE_CTRL_NSTATES entries (fw v18 conditioning gain)");
     check(lNonzero, "drive ctrl: DRIVE_CTRL_L is not the degenerate all-zero vector (a zeroed L "
                      "silently disables anti-windup entirely)");
 }
@@ -17000,7 +17000,7 @@ static void test_drive_controller_state_is_double() {
 }
 
 static void test_drive_controller_ac_identity() {
-    test_group("drive_controller_coeffs.h: AC == AD - BD*CD/DD (25 entries)");
+    test_group("drive_controller_coeffs.h: AC == AD - BD*CD/DD (all NSTATES x NSTATES entries)");
     float worst = 0.0f;
     for (int i = 0; i < DRIVE_CTRL_NSTATES; i++) {
         for (int j = 0; j < DRIVE_CTRL_NSTATES; j++) {
@@ -17010,7 +17010,7 @@ static void test_drive_controller_ac_identity() {
             if (err > worst) worst = err;
         }
     }
-    check(worst < 2e-6f, "drive ctrl: AC == AD - BD*CD/DD within 2e-6 over all 25 entries");
+    check(worst < 2e-6f, "drive ctrl: AC == AD - BD*CD/DD within 2e-6 over all NSTATES x NSTATES entries");
 }
 
 static void test_drive_controller_replay_small() {

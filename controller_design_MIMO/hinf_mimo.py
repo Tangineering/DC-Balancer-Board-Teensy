@@ -446,6 +446,12 @@ def hinfsyn_dgkf(P, gmin=1e-3, gmax=1e4, tol=1e-3, backoff=1.05, verbose=False):
             return None
         if np.min(np.linalg.eigvalsh(X)) < -1e-6*max(1.0, np.max(np.abs(X))):
             return None
+        # X spans ~15 decades on the drive plant (max|X| ~ 6e11, min eig ~ 2e-4), so the
+        # test above, relative to max|X|, admits the indefinite X of gamma < gamma_opt
+        # (min eig down to -1e6).  Repeat it on the Jacobi-scaled X (unit diagonal).
+        dX = np.sqrt(np.maximum(np.abs(np.diag(X)), np.finfo(float).tiny))
+        if np.min(np.linalg.eigvalsh(X/np.outer(dX, dX))) < -1e-6:
+            return None
         # Y-ARE (dual): R = C2n' C2n - g^-2 C1' C1
         Y, oky = care_hinf(Ay.T, np.hstack([C2n.T, C1.T]),
                            np.concatenate([np.ones(py), -g*g*np.ones(pz)]), Qy)

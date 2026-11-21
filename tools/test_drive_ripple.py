@@ -103,11 +103,12 @@ def synth_ripple_csv(path, scenario, coeffs, t_end=None, mutate=None):
 # 1. The header parser
 # ─────────────────────────────────────────────────────────────────────────
 
-def test_repo_header_parses_to_a_five_state_two_ms_law():
+def test_repo_header_parses_to_a_four_state_two_ms_law():
+    # 3 + 1 states (remainder + integrator) since the 2026-11-20 C-04 law (tol 5e-5); 5 before.
     c = dr.repo_drive_coeffs()
-    assert c["NSTATES"] == 5 and c["TS_US"] == 2000
-    assert len(c["AD"]) == 5 and all(len(r) == 5 for r in c["AD"])
-    assert len(c["BD"]) == len(c["CD"]) == len(c["L"]) == 5
+    assert c["NSTATES"] == 4 and c["TS_US"] == 2000
+    assert len(c["AD"]) == 4 and all(len(r) == 4 for r in c["AD"])
+    assert len(c["BD"]) == len(c["CD"]) == len(c["L"]) == 4
     assert c["I_MAX"] == 12.0 and c["I_MIN"] == -12.0
     # state 0 is the integrator in this realization (the simulator relies on it)
     assert c["AD"][0][0] == 1.0 and all(v == 0.0 for v in c["AD"][0][1:])
