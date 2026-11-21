@@ -1,6 +1,19 @@
 /*
  * teensy_controller.ino — Scale Car DC Balancer Board, Rev 20260622
  *
+ * fw v38 (2026-11-20, PENDING FLASH) - THE C-04 DRIVE LAW (thesis decision D-353 Final Drive Law).
+ *   The only change is the generated drive_controller_coeffs.h; no Run-path code, pin, wire, BLG
+ *   or frame change. controller_design_MIMO/synthesize_drive_siso.py now uses the normalized
+ *   weight set C-04 (WC 3.8, Wp dc 1000, Wd makeweight(0.05, 35, 3), Wu makeweight(0.0242,
+ *   5100, 1.25)) and a balanced-truncation tolerance of 5e-5 (was 1e-5). gamma_opt 0.8216
+ *   (fw v37 weights: 8.197), gamma used 0.8627. The law has 3 + 1 states (DRIVE_CTRL_NSTATES
+ *   5 -> 4; NSOS stays 2, the second section first-order); kI 50.5958 (fw v37 50.6411). It
+ *   reproduces the fw v37 loop: crossover 6.55 rad/s, PM 58.1 deg, worst-corner ||S|| 1.478,
+ *   step 0->2 m/s 1.624 s / 11.6 %, law difference 0.45 % from the fw v37 header.
+ *   hinf_mimo.try_gamma repeats its X >= 0 test on the Jacobi-scaled X, so the gamma bisection
+ *   cannot return a false gamma near gamma = 1 (fw v37 outputs byte-identical with the patch).
+ *   Ledger row 38 of docs/firmware-versions.md.
+ *
  * fw v37 REV 2 (2026-11-04) - THE 'J' SESSION TRIP GUARDS + THE CHARGER-FEED HARDWARE GATE.
  *   FW_VERSION stays 37 (the fw v28 rev convention). Incident: docs/boost-bringup-debug.md
  *   2026-11-04 "First Ag105 commissioning session (`J` `1`)", logs/ML0227: with the Ag105 fed from
@@ -4278,7 +4291,8 @@ void encDirCommitTick() {
 // firmware that produced it, printed at boot and in the State-98 'S' status.
 // 0 is reserved for "pre-versioning" (logs PS0001–TP0005 and earlier).
 // fw v37 = fw v35 + the WC = 12 drive law + the State-98 'J' key (fw v36 excluded, never flashed).
-#define FW_VERSION 37
+// fw v38 = fw v37 rev 2 + the C-04 drive law (3 + 1 states, D-353 Final Drive Law).
+#define FW_VERSION 38
 
 #ifndef BENCH_TEST
 #define BENCH_TEST 1
