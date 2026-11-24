@@ -1,5 +1,31 @@
 # Work queue — updated post round 2026-09-02 (Ag105 η = 0.88, η-era DP/SDP, MPC live, campaigns B and C analysed, physics review closed, session closed out)
 
+## 0m. Drive reference feedforward (2026-11-23) - prototype on fw v38, firmware implementation open
+
+Record: `docs/drive_ff_prototype.md` (design note, section 7 = open items); prototype commit `adc47c1` on branch
+`claude/drive-ff` (`USE_DRIVE_FEEDFORWARD`, default OFF, so the default build is fw v38 bit-for-bit). Study:
+`controller_design_MIMO/drive_ff_study.py` + `figures/drive_ff_study_output.txt`. Design: 2-DOF reference feedforward
+on a shaped reference (rate limit 2.0 m/s^2, 20 ms filter, acceleration = the filter's exact slope), feedback error
+against the reference delayed by Td_est(v); L = P*C and the 1x ripple rejection unchanged. Simulation (nominal plant):
+step overshoot <= 1.3 % (fw v38 8.9-22.5 %), UDDS 50 Hz RMS error 0.0024 m/s (fw v38 0.0050), braking peak -6.3 A
+(fw v38 -12 A). Every plant constant is `TODO(calibrate)`; nothing measured on the bench or the HIL rig.
+
+- [ ] 1. **HIL drive legs with the feature ON** (`ems-drive-cycle`, `ems-y-b30-v1`, `drive-ripple-meas`,
+      `drive-ripple-force`, `pi-silence`) against the fw v38 baseline; confirm the ripple-leg 1x currents are
+      unchanged and the step overshoot falls as simulated.
+- [ ] 2. **BLG field for the feedforward current** (`driveFf_iFF`, and the delayed reference `driveFf_vErrRef`) before
+      the bench evaluation - BLG version bump + decoder; or rule that offline reconstruction is enough.
+- [ ] 3. **Bench calibration with fw v38 as the A/B control:** `DRIVE_FF_K_F` (ETA_DT), the braking-side force per
+      amp (design note section 4.4), `DRIVE_FF_F_C` (warm vs cold), `DRIVE_FF_B_EFF`, `DRIVE_FF_M_EFF`,
+      `DRIVE_FF_GAIN`. Feeds from the friction test procedure (`docs/bench_friction_test_procedure_20261123.md`).
+- [ ] 4. **Verify the delayed reference against the real estimator** (the simulation's measurement delay is the
+      same Td_est model the firmware compensates, so its benefit is a best case).
+- [ ] 5. **Generate the feedforward constants from `plant_mimo.py`** into `drive_controller_coeffs.h` (never
+      hand-edited) so the model and the firmware cannot diverge.
+- [ ] 6. **Firmware implementation (orchestrated-feature, fw v39 candidate):** after items 1-5, enable the
+      feedforward by default (or behind a State-98 / Pi toggle - operator ruling), bump `FW_VERSION`, ledger row,
+      self-review, all four test targets, Teensy compile; then flash and the bench A/B.
+
 ## 0l. fw v37 noise round (2026-11-05) - share-ratio noise, firmware noise actions
 
 Record: `docs/reviews/noise_fw37_2026-11-05/README.md` (bag `rosbag_sdp_2026-11-05_20-09-52`, fw v37 rev 2, vs
