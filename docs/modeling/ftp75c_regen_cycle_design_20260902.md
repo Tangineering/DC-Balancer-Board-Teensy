@@ -483,9 +483,15 @@ ignores the charger settle and lag, and in the form the simulator will actually 
 | Chopper burn, outside windows | 0.499 J | 0.499 J |
 | Peak `I_charge` | 0.1464 A | 0.1242 A |
 
-The realizable fraction is 70.7 %. The 0.5 s settle plus the 0.4 s lag cost roughly 0.9 s at the
-head of each of nine windows, which is why windows 3 and 4 (0.599 s each) deliver essentially
-nothing and are retained only so that the switch and path coverage exists.
+The measured realizable fraction is **0.63**. Campaign `hil_report_20260902_220604` delivered
+0.734–0.737 C per cycle to the pack on all five `ems-ftp75c-*` legs, against approximately 1.17 C
+from the offline walk. The cause is the window-length distribution: four of the six measured
+`REGEN_ENABLE` windows last 1.0–1.6 s, against roughly 0.9 s of Ag105 dead time. `ETA_REGEN` and
+the VESC clip do not cause the shortfall (`docs/HIL_PLANT.md` §4.8, `docs/HIL_SCENARIOS.md`). The
+modelled fraction of Table 6 is 70.7 % (7.793 J of 11.026 J) and is superseded by the
+measurement. The 0.5 s settle plus the 0.4 s lag cost roughly 0.9 s at the head of each of nine
+modelled windows, which is why windows 3 and 4 (0.599 s each) deliver essentially nothing and are
+retained only so that the switch and path coverage exists.
 
 `AG105_I_MAX` = 2.5 A is never approached. The peak `I_charge` of 0.124 A is 5.0 % of the ceiling,
 so the Ag105 cap is not a binding constraint anywhere on this cycle. The VESC clip is the binding
@@ -902,5 +908,7 @@ the two sets differ by the lead times, the minimum-window drop and the threshold
 Section 5 states that the regen term "closes the DP regen divergence". It reduces it. The
 bound now earns the same braking credit the run earns, which removes the systematic term,
 but the Ag105 settle and ramp still cost roughly the first 0.9 s of every window, and the
-realizable fraction of §4.5 (70.7 %) is the residual. That residual is disclosed on every
-walk that carries the credit.
+realizable fraction of §4.5 is the residual. That fraction measured 0.63 on campaign
+`hil_report_20260902_220604` (0.734–0.737 C per cycle against the walk's approximately 1.17 C;
+four of six windows last 1.0–1.6 s against roughly 0.9 s of Ag105 dead time), against the
+modelled 70.7 %. That residual is disclosed on every walk that carries the credit.

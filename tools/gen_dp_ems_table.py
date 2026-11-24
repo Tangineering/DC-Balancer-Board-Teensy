@@ -2470,6 +2470,19 @@ def main(argv=None):
     except ValueError as exc:
         ap.error(str(exc))
 
+    # THE OVERWRITE REFUSAL RUNS BEFORE THE SOLVE (WQ-028).  It used to run
+    # after the solve and the full summary print, so a refused run spent the
+    # solve time and printed a complete report for a table it then did not
+    # write.  It depends only on --out / --scenario / --force, so it can be
+    # decided here.  --dry-run writes nothing and is therefore not refused.
+    # The check before the write below is kept as a backstop for a file that
+    # appears while the solve runs.
+    out = args.out or default_table_path(args.scenario)
+    if not args.dry_run and os.path.exists(out) and not args.force:
+        print("[dp] REFUSING to overwrite %s - pass --force" % out,
+              file=sys.stderr)
+        return 2
+
     duration = float(meta["duration_s"])
     dt = float(args.stage_dt)
     try:
@@ -2703,7 +2716,7 @@ def main(argv=None):
               file=sys.stderr)
         return 2
 
-    out = args.out or default_table_path(args.scenario)
+    # Backstop only: the primary refusal ran before the solve (see above).
     if os.path.exists(out) and not args.force:
         print("[dp] REFUSING to overwrite %s - pass --force" % out,
               file=sys.stderr)

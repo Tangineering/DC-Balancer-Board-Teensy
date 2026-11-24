@@ -10228,13 +10228,13 @@ SDP_ALPHA_SCENARIOS = tuple(sorted(
 # because the alpha-sweep legs must carry the SAME drain as `ems-sdp` (they are
 # the same stimulus by construction) and a second inline tuple would be a
 # second place for the list to go stale.
-# ⚠️ TWO OFFLINE MIRRORS of this list exist and are NOT updated by this file:
-#   tools/gen_dp_ems_table.py  SOC_BAND_DRAIN_SCENARIOS
-#   tools/ems_walk.py          _SIM_SOC_BAND_DRAIN_SCENARIOS
-# Neither needs the alpha legs today — no DP table is solved for them and no
-# walk is run on them — but an offline walk of an `ems-sdp-alpha-*` scenario
-# would model HALF its demand until they are extended.  ems_walk.py already
-# reports the coverage gap rather than assuming it away.
+# TWO OFFLINE MIRRORS of this list exist, and BOTH DERIVE FROM THIS TUPLE
+# (since d941170, 2026-09-03), so neither can go stale against it:
+#   tools/gen_dp_ems_table.py  SOC_BAND_DRAIN_SCENARIOS = tuple(sim.SOC_BAND_DRAIN_SCENARIO_NAMES)
+#   tools/ems_walk.py          _sim_drain_scenarios(sim) returns the same tuple
+# A name added here therefore reaches the DP generator and the walk with no
+# second edit (the alpha legs included).  ems_walk.py still reports any gap
+# between a loaded generator's list and this one rather than assuming none.
 # `ems-mpc` / `ems-mpc-det` (2026-09-02) share `ems-soc-band`'s stimulus OBJECT
 # and are ranked against `ems-soc-band` and `ems-dp-replay` on the `cycle61-mpc`
 # frontier tuple, so they MUST carry the identical load — the B2 defect of

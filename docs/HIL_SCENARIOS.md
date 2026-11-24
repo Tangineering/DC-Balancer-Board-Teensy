@@ -1291,6 +1291,29 @@ fraction as a `mpc-det`-versus-`mpc-sto` difference was wrong.
   sample: a run that admits nothing is legitimate, and the arm exists so that
   run is self-describing rather than indistinguishable from one that committed
   24 stages).
+- **The leg ends Run on ONE source, and no check scores the end topology.**
+  The last single-source commit is never restored before the State 2 to State 1
+  transition at about 58.0 s, and the bus stays single-source through Idle to
+  the end of the record (61.0 s). The source depends on the plan polarity.
+  Measured from the `switch` column of three campaigns:
+  - Campaign `hil_report_20260903_063659` (campaign F, fw v26): the 22nd
+    exact-0.0 cut (57.4229 s) was never restored, and Run ended at 58.016 s
+    with `FC_BUS` LOW and the share loop idle.
+  - Campaign `hil_report_20260908_200836` (campaign I, fw v28 rev 6, linear
+    H2 map): an exact-0.0 cut at 53.4607 s, then a battery-only selector re-arm
+    at 54.18 s; Run ended at 58.022 s with `switch` 0x26 (`BT_BUS` HIGH,
+    `FC_BUS` LOW).
+  - Campaign `hil_report_20260909_095715` (campaign II, fw v28 rev 6, H-20
+    map): the plan polarity inverted, so an exact-1.0 cut at 53.427 s took
+    `BT_BUS` LOW and a fuel-cell-only selector re-arm followed at 54.18 s; Run
+    ended at 58.003 s with `switch` 0x25 (`FC_BUS` HIGH, `BT_BUS` LOW).
+    `ems-mpc-det` ends Run in the same 0x25 topology on that campaign (58.021 s).
+
+  The end topology is therefore expected and benign on this leg. Under fw v28
+  the selector observables (`sel_armed`, `sel_fc`) clear in Idle, but the bus
+  switches do not change. The operator item "the FC-only re-arm persisting to
+  Run exit" covers whether a single-source arm should be released at Run exit;
+  this section records the behaviour and does not decide it.
 
 #### ems-mpc-cross (200 s, any engine, EMS `mpc-sto`)
 

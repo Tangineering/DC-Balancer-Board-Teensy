@@ -82,6 +82,35 @@ def test_refuses_to_overwrite_without_force(tmp_path, capsys):
     assert "REFUSING to overwrite" in err
 
 
+def test_overwrite_refusal_precedes_the_solve(tmp_path, capsys, monkeypatch):
+    """WQ-028: a refused overwrite must not solve or print the summary.
+
+    The refusal used to run after the solve and the full report.  The solve
+    entry point is replaced by a tripwire, so a refusal that still solves
+    raises here instead of returning 2."""
+    out = tmp_path / "a.csv"
+    out.write_text("existing\n", encoding="utf-8")
+
+    def _tripwire(*_a, **_k):
+        raise AssertionError("prepare_problem() ran on a refused overwrite")
+
+    monkeypatch.setattr(gen, "prepare_problem", _tripwire)
+    rc = gen.main(_COARSE_ARGV + ["--out", str(out)])
+    assert rc == 2
+    cap = capsys.readouterr()
+    assert "REFUSING to overwrite" in cap.err
+    assert "[dp] scenario" not in cap.out
+    assert "OPTIMAL" not in cap.out
+    assert out.read_text(encoding="utf-8") == "existing\n"
+
+
+def test_dry_run_is_not_refused_by_an_existing_table(tmp_path):
+    out = tmp_path / "a.csv"
+    out.write_text("existing\n", encoding="utf-8")
+    assert gen.main(_COARSE_ARGV + ["--out", str(out), "--dry-run"]) == 0
+    assert out.read_text(encoding="utf-8") == "existing\n"
+
+
 def test_force_allows_overwrite(tmp_path):
     out = str(tmp_path / "a.csv")
     assert gen.main(_COARSE_ARGV + ["--out", out]) == 0
