@@ -426,6 +426,40 @@ old board model to the 20260622 board, so the next reader sees the hardware delt
 
 ---
 
+## Planning: the work queue (work-queue kit, since 2026-11-23)
+
+**Outstanding work lives in `docs/WORK_QUEUE.md`**: one self-contained `WQ-NNN` item per unit of
+work, written so an execution agent can act on the item text alone. Finished work lives in
+`docs/WORK_COMPLETED.md`. Add items with the `work-queue-add` skill; run rounds with
+`work-queue-run`; size-L code items run through `orchestrated-feature` (repo specifics in its
+`PROJECT.md`); models per `.claude/skills/work-queue-run/MODELS.md`. Never mark an item done in
+the queue — `work-queue-run` archives it. Queue edits are their own `queue:` commits.
+
+- **Registers.** `docs/DECISIONS.md` (`D-`), `docs/OPEN_QUESTIONS.md` (`Q-`), `docs/IDEAS.md`
+  (`I-`), `docs/ADJUDICATIONS.md`. The `D-` numbering is shared with
+  `hardware/charger_evm_r8/LAYOUT_DECISIONS.md` (operator ruling 2026-11-23). A `blocked:user`
+  item names its `Q-`; an answer becomes a `D-` row; an idea becomes work only through a decision.
+  Execution agents log their own choices as `Claude (proposed)` rows.
+- **Numbers and names.** Take every `WQ-`/`D-`/`Q-`/`I-` number from
+  `.venv_hil/Scripts/python.exe scripts/wq.py next` (it scans every branch; bare `python` is the
+  Windows Store stub); run `wq.py check` before every `queue:` commit. Every item has a 1–5 word
+  Title-Case name; in chat and reports always write ID and name together ("Q-15 Fuel Cell Voltage").
+- **Owner.** "The operator" and the kit's "owner" are Ricky. Content he must approve waits at
+  `blocked:owner-review` and is settled with `owner-review`. A marginal judgment inside delegated
+  authority may be settled with `adjudication` (it replaced the overnight decision pairs,
+  2026-11-23); the result is a `Claude (adjudicated)` row he ratifies later.
+- **Env.** Items carry `Env: any | bench | hil-rig | pi` — the vehicle Teensy/H-20/scope, the HIL
+  Teensy + simulator host, and the Raspberry Pi are owner-machine environments.
+- **Ownership.** The `.ino` and `test/` are one unit: firmware items never run in parallel, and a
+  firmware round bumps `FW_VERSION` once. Agent-editable hub files (append-only, one block per item):
+  `README.md`, `PLAN.md`, `docs/firmware-versions.md`, `OVERNIGHT_LOG.md`, the registers.
+  `CLAUDE.md` is not one: agents propose its text in their report.
+- **Legacy queue.** The pre-2026-11-23 queue is frozen at
+  `docs/archive/WORK_QUEUE_legacy_2026-11-23.md`; a citation like "WORK_QUEUE 0f-15" refers to it,
+  and `docs/WORK_QUEUE_CROSSWALK.md` maps each legacy anchor to its new ID.
+
+---
+
 ## Standard practice: post-implementation self-review
 
 **After completing any feature or change to the firmware, perform a self-review before
