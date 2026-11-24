@@ -142,15 +142,23 @@ static inline void driveControllerReset() {
     driveCtrl_uUnsat = 0.0f;
 }
 
-// One controller update (call once per DRIVE_CTRL_TS_US tick).
-//   e — velocity error (v_setpoint − v_actual), m/s
+// One controller update with a reference FEEDFORWARD current (call once per DRIVE_CTRL_TS_US tick).
+//   e   — velocity error (shaped reference − v_actual), m/s
+//   uff — feedforward current, A. Computed from the REFERENCE only (never from v_actual), so it
+//         does not change the loop transfer P·C, the margins or the rotation-band |C·S|.
 // Returns the clamped motor current command in AMPS.
-static inline float driveControllerStep(float e) {
+//
+// The feedforward is added BEFORE the clamp, and the Hanus term conditions on the clamped SUM:
+// dCond = clamp(u_fb + uff) − (u_fb + uff). If the feedforward alone used up the headroom and
+// the clamp acted only on the feedback part, the feedback states would wind up against a limit
+// they do not see. With uff = 0 this is bit-identical to the fw v18–v38 step (x + 0.0 == x).
+static inline float driveControllerStepFF(float e, float uff) {
     // Output first: u depends on the CURRENT state, and the state update below needs the
     // clamped u. Accumulate in double — see the precision note.
     double u = (double)DRIVE_CTRL_DD * (double)e;
     for (int j = 0; j < DRIVE_CTRL_NSTATES; j++)
         u += (double)DRIVE_CTRL_CD[0][j] * driveCtrl_x[j];
+    u += (double)uff;
 
     // The PRE-clamp output, kept in DOUBLE. fw v18 makes this load-bearing: the state
     // update below needs (u_clamped − u_unsat), and it must be the double value. Using the
@@ -190,4 +198,9 @@ static inline float driveControllerStep(float e) {
     for (int i = 0; i < DRIVE_CTRL_NSTATES; i++) driveCtrl_x[i] = xNext[i];
 
     return (float)u;
+}
+
+// The fw v18–v38 feedback-only step (no feedforward). Bit-identical to the pre-feedforward code.
+static inline float driveControllerStep(float e) {
+    return driveControllerStepFF(e, 0.0f);
 }

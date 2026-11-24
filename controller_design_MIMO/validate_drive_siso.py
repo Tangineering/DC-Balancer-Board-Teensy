@@ -77,7 +77,7 @@ I_MIN = find_scalar("DRIVE_CTRL_I_MIN")
 I_MAX = find_scalar("DRIVE_CTRL_I_MAX")
 DD = find_scalar("DRIVE_CTRL_DD")
 
-record("parse: DRIVE_CTRL_NSTATES == 5", NSTATES == 5, f"got {NSTATES}")
+record("parse: DRIVE_CTRL_NSTATES == 4 (3 + 1, C-04 law)", NSTATES == 4, f"got {NSTATES}")
 record("parse: DRIVE_CTRL_I_MIN/I_MAX == +-12.0", I_MIN == -12.0 and I_MAX == 12.0,
        f"I_MIN={I_MIN} I_MAX={I_MAX}")
 record("parse: DRIVE_CTRL_TS_US == 2000", TS_US == 2000, f"got {TS_US}")

@@ -10,7 +10,8 @@ Pipeline (mirrors controller_design/synthesize_controller.py @ 51b8962; every
 stage gate-checked, non-zero exit on any failure):
   1. G22 at the nominal OP/params (plant_mimo.drive_plant -- single source of truth).
   2. Mixed-sensitivity weights (Wp corner WC; the papers' 24 rad/s target bandwidth is the
-     historical reference -- fw v37 deliberately sits BELOW it at WC = 12, see the ladder);
+     historical reference -- the loop deliberately sits BELOW it since fw v37, see the ladder
+     and the 2026-11-20 C-04 re-weighting block);
      hinfsyn_dgkf on AugPlantMIMO (1x1 blocks).  Crossover gate = the operator's 5-30 rad/s
      noise/tracking band.
   3. Youla-H scalar DC correction: Y_YH = Y_H/T_H(0); rebuild Gc_YH.
@@ -230,39 +231,61 @@ WC_TARGET = 24.0          # rad/s, the papers' driver-model bandwidth (the TARGE
 # tracking (settle 1.03 -> 1.62 s, overshoot 4.9 -> 11.6 %); the drive cycles ramp at
 # <= 0.3-1 m/s^2, which a ~1 Hz loop should follow with modest lag — UNQUANTIFIED here, to be
 # measured in the v37 A/B (UDDS ramp lag, RegenTest decel; planning §9.1).
-# ONLY WC WAS CHANGED, but Wd's break follows it BY CONSTRUCTION (WD_WC = 2.5*WC below:
-# 150 -> 30 rad/s), so the T-rolloff weight moved down with the Wp corner; Wu, Wp's DC gain,
-# the plant and every other setting are unchanged.  The crossover band gate in
-# §2 is RE-SCOPED (not deleted) to the operator's noise/tracking band, 5-30 rad/s, and the
-# §7c rotation-band gate is ADDED so a re-tune back into the band trips.
-WC = 12.0                 # rad/s, Wp corner (fw v37; was 60.0 for fw v10..v35 -- ladders above)
-WP_DC = 1e4               # S weight DC gain (integral-like low-frequency demand)
+# In the fw v37 round ONLY WC WAS CHANGED, and Wd's break followed it by construction
+# (WD_WC = 2.5*WC then: 150 -> 30 rad/s); Wu, Wp's DC gain, the plant and every other setting
+# were unchanged.  The crossover band gate in §2 is RE-SCOPED (not deleted) to the operator's
+# noise/tracking band, 5-30 rad/s, and the §7c rotation-band gate is ADDED so a re-tune back
+# into the band trips.
+#
+# RE-WEIGHTING 2026-11-20 (weight set C-04, thesis decision D-353 Final Drive Law; hand-off
+# WQ030_FIRMWARE_HANDOFF.md Sections 4 and 8).  SUPERSEDES the fw v37 weight VALUES, not the
+# fw v37 loop: every ladder above is kept as the record of how the loop shape was chosen.
+# The fw v37 weights (WC = 12, WP_DC = 1e4, Wd = makeweight(0.5, 2.5*WC, 40),
+# Wu = makeweight(0.25, 300, 12.5)) give gamma_opt 8.197: the specification is shaped and
+# not met.  C-04 is the normalized weight set that reproduces the fw v37 closed loop with
+# gamma_opt 0.8216 (gamma used 0.8627 at the 1.05 back-off), so each weighted bound holds.
+# Measured against the fw v37 run: every loop quantity within 0.5 %, crossover 6.554 rad/s,
+# PM 58.10 deg (58.09), law difference 0.45 % from the fw v37 header.  Changes:
+#   WC      12     -> 3.8      (unit-magnitude frequency of Wp)
+#   WP_DC   1e4    -> 1000
+#   WD_WC   2.5*WC -> 35.0     (a FIXED value; the tie to WC is removed -- with the tie the
+#                               Wd frequency would move to 9.5 rad/s, a different design)
+#   Wd      makeweight(0.5, WD_WC, 40)  -> makeweight(0.05, WD_WC, 3.0)
+#   Wu      makeweight(0.25, 300, 12.5) -> makeweight(0.0242, 5100, 1.25)
+# The rounded values are part of the specification: WC +-0.005 moves the crossover by
+# 0.083 %, and WU_WC 5000 in place of 5100 raises the law difference from 0.005 to 0.023.
+# The same round sets the balanced-truncation tolerance to 5e-5 (§4) for a 3 + 1 state law.
+# It REQUIRES the Jacobi-scaled X >= 0 test in hinf_mimo.try_gamma (added in the same
+# commit): without it the gamma bisection can accept an indefinite X near gamma = 1 and
+# return a false gamma_opt.  Check after every run: gamma used / gamma_opt = 1.05.
+WC = 3.8                  # rad/s, Wp unit-magnitude frequency (C-04; 12.0 in fw v37, 60.0 in fw v10..v35)
+WP_DC = 1000.0            # S weight DC gain (C-04; 1e4 through fw v37)
 
 Wp = strictly_proper_2nd_order_weight(WP_DC, WC)
-# Wd break at 2.5x the Wp corner.  DEVIATION from the papers' 18 rad/s break: that
-# number is tied to THEIR plant/bandwidth pairing; placing the T-rolloff weight BELOW
-# the S-weight corner makes Wp and Wd contend over the same decade, inflating gamma
-# and collapsing the achieved crossover.  2.5x preserves the papers' INTENT (T rolled
-# off just above crossover) at this plant's bandwidth.
-WD_WC = 2.5*WC      # follows WC by construction: 150 rad/s at WC = 60 (fw v10..v35), 30 at WC = 12 (fw v37)
-Wd = makeweight(0.5, WD_WC, 40.0)
+# Wd break: FIXED at 35 rad/s (C-04), no longer 2.5x the Wp corner.  DEVIATION from the
+# papers' 18 rad/s break: that number is tied to THEIR plant/bandwidth pairing; placing the
+# T-rolloff weight BELOW the S-weight corner makes Wp and Wd contend over the same decade,
+# inflating gamma and collapsing the achieved crossover.  35 rad/s keeps the papers' INTENT
+# (T rolled off just above the 6.55 rad/s crossover).  History: 2.5*WC = 150 rad/s at
+# WC = 60 (fw v10..v35), 30 rad/s at WC = 12 (fw v37).
+WD_WC = 35.0        # rad/s, fixed (C-04); do NOT re-tie to WC
+Wd = makeweight(0.05, WD_WC, 3.0)
 # Wu on Y = Gc*S [A per m/s].  Y(0) is unbounded (integrator) so only the in-band /
-# HF shape matters.  dc = 0.25 allows ~4.0 A/(m/s) in band -- on a 0.5 m/s-scale error
-# that is ~2.0 A of proportional effort, well inside the +-12 A clamp; hf = 12.5 forces Y
-# down past the 300 rad/s break (papers' Y-weight break).  TIGHTENED 2026-08-16b from
-# (0.15, 300, 7.5).  The previous round loosened Wu to buy back bandwidth lost to the
-# calibrated plant's smaller DC gain; that round the gain came back up (via K_v) and
-# the plant acquired real sensor delay, so effort must be re-restrained instead: rolling
-# the controller off harder is what keeps the 12 ms low-speed estimator corner damped.
-# The direction of this change IS the physics of the round -- delay is paid for with
-# effort, not with gain.
+# HF shape matters.  C-04 (2026-11-20): Wu = makeweight(0.0242, 5100, 1.25), the normalized
+# weight that reproduces the fw v37 control effort; the achieved in-band |C| is 24.7-28.1
+# A/(m/s) over the rotation band (§7c) and the high-frequency gain is the header's DD.
+# HISTORY (fw v10..v37 weight, makeweight(0.25, 300, 12.5), gamma >> 1): dc = 0.25 was
+# chosen to allow ~4.0 A/(m/s) in band and hf = 12.5 to force Y down past the 300 rad/s
+# break (papers' Y-weight break); TIGHTENED 2026-08-16b from (0.15, 300, 7.5) because the
+# plant acquired real sensor delay, so effort was re-restrained: rolling the controller off
+# harder is what keeps the 12 ms low-speed estimator corner damped.
 # D = hf != 0 => D12 full column rank (AugPlantMIMO asserts this).
-WU_DC, WU_WC, WU_HF = 0.25, 300.0, 12.5
+WU_DC, WU_WC, WU_HF = 0.0242, 5100.0, 1.25
 Wu = makeweight(WU_DC, WU_WC, WU_HF)
 
 print("\n= 2. Weights + H-inf (DGKF) ==")
 print(f"  Wp = strictly_proper_2nd_order_weight(dc={WP_DC:g}, wc={WC:g} rad/s)")
-print(f"  Wd = makeweight(0.5, {WD_WC:g}, 40)   [papers' break scaled -> 2.5*Wp corner]")
+print(f"  Wd = makeweight(0.05, {WD_WC:g}, 3)   [C-04: fixed break, not tied to the Wp corner]")
 print(f"  Wu = makeweight({WU_DC}, {WU_WC:g}, {WU_HF:g})")
 
 P = AugPlantMIMO(G22, Wp, Wu, Wd)
@@ -301,7 +324,7 @@ print(f"  achieved S/T crossover ~ {wc_H:.2f} rad/s;  ||S||inf = {hinf_norm(S_H)
 # demand a look rather than passing silently.  The LOWER bound is the one that matters and
 # is unchanged: below ~12 rad/s the drive loop is slower than the papers' driver model.
 # RE-SCOPED 2026-11-04 (fw v37): 12-30 -> 5-30 rad/s, and renamed.  The fw v37 rung
-# (WC = 12, wc 6.55 rad/s) is deliberately BELOW the papers' 12 rad/s floor: the operator
+# (WC = 12 then, wc 6.55 rad/s; the C-04 weights keep that crossover) is deliberately BELOW the papers' 12 rad/s floor: the operator
 # traded tracking bandwidth for rotation-band current noise (ladder at WC above).  The band
 # is now the operator's NOISE/TRACKING band.  Lower bound 5.0 rad/s sits just under the
 # WC = 8 rung (5.05 rad/s), which fails the quiescent-tail gates (slow convergence), so a runaway re-tune
@@ -352,7 +375,12 @@ gate("kI sign consistent with loop sign (positive v-error -> positive current)",
 gate("stable remainder is stable", Gs_full.is_stable(),
      f"max Re(p) = {np.max(eigvals(Gs_full.A).real):.3e}")
 
-Gs_red, hsv = balanced_truncate(Gs_full, order=None, tol=1e-5)
+# Relative Hankel-singular-value tolerance 5e-5 (was 1e-5 through fw v37; D-353, 2026-11-20).
+# With the C-04 weights the fourth relative HSV is 4.10e-5 (the mode of the zero-pole pair
+# at the Wd pole) and the third is 5.76e-2, so 5e-5 keeps THREE remainder states: a 3 + 1
+# state discrete law (remainder + integrator), DRIVE_CTRL_NSTATES = 4.  Every tolerance
+# between 4.2e-5 and 5.7e-2 gives the same law; 1e-5 would keep the fourth state (4 + 1).
+Gs_red, hsv = balanced_truncate(Gs_full, order=None, tol=5e-5)
 
 
 def Gc_freq(Gs, w_):
@@ -364,7 +392,8 @@ def relerr_of(Gs):
     return float(np.max(np.abs(Gc_freq(Gs, w) - full)/np.maximum(np.abs(full), 1e-12)))
 
 
-# target <= 4 states (2 biquads), matching the shipped firmware realization budget
+# budget <= 4 remainder states (2 biquads): the firmware realization ceiling.  A fallback
+# only -- the 5e-5 tolerance above already retains 3 (2 SOS sections, the second first-order).
 if Gs_red.n > 4:
     cand, _ = balanced_truncate(Gs_full, order=4)
     if relerr_of(cand) < 2e-2:
@@ -665,13 +694,14 @@ class BiquadController:
 #
 #   the NON-INTEGRAL branch of the Youla-H drive controller has a low-frequency gain
 #   of Gs_red(0) = <printed below> A per (m/s) of error (745 A/(m/s) as synthesized
-#   2026-08-16).  With the +-12 A actuator that branch ALONE saturates at
-#   |e| > I_CLAMP/Gs_red(0) ~ 16 mm/s, so on a 2 m/s step the lag states of the biquad
-#   cascade wind up just as hard as the integrator does.  Back-calculating only the
-#   integrator therefore does NOT de-wind the controller: measured with BiquadController
-#   the 0->2 m/s step leaves a -0.48 m/s standing error and a 22 mm/s peak-to-peak limit
-#   cycle (both gate failures).  The inline figures here are indicative -- the values the
-#   run actually measured are printed by §8/§8c and written to drive_siso_metrics.txt.
+#   2026-08-16; 134.1 A/(m/s) for the C-04 law of 2026-11-20).  With the +-12 A actuator
+#   that branch ALONE saturates at |e| > I_CLAMP/Gs_red(0) (~16 mm/s in 2026-08; 89.5 mm/s
+#   for C-04), so on a 2 m/s step the lag states of the biquad cascade wind up just as
+#   hard as the integrator does.  Back-calculating only the integrator therefore does NOT
+#   de-wind the controller: measured with BiquadController the 0->2 m/s step leaves a
+#   standing error and a limit cycle (-0.48 m/s / 22 mm/s in 2026-08; -0.033 m/s / 2.6 mm/s
+#   for C-04; both gate failures).  The inline figures here are indicative -- the values
+#   the run actually measured are printed by §8/§8c and written to drive_siso_metrics.txt.
 #
 # The sims below therefore use HANUS CONDITIONING on the state-space realization of
 # the SAME controller (self-conditioned form; Hanus/Kinnaert/Henrotte 1987):
@@ -1775,19 +1805,34 @@ plant is still a near-integrator.
 
 ── weights (plan §3, drive channel; papers' philosophy, target bandwidth {WC_TARGET:g} rad/s) ──
 Wp = strictly_proper_2nd_order_weight(dc = {WP_DC:g}, wc = {WC:g} rad/s)
-Wd = makeweight(0.5, {WD_WC:g}, 40)
+Wd = makeweight(0.05, {WD_WC:g}, 3)
 Wu = makeweight({WU_DC}, {WU_WC:g}, {WU_HF:g})
 
 DEVIATION 1 (Wd break).  The papers' Wd break is 18 rad/s.  Placing the T-rolloff
 weight BELOW the Wp corner makes Wp and Wd contend over the same decade, inflating
-gamma and collapsing the achieved crossover.  Break set to 2.5x the Wp corner, which
-preserves the papers' intent (T rolled off just above crossover).
+gamma and collapsing the achieved crossover.  Break FIXED at {WD_WC:g} rad/s (weight set C-04,
+2026-11-20), which preserves the papers' intent (T rolled off just above crossover).  Through
+fw v37 the break was tied to the Wp corner (2.5*WC: 150 rad/s at WC = 60, 30 rad/s at WC = 12);
+the tie is removed.
 
 DEVIATION 2 (Wp corner above the target).  On this plant the achieved S/T crossover
-lands consistently BELOW the Wp corner (gamma_opt >> 1 throughout: the specs are being
-shaped, not met).  Wp is therefore cornered above the target: 60 rad/s for fw v10..v35;
-this run WC = {WC:g} rad/s (fw v37, deliberately BELOW the 24 rad/s target — see the FW v37
-LADDER paragraph).
+lands consistently BELOW the Wp corner with the fw v10..v37 weights (gamma_opt >> 1
+throughout: the specs are shaped, not met).  Wp was therefore cornered above the target:
+60 rad/s for fw v10..v35, then 12 rad/s for fw v37 (deliberately BELOW the 24 rad/s target —
+see the FW v37 LADDER paragraph).  This run uses the NORMALIZED weight set C-04
+(WC = {WC:g} rad/s, gamma_opt < 1 — see the C-04 paragraph), which keeps the fw v37 loop.
+
+WEIGHT SET C-04 (2026-11-20, thesis decision D-353 Final Drive Law).  The fw v37 weights
+(WC = 12, Wp dc 1e4, Wd = makeweight(0.5, 30, 40), Wu = makeweight(0.25, 300, 12.5)) give
+gamma_opt 8.197.  C-04 (WC = {WC:g}, Wp dc {WP_DC:g}, Wd = makeweight(0.05, {WD_WC:g}, 3),
+Wu = makeweight({WU_DC}, {WU_WC:g}, {WU_HF:g})) reproduces the fw v37 closed loop within 0.5 % in
+every loop quantity with gamma_opt 0.8216, so each weighted bound holds.  The law differs
+from the fw v37 header by 0.45 %.  The ladders below are kept as the record of how the loop
+shape was chosen; their WC, Wd and Wu values are the fw v10..v37 weights, not this run's.
+The balanced-truncation tolerance is 5e-5 (1e-5 through fw v37): the fourth relative Hankel
+singular value is 4.10e-5 and the third 5.76e-2, so three remainder states are kept and the
+discrete law has 3 + 1 states (fw v37: 4 + 1).  The solver's X >= 0 test is repeated on the
+Jacobi-scaled X (hinf_mimo.try_gamma); gamma used / gamma_opt must read 1.05.
 
 LADDER RE-RUN 2026-08-16b on the ESTIMATOR plant.  The previous ladder (and the one
 before it) is VOID: the estimator delay adds phase at crossover and the K_v re-centring
@@ -1831,14 +1876,14 @@ crossover only, Wu unchanged.  Only WC varied (current plant; |C*S| ratio to WC 
     WC=40 -> wc 13.70, PM 52.6, PM@0.5 43.2, ||S|| 2.203, step 1.122 s / 6.1 %,  ratio 0.88 0.78 0.74 0.73
     WC=24 -> wc 10.08, PM 55.2, PM@0.5 48.3, ||S|| 1.774, step 1.282 s / 8.1 %,  ratio 0.66 0.54 0.50 0.49  (old 12-30 band only)
     WC=18 -> wc  8.38, PM 56.5, PM@0.5 50.7, ||S|| 1.626, step 1.404 s / 9.5 %,  ratio 0.55 0.44 0.40 0.39  (old 12-30 band only)
-    WC=12 -> wc  6.55, PM 58.1, PM@0.5 53.6, ||S|| 1.478, step 1.624 s / 11.6 %, ratio 0.41 0.33 0.29 0.28  <- CHOSEN (fw v37)
+    WC=12 -> wc  6.55, PM 58.1, PM@0.5 53.6, ||S|| 1.478, step 1.624 s / 11.6 %, ratio 0.41 0.33 0.29 0.28  <- CHOSEN (fw v37; loop kept by C-04)
     WC= 8 -> wc  5.05,                                    step 1.918 s / 13.9 %, ratio 0.31 0.24 0.21 0.20  (quiescent-tail gates FAIL)
-CHOICE (fw v37): WC={WC:g}, Wu({WU_DC}, 300, {WU_HF}) — the lowest rung passing every stability,
+CHOICE (fw v37): WC=12, Wu(0.25, 300, 12.5) — the lowest rung passing every stability,
 robustness, anti-windup and replay gate.  WC = 8 fails the step / regen "quiescent tail"
 gates (tail p-p over the last 0.5 s of the 5 s sims 5.3e-5 / 5.1e-5 m/s vs the 1e-5
 criterion): SLOW CONVERGENCE inside the sim window, not hunting — its 48-dwell rail sweep
-is clean.  ONLY WC was changed; Wd's break follows it by construction (WD_WC = 2.5*WC:
-150 -> {WD_WC:g} rad/s).  The rotation-band reduction is entirely |C|: |S| there went from
+is clean.  In that round ONLY WC was changed; Wd's break followed it by construction
+(WD_WC = 2.5*WC then: 150 -> 30 rad/s).  The rotation-band reduction is entirely |C|: |S| there went from
 0.933 / 1.259 / 1.372 / 1.376 (WC = 60) to the values in the rotation-band section — UP at
 2.1 Hz.  The tracking cost (step settle 1.03 -> 1.62 s, overshoot 4.9 -> 11.6 %) is a
 nominal-plant sim figure; the drive-cycle tracking lag is UNQUANTIFIED here and is to be

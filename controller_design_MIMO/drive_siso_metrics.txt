@@ -64,20 +64,35 @@ wrong shape, not merely the wrong number.  The Youla-H correction stays tiny bec
 plant is still a near-integrator.
 
 ── weights (plan §3, drive channel; papers' philosophy, target bandwidth 24 rad/s) ──
-Wp = strictly_proper_2nd_order_weight(dc = 10000, wc = 12 rad/s)
-Wd = makeweight(0.5, 30, 40)
-Wu = makeweight(0.25, 300, 12.5)
+Wp = strictly_proper_2nd_order_weight(dc = 1000, wc = 3.8 rad/s)
+Wd = makeweight(0.05, 35, 3)
+Wu = makeweight(0.0242, 5100, 1.25)
 
 DEVIATION 1 (Wd break).  The papers' Wd break is 18 rad/s.  Placing the T-rolloff
 weight BELOW the Wp corner makes Wp and Wd contend over the same decade, inflating
-gamma and collapsing the achieved crossover.  Break set to 2.5x the Wp corner, which
-preserves the papers' intent (T rolled off just above crossover).
+gamma and collapsing the achieved crossover.  Break FIXED at 35 rad/s (weight set C-04,
+2026-11-20), which preserves the papers' intent (T rolled off just above crossover).  Through
+fw v37 the break was tied to the Wp corner (2.5*WC: 150 rad/s at WC = 60, 30 rad/s at WC = 12);
+the tie is removed.
 
 DEVIATION 2 (Wp corner above the target).  On this plant the achieved S/T crossover
-lands consistently BELOW the Wp corner (gamma_opt >> 1 throughout: the specs are being
-shaped, not met).  Wp is therefore cornered above the target: 60 rad/s for fw v10..v35;
-this run WC = 12 rad/s (fw v37, deliberately BELOW the 24 rad/s target — see the FW v37
-LADDER paragraph).
+lands consistently BELOW the Wp corner with the fw v10..v37 weights (gamma_opt >> 1
+throughout: the specs are shaped, not met).  Wp was therefore cornered above the target:
+60 rad/s for fw v10..v35, then 12 rad/s for fw v37 (deliberately BELOW the 24 rad/s target —
+see the FW v37 LADDER paragraph).  This run uses the NORMALIZED weight set C-04
+(WC = 3.8 rad/s, gamma_opt < 1 — see the C-04 paragraph), which keeps the fw v37 loop.
+
+WEIGHT SET C-04 (2026-11-20, thesis decision D-353 Final Drive Law).  The fw v37 weights
+(WC = 12, Wp dc 1e4, Wd = makeweight(0.5, 30, 40), Wu = makeweight(0.25, 300, 12.5)) give
+gamma_opt 8.197.  C-04 (WC = 3.8, Wp dc 1000, Wd = makeweight(0.05, 35, 3),
+Wu = makeweight(0.0242, 5100, 1.25)) reproduces the fw v37 closed loop within 0.5 % in
+every loop quantity with gamma_opt 0.8216, so each weighted bound holds.  The law differs
+from the fw v37 header by 0.45 %.  The ladders below are kept as the record of how the loop
+shape was chosen; their WC, Wd and Wu values are the fw v10..v37 weights, not this run's.
+The balanced-truncation tolerance is 5e-5 (1e-5 through fw v37): the fourth relative Hankel
+singular value is 4.10e-5 and the third 5.76e-2, so three remainder states are kept and the
+discrete law has 3 + 1 states (fw v37: 4 + 1).  The solver's X >= 0 test is repeated on the
+Jacobi-scaled X (hinf_mimo.try_gamma); gamma used / gamma_opt must read 1.05.
 
 LADDER RE-RUN 2026-08-16b on the ESTIMATOR plant.  The previous ladder (and the one
 before it) is VOID: the estimator delay adds phase at crossover and the K_v re-centring
@@ -121,14 +136,14 @@ crossover only, Wu unchanged.  Only WC varied (current plant; |C*S| ratio to WC 
     WC=40 -> wc 13.70, PM 52.6, PM@0.5 43.2, ||S|| 2.203, step 1.122 s / 6.1 %,  ratio 0.88 0.78 0.74 0.73
     WC=24 -> wc 10.08, PM 55.2, PM@0.5 48.3, ||S|| 1.774, step 1.282 s / 8.1 %,  ratio 0.66 0.54 0.50 0.49  (old 12-30 band only)
     WC=18 -> wc  8.38, PM 56.5, PM@0.5 50.7, ||S|| 1.626, step 1.404 s / 9.5 %,  ratio 0.55 0.44 0.40 0.39  (old 12-30 band only)
-    WC=12 -> wc  6.55, PM 58.1, PM@0.5 53.6, ||S|| 1.478, step 1.624 s / 11.6 %, ratio 0.41 0.33 0.29 0.28  <- CHOSEN (fw v37)
+    WC=12 -> wc  6.55, PM 58.1, PM@0.5 53.6, ||S|| 1.478, step 1.624 s / 11.6 %, ratio 0.41 0.33 0.29 0.28  <- CHOSEN (fw v37; loop kept by C-04)
     WC= 8 -> wc  5.05,                                    step 1.918 s / 13.9 %, ratio 0.31 0.24 0.21 0.20  (quiescent-tail gates FAIL)
 CHOICE (fw v37): WC=12, Wu(0.25, 300, 12.5) — the lowest rung passing every stability,
 robustness, anti-windup and replay gate.  WC = 8 fails the step / regen "quiescent tail"
 gates (tail p-p over the last 0.5 s of the 5 s sims 5.3e-5 / 5.1e-5 m/s vs the 1e-5
 criterion): SLOW CONVERGENCE inside the sim window, not hunting — its 48-dwell rail sweep
-is clean.  ONLY WC was changed; Wd's break follows it by construction (WD_WC = 2.5*WC:
-150 -> 30 rad/s).  The rotation-band reduction is entirely |C|: |S| there went from
+is clean.  In that round ONLY WC was changed; Wd's break followed it by construction
+(WD_WC = 2.5*WC then: 150 -> 30 rad/s).  The rotation-band reduction is entirely |C|: |S| there went from
 0.933 / 1.259 / 1.372 / 1.376 (WC = 60) to the values in the rotation-band section — UP at
 2.1 Hz.  The tracking cost (step settle 1.03 -> 1.62 s, overshoot 4.9 -> 11.6 %) is a
 nominal-plant sim figure; the drive-cycle tracking lag is UNQUANTIFIED here and is to be
@@ -169,29 +184,29 @@ never bind.  30 is still non-binding but within 1.4x of the reachable ceiling, s
 plant change that pushed the loop far past today's bandwidth would trip it.
 
 ── H-inf (DGKF, hinf_mimo.hinfsyn_dgkf on AugPlantMIMO 1x1 blocks) ──
-gamma_opt            = 8.1969
-gamma_used           = 8.6067
-||Tzw||inf           = 8.5932
+gamma_opt            = 0.8216
+gamma_used           = 0.8627
+||Tzw||inf           = 0.8613
 H-inf controller ord = 10
 
 ── Youla-H DC correction (papers' scalar recipe) ──
-T_H(0)               = 0.9991437714
-gain scale 1/T_H(0)  = 1.0008569623   (|1 - 1/T_H(0)| = 8.570e-04)
+T_H(0)               = 0.9991417242
+gain scale 1/T_H(0)  = 1.0008590131   (|1 - 1/T_H(0)| = 8.590e-04)
 Gc_YH raw order      = 32
 
 ── reduction / realization ──
-kI                   = 50.641056016   (sign gate: positive v-error -> positive current)
-remainder order      = 31 -> 4
-HSV (first 8)        = [5.4093e+01 1.5850e+01 3.0978e+00 2.9255e-03 3.7548e-04 2.2199e-05 1.2910e-05 4.2039e-06]
-reduced-vs-full relerr = 8.705e-03   (gate < 2e-2)
+kI                   = 50.595790326   (sign gate: positive v-error -> positive current)
+remainder order      = 31 -> 3
+HSV (first 8)        = [5.4297e+01 1.5888e+01 3.1277e+00 2.2259e-03 1.3249e-03 2.4425e-04 1.3538e-05 6.0572e-06]
+reduced-vs-full relerr = 9.837e-04   (gate < 2e-2)
 T(0) reduced         = 1.000000000000   (gate |T(0)-1| < 1e-9)
 
 ── loop shape / margins (nominal, reduced controller) ──
 S/T crossover        = 6.55 rad/s   (H-inf full order: 6.55)
-||S||inf nominal     = 1.1906
-||T||inf nominal     = 1.2754
+||S||inf nominal     = 1.1903
+||T||inf nominal     = 1.2753
 phase margin         = 58.1 deg at 6.55 rad/s
-delay margin         = 154.69 ms   (gate > 4 ms = 2*Ts)
+delay margin         = 154.73 ms   (gate > 4 ms = 2*Ts)
 gain margin          = 21.9 dB
 
 ── rotation band: current-noise gain |C*S| (NEW 2026-11-04, fw v37; §7c) ──
@@ -199,17 +214,17 @@ C = discrete controller at z = e^(jwTs); S = nominal continuous loop (reduced co
 Measurement noise n on v_actual maps to motor current as u = -C*S*n, so |C*S| is the
 A per (m/s) gain from the once-per-rev ripple to the current tone.
    f [Hz]  v [m/s]     |C|       |S|     |C*S|   v35 ref   ratio   (|C*S| with ZOH-discrete S, info)
-    2.089   1.00     28.073   1.1835    33.225     80.2   0.414   (33.463)
-    3.134   1.50     27.111   1.1888    32.231     99.0   0.326   (32.435)
-    4.600   2.20     25.737   1.1680    30.060    102.4   0.294   (30.197)
-    5.600   2.70     24.659   1.1485    28.322    100.2   0.283   (28.414)
+    2.089   1.00     28.096   1.1831    33.239     80.2   0.414   (33.477)
+    3.134   1.50     27.144   1.1886    32.263     99.0   0.326   (32.468)
+    4.600   2.20     25.788   1.1681    30.122    102.4   0.294   (30.259)
+    5.600   2.70     24.721   1.1488    28.399    100.2   0.283   (28.492)
 GATE: every ratio <= 0.5  (worst 0.414; reference = the shipped fw v10..v35
 WC = 60 rung, 80.2 / 99.0 / 102.4 / 100.2 A per (m/s), a constant).  NOMINAL PLANT ONLY.
 Worst corner of the 72-plant family (same C, S per corner; REPORTED, not gated):
-    2.089 Hz  worst |C*S| =   40.369  = 0.503x the nominal-plant reference
-    3.134 Hz  worst |C*S| =   39.712  = 0.401x the nominal-plant reference
-    4.600 Hz  worst |C*S| =   34.459  = 0.337x the nominal-plant reference
-    5.600 Hz  worst |C*S| =   30.966  = 0.309x the nominal-plant reference
+    2.089 Hz  worst |C*S| =   40.378  = 0.503x the nominal-plant reference
+    3.134 Hz  worst |C*S| =   39.760  = 0.402x the nominal-plant reference
+    4.600 Hz  worst |C*S| =   34.546  = 0.337x the nominal-plant reference
+    5.600 Hz  worst |C*S| =   31.063  = 0.310x the nominal-plant reference
 
 ── robustness ──
 corner family        = 24 drive_corners() x v0 in (0.5, 2.0, 5.0) m/s = 72 plants
@@ -232,9 +247,9 @@ VALIDITY FLOOR       = v0 >= 0.5 m/s.  Below it Td_est grows without bound
                        there.  Closing the velocity loop below the floor needs a wider delay
                        corner (paid for in bandwidth) or a gain schedule on v.
 continuous unstable  = 0
-worst ||S||inf cont. = 1.4783 at ({'K_v': 1.35, 'pole_factor': 0.5, 'tau_v': 0.005, 'Td_v': 0.004}, 0.5)
+worst ||S||inf cont. = 1.4779 at ({'K_v': 1.35, 'pole_factor': 0.5, 'tau_v': 0.005, 'Td_v': 0.004}, 0.5)
 discrete max |z|     = 0.9997
-worst ||S||inf disc. = 1.4934 at ({'K_v': 1.35, 'pole_factor': 0.5, 'tau_v': 0.005, 'Td_v': 0.004}, 0.5)
+worst ||S||inf disc. = 1.4930 at ({'K_v': 1.35, 'pole_factor': 0.5, 'tau_v': 0.005, 'Td_v': 0.004}, 0.5)
 
 ── bench-evidence gates (NEW 2026-08-16b; §6b) ──
 Td_est at design v0  = 3.990 ms, consuming 1.50 deg of phase at the achieved
@@ -248,12 +263,12 @@ Td_est at design v0  = 3.990 ms, consuming 1.50 deg of phase at the achieved
 
 ── discretization ──
 Ts                   = 2.0 ms (500 Hz motor channel)
-SOS sections         = 2  (discrete remainder order 4)
+SOS sections         = 2  (discrete remainder order 3)
 clamp                = +-12.0 A
 
 ── anti-windup (DEVIATION 3, forced by a measured property of this design) ──
-Gs_red(0)            = 133.7 A/(m/s)  -- the NON-INTEGRAL branch alone saturates the
-                       +-12 A actuator for |e| > 89.8 mm/s, so its lag states wind up
+Gs_red(0)            = 134.1 A/(m/s)  -- the NON-INTEGRAL branch alone saturates the
+                       +-12 A actuator for |e| > 89.5 mm/s, so its lag states wind up
                        independently of the integrator.
 shipped scheme       = integrator-only back-calculation (share_controller.h pattern).
                        Measured on the 0->2 m/s step: standing error -0.033 m/s and a
@@ -261,31 +276,31 @@ shipped scheme       = integrator-only back-calculation (share_controller.h patt
 AW boundary RE-RUN 2026-08-16 at the firmware clamp +-12 A (2026-08-15 operator
 decision; the previous run used +-20 A) and on the re-identified plant.  e_sat scales
 linearly with the clamp and inversely with Gs_red(0), and BOTH moved this round, so the
-boundary is re-measured rather than rescaled: e_sat = 89.8 mm/s.  Step-amplitude
+boundary is re-measured rather than rescaled: e_sat = 89.5 mm/s.  Step-amplitude
 scan of the SHIPPED integrator-only scheme (pass = final error < 1e-4 m/s AND tail
 p-p < 1e-5 m/s):
-    step  0.02 m/s: final err -1.131e-09 m/s, tail p-p 2.62e-09 m/s -> OK
-    step  0.05 m/s: final err -2.828e-09 m/s, tail p-p 6.56e-09 m/s -> OK
-    step  0.10 m/s: final err -5.656e-09 m/s, tail p-p 1.31e-08 m/s -> OK
-    step  0.20 m/s: final err -1.131e-08 m/s, tail p-p 2.62e-08 m/s -> OK
-    step  0.50 m/s: final err -1.041e-03 m/s, tail p-p 8.22e-05 m/s -> FAILS
-    step  1.00 m/s: final err -9.034e-03 m/s, tail p-p 7.13e-04 m/s -> FAILS
-    step  2.00 m/s: final err -3.298e-02 m/s, tail p-p 2.60e-03 m/s -> FAILS
+    step  0.02 m/s: final err -4.539e-09 m/s, tail p-p 2.70e-09 m/s -> OK
+    step  0.05 m/s: final err -1.135e-08 m/s, tail p-p 6.75e-09 m/s -> OK
+    step  0.10 m/s: final err -2.269e-08 m/s, tail p-p 1.35e-08 m/s -> OK
+    step  0.20 m/s: final err -4.539e-08 m/s, tail p-p 2.70e-08 m/s -> OK
+    step  0.50 m/s: final err -1.057e-03 m/s, tail p-p 8.34e-05 m/s -> FAILS
+    step  1.00 m/s: final err -9.091e-03 m/s, tail p-p 7.17e-04 m/s -> FAILS
+    step  2.00 m/s: final err -3.318e-02 m/s, tail p-p 2.62e-03 m/s -> FAILS
 VERDICT: integrator-only AW is CLEAN up to ~0.2 m/s steps and breaks from
 ~0.5 m/s.  It STILL fails the 0->2 m/s gate, so the Hanus form remains REQUIRED for
 this baseline -- the honest restatement is "needed for large transients", not "needed
 always".  Note the direction of travel: lowering the clamp 20 -> 12 A lowers e_sat
 proportionally and therefore moves this boundary DOWN, toward the small-signal end.
-scheme used          = Hanus CONDITIONING (general-L form, fw v18) on the 5-state
+scheme used          = Hanus CONDITIONING (general-L form, fw v18) on the 4-state
                        discrete realization:
                          u_unsat = Cd x + Dd e ; u = clamp(u_unsat)
-                         x[k+1]  = Ad x + Bd e + L (u - u_unsat),  Dd = 2.136687606e-01
+                         x[k+1]  = Ad x + Bd e + L (u - u_unsat),  Dd = 2.131730748e-01
                        The conditioning term is IDENTICALLY ZERO while unsaturated, so the
                        law is then exactly x[k+1] = Ad x + Bd e -- the linear controller.
                        Exactly equivalent to the biquad+integrator form when unsaturated
-                       (gated: max |diff| = 8.56e-10 A over an 100-sample sequence).
-                       L (shipped float32)  = [ 1.170035362e+00 -1.947814412e-02 -7.140161097e-02  2.096899040e-02 -5.722342848e-06]
-                       eig(Ad - L Cd)       = [-0.584832295  0.49999996   0.994431555  0.999665475  0.999694423]
+                       (gated: max |diff| = 6.09e-12 A over an 100-sample sequence).
+                       L (shipped float32)  = [ 1.172755957 -0.019546092 -0.071644947 -0.021232245]
+                       eig(Ad - L Cd)       = [-0.585375812  0.499999956  0.994426188  0.999695137]
 RETIRED fw v10-v17   = the Hanus SELF-conditioned special case L = Bd/Dd, i.e.
                          x[k+1] = (Ad - Bd Cd/Dd) x + Bd u/Dd
                        Its saturated-mode matrix AC = Ad - Bd Cd/Dd has eigenvalues equal to
@@ -299,10 +314,10 @@ RETIRED fw v10-v17   = the Hanus SELF-conditioned special case L = Bd/Dd, i.e.
                        the sweep below: fw v17 coefficients fail 14 of 48 dwells
                        (e = 8.25..11.75), fw v18 pre-fix 15 of 48.  The defect shipped from
                        fw v10 and was NOT a v18 regression.
-                       eig(AC) (the defect)  = [-1.          -0.584832338  0.994431556  0.999665465  0.999694424]
+                       eig(AC) (the defect)  = [-1.          -0.585375771  0.994426181  0.999695123]
 saturated-mode gates = (a) every OSCILLATORY (non-positive-real) eigenvalue of (Ad - L Cd)
                            must satisfy |lambda| < 1 - 0.001.
-                           Worst measured: 0.584832295.  Spectral radius 0.999694423
+                           Worst measured: 0.585375812.  Spectral radius 0.999695137
                            (the slow positive-real integrator mode -- exempt by design: a
                            decaying exponential cannot oscillate, and forcing it inward
                            destroys the integrator's conditioning memory).
@@ -314,13 +329,13 @@ saturated-mode gates = (a) every OSCILLATORY (non-positive-real) eigenvalue of (
                            (tol 1e-06 A).  Gate (a) alone is NOT sufficient and would
                            have passed the fw v18 pre-fix coefficients (max|eig(AC)| =
                            0.9999990, strictly inside the circle, and still limit-cycling).
-Teensy cost note     = this baseline needs a 5-state state-space realization, NOT the
+Teensy cost note     = this baseline needs a 4-state state-space realization, NOT the
                        shipped biquad cascade.  Phase-6 implementation-cost datapoint.
 
 ── time-domain (discrete, clamped, Hanus-conditioned general-L form) ──
 step 0->2 m/s : peak i = 12.000 A, 2% settle = 1.624 s,
-                overshoot = 11.6 %, final err = -4.07e-07 m/s,
-                tail p-p = 1.85e-06 m/s (no limit cycle)
+                overshoot = 11.6 %, final err = -7.55e-07 m/s,
+                tail p-p = 1.88e-06 m/s (no limit cycle)
                 NOTE: +-12 A gives a_max = K_F*K_v*I/m = 2.584 m/s^2, so 0->2 m/s
                 cannot physically take less than ~0.77 s however the loop is
                 shaped.  The 6.6 rad/s design bandwidth is a SMALL-SIGNAL spec; this is
@@ -336,21 +351,21 @@ step 0->2 m/s : peak i = 12.000 A, 2% settle = 1.624 s,
                 ramp and cruise-hold evidence, and the ramps are the optimistic half.  It
                 is also the safe direction — it costs settling time, not stability.
 regen 2->0 m/s: peak i = -12.000 A, on the -12 A rail 808 ms,
-                2% settle = 1.624 s, final v = 3.74e-07 m/s,
-                reverse excursion = -0.23230 m/s, tail p-p = 1.79e-06 m/s
+                2% settle = 1.624 s, final v = 7.23e-07 m/s,
+                reverse excursion = -0.23213 m/s, tail p-p = 1.81e-06 m/s
                 WINDUP GATE (redefined at the 2026-08-04 clamp change, retained here):
                 an ABSOLUTE excursion bound only looks meetable when the clamp is low
                 enough to rail-limit the transient and suppress the loop's own linear
                 undershoot, which makes it a measure of the clamp, not of windup.
                 The undershoot now
-                measured (-0.2323 m/s = 11.6 %) equals the step's 11.6 % overshoot and is
+                measured (-0.2321 m/s = 11.6 %) equals the step's 11.6 % overshoot and is
                 loop shaping, not windup.  The gate now compares the SATURATED event
                 against the SAME event with the clamp removed (linear undershoot
-                -0.4294 m/s): saturation must add no excursion.  Measured excess
+                -0.4292 m/s): saturation must add no excursion.  Measured excess
                 = -0.1971 m/s (negative = saturation REDUCED the excursion).
 
 ── artifacts ──
-drive_siso_coeffs.h        (shipped biquad format + the 5-state Hanus realization
+drive_siso_coeffs.h        (shipped biquad format + the 4-state Hanus realization
                             AD/BD/CD/DD/L, plus AC as an identity cross-check ONLY --
                             implementing with AC reintroduces the retired defect above;
                             DRIVE_CTRL_ prefix -- study copy)
@@ -374,7 +389,7 @@ figures/drive_siso_replay.csv  (200 unsaturated + 2500 saturated (e_in, u_out)
                             cuts that to 0.00 mA, and gates bound it.
                             TOLERANCES (MEASURED this run, shipped machine-readably as
                             DRIVE_REPLAY_<EPISODE>_TOL_A in drive_replay_vectors.h):
-                              'small' 1e-04 A  (firmware-path deviation 4.77e-04 mA)
+                              'small' 1e-04 A  (firmware-path deviation 2.38e-04 mA)
                               'regen' 0 mA   (2x the worst measured sensitivity,
                                                 rounded up)
                             Regen sensitivity breakdown:
@@ -385,7 +400,7 @@ figures/drive_siso_replay.csv  (200 unsaturated + 2500 saturated (e_in, u_out)
                             The regen figure is irreducible, not slack — the controller
                             makes 2 clamp-state transitions during the saturated
                             transient (2 ms sample rate, 545 A/(m/s) non-integral branch)
-                            and approaches the decision boundary to within 702.4 uA, so a
+                            and approaches the decision boundary to within 749.9 uA, so a
                             boundary sample always exists and one flipped decision is ~8 A
                             of state drive.  Deviation decays to 0.00 mA over the last
                             200 samples: boundary dither, not divergence.)
