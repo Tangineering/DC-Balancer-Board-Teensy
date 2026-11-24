@@ -64,7 +64,7 @@ updated: 2026-11-23
 | WQ-025 | Wall-Clock Test Flakes | Pin the adaptive hi-fi substep in every tight-tolerance test | P3 | M | queued | — | tooling |
 | WQ-026 | H-20 Design Note Corrections | Fold the phase-B corrections into the hydrogen-map documents | P3 | S | queued | — | docs |
 | WQ-027 | HIL Doc Line Citations | Replace stale file:line citations in three HIL documents | P3 | M | queued | — | docs |
-| WQ-028 | HIL Tooling Hygiene | Fix the stale drain-mirror banner and the campaign D-F documentation residue | P3 | S | queued | — | tooling |
+| WQ-028 | HIL Tooling Hygiene | Fix the stale drain-mirror banner and the campaign D-F documentation residue | P3 | S | claimed:round-20261123-1 | — | tooling |
 | WQ-029 | Share Span Tools Mirror | Mirror the fw v29 command-following share span in governor_model | P3 | M | blocked:user | — | tooling |
 | WQ-030 | Walk Cut Fidelity | Find why the walk cuts about 75x more often than the board | P3 | M | blocked:user | WQ-029 | ems |
 | WQ-031 | MPC Release Preview | Make the MPC single-source release preview and HOLD state source-aware | P3 | M | blocked:user | — | ems |
@@ -956,7 +956,7 @@ exists in the completion entry.
 
 ### WQ-028 HIL Tooling Hygiene — Fix the stale drain-mirror banner and the campaign D-F documentation residue
 
-- **Status:** queued · **Priority:** P3 · **Size:** S · **Track:** tooling · **Env:** any
+- **Status:** claimed:round-20261123-1 · **Priority:** P3 · **Size:** S · **Track:** tooling · **Env:** any
 - **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 7b-b5, 7b-b7, 7b-b9 finding F6)
 - **Depends on:** — · **Blocks:** —
 
