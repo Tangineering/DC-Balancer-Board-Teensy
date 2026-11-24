@@ -35,4 +35,6 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
-_(none yet)_
+Legacy work closed before 2026-11-23 is recorded in `docs/archive/WORK_QUEUE_legacy_2026-11-23.md`,
+`docs/firmware-versions.md` and `docs/WORK_QUEUE_CROSSWALK.md`. No legacy entry is back-filled here; the
+crosswalk lists each legacy closure as a proposal that awaits Ricky's ruling (D-99 Legacy Triage Depth).
