@@ -1,198 +1,264 @@
 ---
 name: orchestrated-feature
-description: Implement a code feature round through orchestrated subagents — spec with verified anchors, Opus implementer, independent Sonnet test-writer, parallel two-lens first-pass reviews (firmware safety/sequencing + correctness/test-fidelity, or the data-integrity/contract lens pair for tooling), fixes routed back to the original agents, then the orchestrator's own final review and test runs. Use for any multi-part code change in this repo — teensy_controller.ino (new feature, fault rework, control-semantics change) or the Python tooling (analysis pipeline, decoder, GUI, controller-design scripts) — especially when the user asks to "use agents", "orchestrate", or names Opus/Sonnet for the edits. Takes an argument for the planning gate — "plan-approval" (present the plan in plan mode and wait for user approval) or "direct" (plan inline and proceed immediately; the default).
+description: Implement a code change through orchestrated subagents — spec with verified anchors, an Opus implementer, an independent Sonnet test-writer, parallel two-lens first-pass reviews (Opus data-integrity/invariants/parity lens + Sonnet correctness/test-fidelity lens), fixes routed back to the original agents, then the orchestrator's own final review, the repo's checks, and its documentation pass. Use for any multi-part change to the product code — size-L work-queue items, or when the user asks to "use agents", "orchestrate", or names models for the edits. Takes an argument for the planning gate — "plan-approval" (present the plan in plan mode and wait for user approval) or "direct" (plan inline and proceed immediately; the default).
 ---
 
 # Orchestrated feature round
 
-Multi-agent implementation pipeline for code changes in this repo — firmware
-(`teensy_controller/teensy_controller.ino`) or Python tooling (stages written
-firmware-first; the "Non-firmware rounds" section says what swaps).
-Distilled from the fw v4 round (2026-08-12), where the pipeline caught 4 HIGH-severity
-integration bugs and one vacuous-test class that a single-pass implementation would have
-shipped, then corrected and extended against the transcripts of five earlier orchestrated
-rounds (2026-07-31 → 2026-08-11). The stage structure is the point: the safety reviewer
-found what the implementer missed *because* its lens was "who else touches this state",
-not "is this function correct".
+Multi-agent implementation pipeline for code changes in this repo. The stage
+structure is the point: an independent reviewer whose lens is "who else reads
+this value / which other code path must stay unchanged" finds what the
+implementer misses, because the implementer's lens is "is my function
+correct".
+
+**Read `PROJECT.md` (next to this file) before Stage 0.** It holds everything
+specific to this repo: where the code lives, the check commands, the
+invariants, the integration-surface checklist, any model overrides, and the
+failure-mode table. This file is the procedure; that file is the project. If
+a `PROJECT.md` section is still a placeholder, derive the answer from the
+repo's CLAUDE.md / README / CI config, use it for this round, and propose the
+filled-in text to the user at the end.
+
+## Models
+
+Every agent this skill dispatches runs on the model
+`.claude/skills/work-queue-run/MODELS.md` assigns to its role; the stages
+below name the default from that table. `PROJECT.md`'s "Model overrides"
+section is the only place a repo changes one, and it records why. The
+constraints that never move: the orchestrator (you) is never below Opus tier
+and never delegates adjudication or the final review; nothing that edits a
+file runs below Sonnet tier; the test writer and the correctness reviewer are
+**different agents** from the implementer and the integrity reviewer, on a
+different model unless `MODELS.md` rule 6 forces a substitution (say so in
+the report), so the independent check does not share the implementer's
+blind spots; review
+fixes go back to the agent that produced the artifact. Name the model beside
+every agent in the final report.
 
 ## Argument: planning gate
 
-- `plan-approval` — draft the plan, enter plan mode (EnterPlanMode), and present it for
-  explicit user approval before any agent is dispatched. Use when the change is
-  architecture-shaping, touches "What NOT to change" items, or the user asked to see the
-  plan first.
-- `direct` (default) — plan inline and proceed straight to dispatch. Use when the design
-  was already settled in discussion with the user.
+- `plan-approval` — draft the plan, enter plan mode (EnterPlanMode), and
+  present it for explicit user approval before any agent is dispatched. Use
+  when the change is architecture-shaping (a new single-source-of-truth
+  helper, a data or file-format change, a change to a user-visible default)
+  or the user asked to see the plan first.
+- `direct` (default) — plan inline and proceed straight to dispatch. Use when
+  the design was already settled with the user, or the user handed over a
+  work-queue item or feature list and is not watching.
 
-Either way, the plan is mandatory, and **even in `direct` mode post a short plan summary
-to the user before Stage-1 dispatch** — one earlier round fanned out three agents with the
-plan existing only inside their prompts, despite the user having asked to "plan out the
-work". The plan must be user-visible, not prompt-embedded.
+Either way the plan is mandatory, and **even in `direct` mode post a short
+plan summary to the user before Stage-1 dispatch**. The plan must be
+user-visible, not prompt-embedded.
 
-## Stage 0.5 (optional) — Research fan-out
+When this round executes a `docs/WORK_QUEUE.md` item, the item text is the spec's
+starting point: keep its anchors and its out-of-scope line verbatim, run the
+round in the orchestration session itself (agents cannot spawn agents), and
+end the round with the report block `work-queue-run` expects. The item gets
+the same worktree an S/M item would — `.claude/worktrees/wq-NNN` on branch
+`wq-NNN`, created as `work-queue-run` §3.1 says — because parallel items'
+branches are merged into the orchestration checkout mid-round and would
+collide with uncommitted edits there. The implementer and the test writer
+work only in that worktree and receive `BRIEF_RULES.md` with its path;
+reviewers read `git -C <worktree> diff HEAD`; after Stage 5 the orchestrator
+commits there as `WQ-NNN: …` and merges per `work-queue-run` §4. Outside a
+queue item (a feature the user hands over directly) the round works on the
+current checkout and leaves the tree uncommitted for the user.
 
-For open-ended rounds where the design depends on facts not yet in hand (datasheets,
-external tools, cross-domain constraints), fan out parallel domain-scoped research agents
-*before* writing the spec — one self-contained prompt per domain, background, while the
-orchestrator keeps working (baseline test runs, independent fixes). Synthesize selectively:
-extract the findings that change the spec; do not reconcile full transcripts. A research
-agent that hits a question outside its brief may spawn one follow-up agent. Skip this stage
-for well-scoped feature rounds.
+## Stage 0.5 (optional, runs before Stage 0 when needed) — Research fan-out
+
+For open-ended rounds where the design depends on facts not yet in hand
+(library or tool semantics, platform behavior, measured data properties),
+fan out parallel domain-scoped research agents before writing the spec —
+Sonnet per domain, Haiku for a lookup with a yes/no or one-value answer.
+Give each agent one self-contained prompt for its domain, run it in the
+background, and keep working (baseline test runs, independent fixes).
+
+Each research agent's contract:
+
+- Write prose findings to a scratch `research/<topic>.md` (synthesis
+  material, not a deliverable). Place each retrieved source file where
+  `PROJECT.md` says the repo keeps references, and register it there in the
+  same piece of work when the repo keeps an index.
+- Never write into the repo's documentation; the orchestrator synthesizes.
+- Quote the governing clause, equation, table cell or API statement
+  verbatim, with a page, section or URL cite. A summary of a source is not
+  a source.
+- Report what could NOT be obtained, so the spec can flag it `UNVERIFIED`
+  instead of inventing a value.
+
+Synthesize selectively: extract the findings that change the spec, and do
+not reconcile full transcripts. A research agent that meets a question
+outside its brief may spawn one follow-up agent. Skip this stage for
+well-scoped rounds whose every input is already read.
 
 ## Stage 0 — Spec with verified anchors (orchestrator, before any dispatch)
 
-1. Grep/read the firmware yourself and pin down: the exact constants, functions, line
-   anchors, **and enum/encoding/mapping values** each change touches; existing mechanisms
-   to mirror (e.g. the OV persistence filter as the template for a new filtered fault);
-   and which state machines / callers interact with the touched state. Verify every such
-   fact against source before it enters a prompt — an orchestrator brief once carried a
-   wrong `trap_phase` mapping (1/2/3 vs the firmware's 0/1/2) that only the agent's own
-   source check caught.
-2. **Enumerate the integration surface explicitly** — for every pin, flag, or arming term
-   the feature reads or writes, grep for EVERY OTHER writer and reader and put the list in
-   the spec. The fw v4 HIGHs (S1–S4) were all "another path writes this switch / feeds
-   this arming term" bugs; the spec described the new mechanism perfectly and its
-   neighbours not at all.
-3. **Cross-feature interaction check**: when the round changes more than one feature
-   sharing a code path, state in the spec which existing tests' or behaviors' inputs cross
-   into the OTHER new feature's domain. The fw v4 vacuous-test HIGH came from exactly this
-   gap — governor tests were renumbered for feature 1 at setpoints that feature 2's new
-   latch now intercepts.
-4. **Operator-interface conventions**: list the State-98 conventions any new mode must
-   obey — universal `X` stop, single-line command parsing, the 500 ms status readout, `Q`
-   exit semantics, logging lifecycle. The trapezoid round's only shipped gap (profile
-   ignored `X`) was a convention miss the user caught, not any review.
-5. State the invariants the change must preserve by name: §2 sequencing rules, back-feed
-   rule, last-source guard, one-shot actuation exactness, non-blocking fault path,
-   never-touch list (PIs, `share_controller_coeffs.h`).
-6. License judgment calls: tell the implementer to deviate where the spec conflicts with
-   an invariant, and to document every deviation with reasoning. (Two fw v4 spec errors —
-   the completion-restore gap and the State-99 drain conflict — were caught only because
-   the implementer was allowed to think, not transcribe.)
+1. Read the code yourself and pin down the exact functions, settings/config
+   keys, defaults, enums, line anchors, and the **existing mechanism to
+   mirror** — usually the most recent feature of the same class (`PROJECT.md`
+   lists known templates). Verify every fact against source before it enters
+   a prompt; an agent will trust it. A read-only Explore or Haiku agent may
+   locate things for you; it never decides anything.
+2. **Enumerate the integration surface explicitly.** For every value the
+   change reads or writes (a config key, a setting, a schema field, an API
+   parameter), grep for EVERY reader and writer across the layers named in
+   `PROJECT.md`'s integration checklist. For a change to a computed value,
+   list every consumer of the helper that owns it. List every output (a
+   command line, a file, a response, a rendered result) that must stay
+   byte-identical when the new behavior is inactive.
+3. **New settings.** A new persisted setting needs every layer the project
+   requires (default, validation — including re-validation wherever stored
+   data is loaded without validation — every entry point/UI that sets it, and
+   docs), or a documented exception. A per-run option never persists. Say
+   which in the spec.
+4. **Architecture conventions** the change must obey — copy them from
+   `PROJECT.md` into the spec (e.g. which layers may do I/O, exit or print;
+   the error types; which entry points must stay in parity).
+5. **State the invariants by name** (from `PROJECT.md`): unchanged inactive
+   paths, protected files/folders, data/schema versioning discipline, and
+   anything the repo's regression checks pin.
+6. **Cross-feature interaction check**: when the round changes more than one
+   feature sharing a code path (e.g. two agents editing one file), state which
+   regions each owns and which existing behaviors' inputs cross into the
+   other's domain.
+7. License judgment calls: tell the implementer to deviate where the spec
+   conflicts with an invariant, and to document every deviation with
+   reasoning.
 
 ## Stage 1 — Implementation (Opus agent, synchronous)
 
-One Opus `general-purpose` agent implements the firmware change. Prompt contents: the full
-spec with anchors, the integration-surface list, the invariants, the deviation license, the
-scope fence ("modify ONLY these files"), and "do not run tests" (a later stage owns that).
-A syntax-check via the test TU is welcome: from `test/`,
-`g++ -std=c++17 -Wall -Wextra -fsyntax-only -I. -I../teensy_controller
--I../controller_design -DBENCH_TEST=0 -DNO_ETH_WARNING test_main.cpp`, and again with
-`-DBENCH_TEST=1 -Wno-unused-function`. Add a **scope-extension rule**: if the agent spots a
-closely-related feature that fits the same control surface, it flags it to the orchestrator
-instead of implementing unbidden (one round grew two unplanned profiles and two extra
-review/fix cycles this way). Require a report with file:line anchors and a deviations
-section. Keep the agent's ID — fixes go back to it.
+One `general-purpose` agent on **Opus** (the implementer row of `MODELS.md`)
+implements the change. Prompt contents: the full spec with anchors, the
+integration-surface list, the invariants, the deviation license, the scope
+fence ("modify ONLY these files"), and "do not run the slow regression checks
+or write tests" (later stages own those). The fast syntax/lint checks from
+`PROJECT.md` are welcome. Add the **scope-extension rule**: a closely related
+change that fits the same surface is flagged to the orchestrator, not
+implemented unbidden. Require a report with file:line anchors and a
+deviations section. Keep the agent's ID — fixes go back to it.
 
 ## Stage 2 — Tests (Sonnet agent, synchronous, after Stage 1)
 
-A separate Sonnet agent writes the host-native tests — independence from the implementer is
-deliberate (it reads the firmware fresh and cannot inherit the implementer's blind spots).
-Prompt: the feature semantics with anchors, the exact test list (per-behavior, including
-the negative/guard cases), `reset_test_state()` obligations for every new global, which
-build section each test belongs in (production vs bench), and the scope fence. The
-enumerated list is a **floor, not a ceiling** — instruct the agent to report perceived
-gaps or redundancies in the list before closing, not to silently write exactly N. Warn it
-about the recurring traps:
+A separate agent on **Sonnet** (the test-writer row of `MODELS.md`) writes
+the tests — independence from the implementer is deliberate, and so is the
+different model. Two shapes, by what changed:
 
-- **Vacuous probes**: when a feature changes which code path OWNS an input region, any
-  existing test probing that region may now pass for the wrong reason (fw v4: governor
-  tests with sp < DROOP_R_MIN became latch-owned and asserted only that a frozen loop
-  doesn't move). Tests must assert the mechanism fired, not merely that nothing changed.
-  Pass along the Stage-0 cross-feature interaction list — that is where these hide.
-- **Fixture preconditions**: new guards ripple into fixtures. Predict the ripple in the
-  prompt; prefer per-test setup over changing `reset_test_state()` defaults when existing
-  tests deliberately exercise the default.
+- **Logic changes** → tests in the repo's own framework and location
+  (`PROJECT.md`), run with its test command. The agent must not install new
+  dependencies. Tests never touch the protected paths in `PROJECT.md`; they
+  use temp directories. Pure helpers (computed values, validators, command
+  builders) are the primary targets; slow external tools are not run in unit
+  tests unless the repo already does so.
+- **UI-only changes** with no test harness → the test stage is runtime
+  verification by the method in `PROJECT.md` (e.g. driving the real page in a
+  browser): the agent exercises each behavior and reports it verified /
+  unverified with evidence, backing up and restoring any state it mutates.
+
+Prompt: the change's semantics with anchors, the exact test list (per
+behavior, including the negative/guard cases), and the scope fence. The list
+is a **floor, not a ceiling** — the agent reports perceived gaps before
+closing. Warn it about the recurring traps:
+
+- **Byte-identity tests must compare against a captured constant**, not
+  against the new helper's own output for the inactive case. Capture the
+  historical output as a literal in the test.
+- **Validators must be exercised on the load path**: when stored data is
+  loaded without validation, a hand-edited bad value must fail with the
+  project's error type, naming the key, at the re-validation site — not only
+  in the setter.
+- **Vacuous probes**: when a change moves which code path OWNS a case, an
+  existing test of that case may pass for the wrong reason. Assert the
+  mechanism fired.
 
 ## Stage 3 — Two-lens first-pass review (parallel background agents)
 
-Dispatch two reviewers in parallel against the uncommitted `git diff`, read-only:
+Dispatch two reviewers in parallel against the uncommitted `git diff`,
+read-only:
 
-- **Opus, safety/sequencing lens**: bus-darkening, last-source, back-feed, hot-plug,
-  boot-lock, fault-path liveness, latch/flag lifecycle (enumerate every set/clear site),
-  frozen-path staleness, operator-convention conformance (Stage 0 item 4 — who else stops
-  or owns the motor?), and — critically — the interaction of the new code with every OTHER
-  writer of the same pins/state. Require it to list hazards checked and found CLEAN, not
-  just findings.
-- **Sonnet, correctness/test-fidelity lens**: boundary/off-by-one, copy-paste divergence
-  from mirrored mechanisms, state-machine holes, stale comments/references, and per-test
-  vacuity ("would this test pass if the feature were broken?") plus an enumeration of
-  untested behaviors.
+- **Opus reviewer, data-integrity / invariants / parity lens**: every path
+  or value derived from user/stored input passes the project's guards;
+  inactive paths are byte-identical; the single-source-of-truth helper has no
+  second implementation and every consumer is switched; a new setting is
+  complete across every layer and the entry points cannot drift; layering
+  rules hold (who may do I/O, exit, print, save); atomic writes where the
+  project requires them; platform path/encoding handling; the interaction
+  with every OTHER reader of the touched values. This lens needs the whole
+  repo in view, which is why it runs on the stronger model. Require a list
+  of hazards checked and found CLEAN, not just findings.
+- **Sonnet reviewer, correctness / test-fidelity lens**: boundaries and
+  off-by-ones (rounding, clamping, empty and single-element inputs),
+  copy-paste divergence from the mirrored mechanism, stale comments and
+  docstrings, error messages that name the wrong control or setting, and
+  per-test vacuity ("would this test pass if the feature were broken?") plus
+  an enumeration of untested behaviors. Line-level reading; the different
+  model is deliberate.
 
-The two-lens pass is the default shape. For high-risk rounds the Codex adversarial loop
-(`adversarial-doc-review` + finding-verifier agents) is a valid substitute or augment —
-one round ran it in place of the two-lens pass successfully.
-
-While reviewers run, the orchestrator builds and runs both suites (invoke the `test`
-skill) for an empirical baseline — do not sit idle, and do not duplicate the reviewers'
-reading.
+While the reviewers run, the orchestrator runs the repo's slow regression
+checks and the full test suite (`PROJECT.md`) for an empirical baseline — do
+not sit idle.
 
 ## Stage 4 — Adjudicate and route fixes back
 
-Adjudicate every finding yourself — an explicit ACCEPT / REJECT / PARTIAL per finding with
-reasoning; verify claims against the code before accepting a HIGH. Route firmware fixes to
-the implementer role and test fixes to the test role, referencing findings by ID. Either
-continuation mechanism works: SendMessage to the original agent, or a fresh Agent call
-with the finding list and needed context embedded (fw v4 used the latter). The orchestrator
-may apply small/subtle fixes directly, but must say so in the report — never silently
-substitute itself for the fix route.
+Adjudicate every finding yourself — explicit ACCEPT / REJECT / PARTIAL with
+reasoning; verify claims against the code before accepting a HIGH. This is
+the orchestrator's job and is never delegated. Route code fixes to the
+implementer and test fixes to the test-writer by finding ID (SendMessage to
+the original agent, which keeps its context and its model; or, when that
+agent is gone, a fresh Agent call on the same model with the findings
+embedded). The orchestrator may apply small fixes directly but must say so in
+the report.
 
-- **The deviation license applies to reviewer fix text too.** A reviewer's literal S2 fix
-  in fw v4 would have re-energized the bus during the State-99 drain; the fix agent
-  deviated (scoped the restore) and documented it. Tell the fix agent: the finding can be
-  right while its suggested fix is wrong — deviate and document.
-- **Expect fixture breakage.** A fix round that adds a new guard predicate should be
-  expected to break double-digit fixture counts (fw v4: 39 failures from one
-  `boostEnabled` term at four sites). Itemize it to the test agent as an expected cost —
-  it is normal, not a bad-fix signal.
-- The test-fix prompt includes: fixture repairs, de-vacuating flagged tests, and new
-  coverage for every review-round firmware change. Instruct the test agent to iterate to
-  0 failures but to STOP and report if a failure looks like a firmware defect — never let
-  the test agent edit the `.ino`.
+- **The deviation license applies to reviewer fix text too** — a finding can
+  be right while its suggested fix is wrong.
+- The test-fix prompt covers fixture repairs, de-vacuating flagged tests, and
+  new coverage for every review-round code change. The test agent iterates to
+  0 failures but STOPS and reports if a failure looks like a code defect — it
+  never edits product code.
 
 ## Stage 5 — Orchestrator final review
 
-Not optional, and not a rubber stamp of the reports:
+Not optional, not a rubber stamp of the reports, and not delegated:
 
-1. Read the critical new firmware sections yourself (the state machine, the guard
-   predicates, the ordering-sensitive writes) and check them against the spec and the
-   accepted findings.
-2. Trace at least one subtle interaction end-to-end that no reviewer explicitly claimed
-   (fw v4: self-heal → same-tick re-latch against external closers).
-3. Rebuild and rerun both suites yourself via the `test` skill — timestamps checked, counts
-   reported from the run output.
-4. Doc ripples: FW_VERSION bump + `docs/firmware-versions.md` row (implementer usually does
-   these — verify), CLAUDE.md status addendum, and any whitepaper/debug-log entries the
-   change's evidence trail requires.
-5. Report to the user: what was built, every accepted finding and its fix, the judgment
-   calls, final test counts, and what remains (flash, bench validation).
-
-## Non-firmware rounds (Python tooling, scripts)
-
-The pipeline transfers; two things change and one does not:
-
-- **Swap the lens pair**: safety/sequencing has no meaning off-board. Use
-  data-integrity/atomicity/packaging (uninitialized buffers, non-atomic writes, exception
-  swallowing, frozen-exe/import paths) vs contract-checklist (API signatures, CLI
-  contracts, README claims). Scope reviewers by file ownership if the lenses overlap.
-- **Add an interface contract for parallel siblings**: when two Stage-1 agents run in
-  parallel and one consumes a file the other is still writing, put the exact
-  signature/contract in both prompts, with "code against it via lazy import; do NOT
-  create or edit the sibling's files".
-- **The test-writer stage stays mandatory.** The one tooling round that dropped it shipped
-  an entirely untested API surface — both reviewers flagged it. "It's not firmware" is not
-  an exemption.
+1. Read the critical new sections yourself (the helper that owns the
+   decision, the validators, the branches that must stay unchanged) against
+   the spec and the accepted findings.
+2. Trace at least one subtle interaction end-to-end that no reviewer claimed.
+3. Rerun the fast checks, the full test suite and the slow regression checks
+   yourself; report counts from the run output, verbatim. A check that could
+   not run is reported as SKIPPED with the reason — a skipped check is not a
+   pass. For UI changes, exercise the change once by the runtime method.
+   When a check compares generated outputs or reference values, classify
+   every delta as expected (the spec predicts it), explained (traced to a
+   named cause in the diff) or stop-and-investigate. An unexplained delta is
+   a defect until proven otherwise; never widen a tolerance or regenerate a
+   reference to make it pass.
+4. Run the repo's documentation pass (`PROJECT.md`): docs describing the
+   changed behavior, settings inventories, changelog, and any memory or
+   planning file the project keeps. Then update `PROJECT.md` itself: correct
+   any name the change made stale (integration checklist, mechanisms to
+   mirror, check commands), and add a row to its failure-mode table for each
+   finding this round's reviewers or final review caught (or missed) — the
+   class, what happened, the date. A round with no such finding adds no row;
+   say so in the report.
+5. Report to the user: what was built, every agent dispatched (role, model,
+   outcome), every accepted finding and its fix, the judgment calls, final
+   check results, and what remains (uncommitted tree, owner-side checks that
+   need hardware, data or credentials the session lacks).
 
 ## Known failure modes this pipeline exists to catch
 
-| Failure mode | Caught by | Instance |
-|---|---|---|
-| Integration-surface bugs (other writers of the same state) | Stage 3 safety lens | fw v4 S1: `chargingControl()` re-closed a latched switch in ≤20 ms |
-| Spec errors that violate an invariant | Stage 1/4 deviation license | fw v4 completion-restore gap; reviewer's S2 fix vs State-99 drain |
-| Boot-lock from new fault arming | Stage 3 safety lens | fw v4 S3 (bring-up P3 sag), S4 (boosts-off collapse) |
-| Vacuous tests after ownership changes | Stage 3 correctness lens | governor probes below DROOP_R_MIN |
-| Cross-feature test-domain collisions | Stage 0 item 3 | governor test setpoints inside the latch's domain |
-| Operator-convention misses | Stage 0 item 4 / safety lens | trapezoid profile ignored the universal `X` stop |
-| Wrong facts in orchestrator briefs | Stage 0 item 1 (verify enums) | `trap_phase` 1/2/3 vs firmware 0/1/2 |
-| Fixture rot from new guard preconditions | Stage 2 warning + Stage 4 | 39 failures from the `boostEnabled` term |
-| Stale-binary green runs | `test` skill discipline | timestamps checked at Stages 3 and 5 |
+Generic classes; `PROJECT.md` keeps the repo's own instances. When a round
+catches (or misses) a new class, add a row there.
+
+| Failure mode | Caught by |
+|---|---|
+| Input-derived path or value that bypasses a guard | Stage 3 integrity lens |
+| Second implementation of a single-source-of-truth value | Stage 0 item 2 / integrity lens |
+| Inactive path silently changes | Stage 2 byte-identity test / regression checks |
+| Unvalidated stored value reaching the core | Stage 2 load-path trap |
+| Entry-point drift (one interface gains a behavior the other lacks) | Stage 0 item 3 / integrity lens |
+| Layering violation (core module doing a driver's job) | Stage 3 integrity lens |
+| Error message naming the wrong control | Stage 3 correctness lens |
+| Test that passes with the feature broken | Stage 3 correctness lens |
+| Stale docs | Stage 5 documentation pass |
+| Implementer and checker sharing one reading of the spec | Different agent and model for Stage 2 and the Stage 3 correctness lens (`MODELS.md` rule 2) |
