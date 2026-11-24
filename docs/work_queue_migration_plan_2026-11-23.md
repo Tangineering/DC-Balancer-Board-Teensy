@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-23
 - **Source kit:** `D:\Code\_Templates\work-queue-kit` (five skills, `scripts/wq.py`, ten templates)
-- **Status:** plan only. No file outside this document has been changed.
+- **Status:** executed 2026-11-23 on branch `wq-kit-migration` (section 11 records the execution).
 
 ## 1. Scope
 
@@ -303,3 +303,20 @@ The `CLAUDE.md` kit-integration edit is its own commit, after step 6
   review prevent this.
 - A wrong `NUMBERED` regex for `LAYOUT_DECISIONS.md` makes `wq.py next` return a used `D-` number.
   Section 4.3 step 4 verifies the expected result.
+
+## 11. Execution record
+
+The migration was executed on 2026-11-23 on branch `wq-kit-migration`, in a worktree created from `main` at `68ca745`.
+The deviations from this plan are:
+
+- The triage ran as four read-only Opus agents, not three, because the band of sections `0a` to `7d` was split in two.
+  The four bands sorted 250 legacy anchors. One Opus agent merged the bands into the registers and the crosswalk.
+- The result is 41 queue items (WQ-001 to WQ-041), 20 open questions (Q-01 to Q-20), 15 ideas (I-01 to I-15) and 17
+  decision rows (D-98 to D-114). Approximately 130 closures are proposed and wait for the owner review (D-99).
+- The pilot round (section 7 step 3) ran WQ-028 HIL Tooling Hygiene instead of the `TARGET_FW_VERSION` entry, because
+  WQ-028 has no owner-verifiable half and exercises the archive step. It raised WQ-042 Stdlib Suite Repairs.
+- The memory step of section 5.4 (pointers from the `operator-rulings-*` memory files to `D-` rows) is not done. The
+  register holds only part of those rulings, so the memory files stay unchanged until the owner review is complete.
+- The owner-review dry run of section 7 step 4 is replaced by the first real owner-review sessions.
+- The merge of the branch into `main` waits for the owner's approval.
+
