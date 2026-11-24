@@ -1,6 +1,16 @@
 /*
  * teensy_controller.ino — Scale Car DC Balancer Board, Rev 20260622
  *
+ * DRIVE REFERENCE FEEDFORWARD PROTOTYPE (2026-11-23, branch claude/drive-ff on fw v38; NOT A
+ *   VERSION, default OFF). USE_DRIVE_FEEDFORWARD 1 adds a reference shaper (rate limit 2.0 m/s^2,
+ *   then a 20 ms filter whose exact slope is the reference acceleration), a model-inverse
+ *   feedforward current (m_eff, F_c, b_eff, K_F from plant_mimo.py) inside the drive clamp, and a
+ *   feedback error taken against the reference DELAYED by the velocity estimator's own delay
+ *   Td_est(v) = (N+1)*pitch/(2v). The Hanus term conditions on the clamped sum
+ *   (driveControllerStepFF()). The fw v38 feedback law and its loop transfer are unchanged. With
+ *   the default 0 the build is fw v38 bit-for-bit (FW_VERSION 38). A flashed build with 1 needs
+ *   its own FW_VERSION. Record: docs/drive_ff_prototype.md, controller_design_MIMO/drive_ff_study.py.
+ *
  * fw v38 (2026-11-20, PENDING FLASH) - THE C-04 DRIVE LAW (thesis decision D-353 Final Drive Law).
  *   The only change is the generated drive_controller_coeffs.h; no Run-path code, pin, wire, BLG
  *   or frame change. controller_design_MIMO/synthesize_drive_siso.py now uses the normalized
@@ -4363,6 +4373,23 @@ void encDirCommitTick() {
 #define USE_YOULA_DRIVE_CONTROLLER 1
 #endif
 
+// ── Drive reference feedforward (PROTOTYPE, branch claude/drive-ff, on fw v38) ─────────────────
+// 1: motorControl() runs the Youla law through youlaController_DriveFF(): a reference SHAPER
+//    (rate limit DRIVE_FF_A_MAX on v_setpoint, then a DRIVE_FF_TAU_REF_S filter whose exact slope
+//    is the reference acceleration), a model-inverse FEEDFORWARD current added inside the
+//    controller clamp (driveControllerStepFF()), and a feedback error against the reference
+//    delayed by the estimator delay (driveFfErrorDelayTicks()). The
+//    feedback law, its coefficients and its loop transfer are unchanged: the feedforward reads the
+//    reference only, so the margins and the rotation-band |C·S| of fw v37/v38 are kept.
+// 0 (default): the fw v38 feedback-only path, bit-identical. The default build IS fw v38, so
+//    FW_VERSION stays 38; a build with 1 is a control-law change and needs its own FW_VERSION.
+// The runtime flag driveFfEnable is initialised from this macro (host tests set it directly).
+// Design record and simulation: controller_design_MIMO/drive_ff_study.py, docs/drive_ff_prototype.md.
+// Youla build only: the PI fallback ignores it.
+#ifndef USE_DRIVE_FEEDFORWARD
+#define USE_DRIVE_FEEDFORWARD 0
+#endif
+
 // BENCH_TEST and USE_ETHERNET are independent flags, so it is possible to build "production
 // faults, no Pi link" by mistake: with USE_ETHERNET=0 the Pi never connects, pi_ever_connected
 // stays false, and the Pi watchdog is permanently inert. Warn so a vehicle flash can't ship
@@ -5595,6 +5622,10 @@ void chargingControl();
 float PI_Controller_Motor(float error);
 float PI_Controller_Power(float error);
 float youlaController_Drive(float error);   // Youla-H velocity controller wrapper (fw v10)
+float youlaController_DriveFF(float v_sp, float v_meas);   // + reference shaper + feedforward
+float driveFeedforwardCurrent(float v_ref, float a_ref);
+int   driveFfErrorDelayTicks(float v_ref);
+extern bool driveFfEnable;
 void  resetDriveControlState();
 float youlaController_Power(float setpoint, float alphaRaw, float rmin, float rmax);
 void setDroopMdac(float fc_gain, float bt_gain);
@@ -13176,7 +13207,11 @@ void motorControl() {
     driveZeroCutActive = false;
 
 #if USE_YOULA_DRIVE_CONTROLLER
-    float i_cmd = youlaController_Drive(v_setpoint - v_actual);
+    // Prototype: the shaped-reference + feedforward path when driveFfEnable is set. The zero
+    // cutoff above stays keyed on the RAW v_setpoint, so a stop command still coasts at 0 A with
+    // the controller (and the shaper, through resetDriveControlState()) held reset.
+    float i_cmd = driveFfEnable ? youlaController_DriveFF(v_setpoint, v_actual)
+                                : youlaController_Drive(v_setpoint - v_actual);
     // targetMotorTorque has no reader anywhere in the firmware today (it is not in the UDP
     // telemetry packet, not in the BLG record, and not printed by the status dumps) — its only
     // uses are this assignment, the zeroing in haltMotorOutput(), and the host tests' assertion
@@ -15174,6 +15209,19 @@ float youlaController_Power(float setpoint, float alphaRaw, float rmin, float rm
 // this note, since that would make the ZOH the caller's rather than the controller's.
 // State is file-scope for host-test resettability (same pattern as the PIs).
 float    driveCtrl_heldOut    = 0.0f;   // 0 A until the first update
+
+// Prototype feedforward state (see USE_DRIVE_FEEDFORWARD and youlaController_DriveFF()).
+bool  driveFfEnable  = (USE_DRIVE_FEEDFORWARD != 0);
+bool  driveFf_seeded = false;   // false => next shaper step seeds the shaper from v_actual
+float driveFf_vRl    = 0.0f;    // rate-limited setpoint [m/s]
+float driveFf_vRef   = 0.0f;    // shaped reference v_traj [m/s] (held between controller ticks)
+float driveFf_aRef   = 0.0f;    // exact slope of v_traj [m/s^2]
+float driveFf_vErrRef = 0.0f;   // v_traj delayed by Td_est: what the feedback compares v_actual to
+float driveFf_iFF    = 0.0f;    // last feedforward current [A] (observability only)
+// v_traj history for the delayed feedback reference. Sized to DRIVE_FF_DELAY_MAX_TICKS + 1 below.
+constexpr int DRIVE_FF_DELAY_MAX_TICKS = 32;   // 64 ms cap = Td_est at 0.125 m/s (N = 2)
+float   driveFf_hist[DRIVE_FF_DELAY_MAX_TICKS + 1] = {0};
+uint8_t driveFf_histIdx = 0;    // slot of the most recent v_traj
 uint32_t driveCtrl_lastMicros = 0;
 
 // Reset the velocity-loop CONTROLLER state (Hanus states, held output, Ts gate). Called
@@ -15190,6 +15238,15 @@ uint32_t driveCtrl_lastMicros = 0;
 void resetDriveControlState() {
     driveControllerReset();             // Hanus state vector
     driveCtrl_heldOut    = 0.0f;
+    // Prototype feedforward: the shaper re-seeds from v_actual on its next step (bumpless from a
+    // coasting or flipped-encoder state), and the observability copies read 0.
+    driveFf_seeded  = false;
+    driveFf_vRl     = 0.0f;
+    driveFf_vRef    = 0.0f;
+    driveFf_aRef    = 0.0f;
+    driveFf_vErrRef = 0.0f;
+    driveFf_iFF     = 0.0f;
+    // driveFf_hist is refilled with the seed on the next step; no clear needed here.
     driveCtrl_lastMicros = micros() - (uint32_t)DRIVE_CTRL_TS_US;
 }
 
@@ -15203,6 +15260,113 @@ void resetDriveControlState() {
 // 1.8 ms — which is the inner gate's only real purpose, since every caller today is already
 // gated at 2 ms. DRIVE_CTRL_TS_US remains the authority on cadence.
 #define DRIVE_CTRL_GATE_TOL_US 200u
+
+// ── Drive reference feedforward (PROTOTYPE; see USE_DRIVE_FEEDFORWARD) ─────────────────────────
+// Plant constants, copied from controller_design_MIMO/plant_mimo.py (the calibrated drive model
+// the fw v37/v38 laws were synthesized on). Each is a feedforward MODEL value: an error in it
+// costs tracking, not stability, because the feedforward is outside the loop.
+//   K_F  = K_T·ETA_DT·PHI/R_TIRE = 4.266e-3·0.85·6.86/0.033 = 0.7538 N/A (force_per_amp()).
+//          ETA_DT 0.85 is TODO(calibrate) in plant_mimo.py, so K_F carries it.
+//   M_EFF 3.5 kg (plant_mimo.py M_EFF, flywheel equivalent inertia).
+//   F_C   2.00 N, thermal spread 1.75–2.19 N (plant_mimo.py F_COULOMB).
+//   B_EFF 0.534 N·s/m, local slope at 2.0 m/s; roughly doubles below 1.5 m/s (plant_mimo.py).
+constexpr float DRIVE_FF_K_F   = 0.7538f;   // N/A    TODO(calibrate): ETA_DT inside
+constexpr float DRIVE_FF_M_EFF = 3.5f;      // kg     TODO(calibrate)
+constexpr float DRIVE_FF_F_C   = 2.00f;     // N      TODO(calibrate): thermally variable
+constexpr float DRIVE_FF_B_EFF = 0.534f;    // N·s/m  TODO(calibrate)
+// Overall feedforward scale. drive_ff_study.py S4: 1.0 and 0.8 both beat fw v38 at every plant
+// corner tested (K_F x0.8/x1.2, F_c warm/cold, b x0.5/x3), and 1.0 is the lower of the two at
+// every corner. 1.0 until the bench says otherwise.
+constexpr float DRIVE_FF_GAIN  = 1.0f;      // -      TODO(calibrate)
+// Reference shaper. DRIVE_FF_A_MAX 2.0 m/s^2 sits ABOVE the ~1.7 m/s^2 the 12 A rail allows at
+// 2 m/s on purpose: in the study's S2 sweep it keeps the overshoot at 1.3 % with a lower
+// raw-setpoint error than the slower limits, and the Hanus term absorbs the part of the demand
+// the rail cuts off.
+// The rate-limited setpoint then passes a first-order filter (DRIVE_FF_TAU_REF_S), and the
+// feedforward acceleration is the EXACT slope of the filter output. Velocity and acceleration
+// are therefore one consistent trajectory: when the trajectory stops, its slope is already zero.
+// (The first prototype filtered only the slope; at the end of a deceleration ramp the slope then
+// decayed for ~40 ms after the reference had stopped and the feedforward kept braking, which
+// was the 11.7 % / 6.8 % deceleration overshoot - docs/drive_ff_prototype.md section 4.1.)
+// The filter also smooths the Pi's 50 Hz staircase; its cost is a 20 ms reference lag.
+constexpr float DRIVE_FF_A_MAX     = 2.0f;    // m/s^2  reference rate limit
+constexpr float DRIVE_FF_TAU_REF_S = 0.020f;  // s      reference filter
+// Coulomb sign smoothing: the F_C term ramps linearly over |v_ref| < V_EPS, so a reference that
+// reverses through zero does not step the feedforward by 2·F_C/K_F = 5.3 A.
+constexpr float DRIVE_FF_V_EPS   = 0.10f;   // m/s
+static_assert(DRIVE_FF_GAIN >= 0.0f && DRIVE_FF_GAIN <= 1.5f, "feedforward gain out of range");
+static_assert(DRIVE_FF_A_MAX > 0.0f && DRIVE_FF_V_EPS > 0.0f,
+              "shaper constants must be positive");
+static_assert(DRIVE_FF_TAU_REF_S >= DRIVE_CTRL_TS_US * 1e-6f,
+              "the reference filter must be at least one controller period (stable, no overshoot)");
+static_assert(DRIVE_FF_V_EPS > V_SP_ZERO_THRESH,
+              "the Coulomb ramp must be wider than the zero cutoff");
+
+// Model-inverse feedforward current for a reference (v_ref, a_ref). Reads no measurement.
+float driveFeedforwardCurrent(float v_ref, float a_ref) {
+    float sgn = v_ref / DRIVE_FF_V_EPS;
+    if (sgn > 1.0f) sgn = 1.0f; else if (sgn < -1.0f) sgn = -1.0f;
+    const float force = DRIVE_FF_M_EFF * a_ref + DRIVE_FF_F_C * sgn + DRIVE_FF_B_EFF * v_ref;
+    return DRIVE_FF_GAIN * force / DRIVE_FF_K_F;
+}
+
+// Delay, in controller ticks, applied to the reference before the feedback compares it with
+// v_actual. It models the velocity estimator: v_actual is the average of the last
+// ENC_PERIOD_AVG_N slot periods, published once per pitch, so it lags the true speed by about
+// Td_est(v) = (N + 1)·pitch/(2v) (plant_mimo.td_est(); 4.0 ms at 2 m/s, 8.0 ms at 1 m/s).
+// Without the delay, a ramp leaves a standing error of a·Td_est that the feedback answers with
+// current it should not add. The delay depends on the REFERENCE speed only, so the feedforward
+// path still reads no measurement. Capped at DRIVE_FF_DELAY_MAX_TICKS (64 ms, the Td_est at
+// 0.125 m/s); below 0.5 m/s the drive loop is outside its validated range in any case.
+int driveFfErrorDelayTicks(float v_ref) {
+    constexpr float TS_S = DRIVE_CTRL_TS_US * 1e-6f;
+    constexpr float K = (ENC_PERIOD_AVG_N + 1) * ENC_SLOT_PITCH_M * 0.5f / TS_S;   // ticks·(m/s)
+    const float v = fabsf(v_ref);
+    if (!(v * (float)DRIVE_FF_DELAY_MAX_TICKS > K)) return DRIVE_FF_DELAY_MAX_TICKS;   // also NaN
+    return (int)(K / v + 0.5f);
+}
+
+// The feedforward counterpart of youlaController_Drive(): the SAME Ts gate and held output, with
+// the shaper and the feedforward advanced inside the gate so all of them run at DRIVE_CTRL_TS_US.
+// With a correct model the feedback error is close to zero along the trajectory, and the
+// feedback only corrects the model error and disturbances.
+float youlaController_DriveFF(float v_sp, float v_meas) {
+    uint32_t now = micros();
+    if ((uint32_t)(now - driveCtrl_lastMicros) >= (uint32_t)DRIVE_CTRL_TS_US - DRIVE_CTRL_GATE_TOL_US) {
+        driveCtrl_lastMicros = now;
+        constexpr float TS_S = DRIVE_CTRL_TS_US * 1e-6f;
+        constexpr int   HN   = DRIVE_FF_DELAY_MAX_TICKS + 1;
+        if (!driveFf_seeded) {
+            // Bumpless: start the trajectory where the vehicle IS, at rest. After a reset (zero
+            // cutoff, Idle->Run, an encoder flip) the vehicle may be coasting, and a reference
+            // seeded at 0 would command a hard brake for the first ticks.
+            const float seed = isfinite(v_meas) ? v_meas : 0.0f;
+            driveFf_vRl = driveFf_vRef = seed;
+            driveFf_aRef = 0.0f;
+            for (int i = 0; i < HN; i++) driveFf_hist[i] = seed;
+            driveFf_histIdx = 0;
+            driveFf_seeded = true;
+        }
+        // 1. Rate limit.
+        float dv = v_sp - driveFf_vRl;
+        const float dvMax = DRIVE_FF_A_MAX * TS_S;
+        if (dv > dvMax) dv = dvMax; else if (dv < -dvMax) dv = -dvMax;
+        driveFf_vRl += dv;
+        // 2. First-order filter; the acceleration is its exact discrete slope.
+        const float vNew = driveFf_vRef + (TS_S / DRIVE_FF_TAU_REF_S) * (driveFf_vRl - driveFf_vRef);
+        driveFf_aRef = (vNew - driveFf_vRef) / TS_S;
+        driveFf_vRef = vNew;
+        // 3. History, and the reference delayed by the estimator delay.
+        driveFf_histIdx = (uint8_t)((driveFf_histIdx + 1) % HN);
+        driveFf_hist[driveFf_histIdx] = driveFf_vRef;
+        const int nd = driveFfErrorDelayTicks(driveFf_vRef);
+        driveFf_vErrRef = driveFf_hist[(driveFf_histIdx + HN - nd) % HN];
+        // 4. Feedforward and the conditioned feedback step.
+        driveFf_iFF = driveFeedforwardCurrent(driveFf_vRef, driveFf_aRef);
+        driveCtrl_heldOut = driveControllerStepFF(driveFf_vErrRef - v_meas, driveFf_iFF);
+    }
+    return driveCtrl_heldOut;
+}
 
 float youlaController_Drive(float error) {
     uint32_t now = micros();

@@ -344,6 +344,7 @@ static void reset_test_state() {
     // resetDriveControlState() the firmware itself calls at every reset site (haltMotorOutput(),
     // setManualMotorVelocity() entry edge, Idle->Run).
     resetDriveControlState();
+    driveFfEnable = (USE_DRIVE_FEEDFORWARD != 0);   // drive FF prototype: build default
 
     // .ino command globals
     v_setpoint           = 0;
@@ -16667,6 +16668,7 @@ static void test_motor_current_clamp() {
     // to clear that transient into stable saturation (measured stable from tick ~24 onward with
     // these coefficients; 30 keeps margin against future re-synthesis), then check it.
     reset_test_state();
+    driveFfEnable = false;   // the feedback-only path; the FF path is checked just below
     v_actual   = 0.0f;
     v_setpoint = 5.0f;
     g_mock_micros  = 100000;
@@ -16680,6 +16682,27 @@ static void test_motor_current_clamp() {
     check(fabsf(vesc.last_current - MOTOR_I_CMD_MAX) < 1e-4f,
           "clamp: motorControl() saturates AT the ceiling under sustained 5 m/s error "
           "(Youla-H drive controller reaches the rail, same as the old PI's unbounded term did on tick 1)");
+
+    // Drive FF prototype path: the shaper rate-limits the 5 m/s step at DRIVE_FF_A_MAX, so the
+    // rail is reached later (feedforward inertia term plus the feedback on the growing error),
+    // but the command must still never pass the ceiling and must reach it under the sustained
+    // error. 500 ticks = 1 s of the 2.5 s ramp.
+    reset_test_state();
+    driveFfEnable = true;
+    v_actual   = 0.0f;
+    v_setpoint = 5.0f;
+    g_mock_micros  = 100000;
+    vesc.reset();
+    bool ffWithin = true;
+    for (int k = 0; k < 500; k++) {
+        g_mock_micros += (uint32_t)DRIVE_CTRL_TS_US;
+        motorControl();
+        if (fabsf(vesc.last_current) > MOTOR_I_CMD_MAX + 1e-4f) ffWithin = false;
+    }
+    check(ffWithin, "clamp: FF path stays within MOTOR_I_CMD_MAX on every tick of a 5 m/s step");
+    check(fabsf(vesc.last_current - MOTOR_I_CMD_MAX) < 1e-4f,
+          "clamp: FF path reaches the ceiling under the sustained error");
+    driveFfEnable = (USE_DRIVE_FEEDFORWARD != 0);
 
     // State-98 manual VELOCITY path shares motorControl(), so it inherits the clamp
     reset_test_state();
@@ -17310,6 +17333,7 @@ static void test_drive_controller_wrapper_gating() {
 static void test_drive_controller_motor_control_youla() {
     test_group("motorControl(): USE_YOULA_DRIVE_CONTROLLER path drives commandMotorCurrent() in AMPS");
     reset_test_state();
+    driveFfEnable = false;   // the feedback-only path (the FF path has its own tests)
 
     v_setpoint = 1.0f;
     v_actual   = 0.0f;
@@ -17362,6 +17386,293 @@ static void test_drive_controller_reset_state() {
     float u = driveControllerStep(2.0f);
     check(fabsf(u - DRIVE_CTRL_DD * 2.0f) < 1e-4f,
           "resetDriveControlState(): first post-reset output is DD*e only (states contribute 0)");
+}
+
+// ── Drive reference feedforward prototype (branch claude/drive-ff, on fw v38) ────────────────────
+
+// Expected feedforward, recomputed from the constants rather than from the firmware function.
+static float ff_expected(float v, float a) {
+    float sgn = v / DRIVE_FF_V_EPS;
+    if (sgn > 1.0f) sgn = 1.0f; else if (sgn < -1.0f) sgn = -1.0f;
+    return DRIVE_FF_GAIN * (DRIVE_FF_M_EFF * a + DRIVE_FF_F_C * sgn + DRIVE_FF_B_EFF * v) / DRIVE_FF_K_F;
+}
+
+static void test_drive_ff_step_zero_is_bit_identical() {
+    test_group("drive FF: driveControllerStepFF(e, 0) is bit-identical to driveControllerStep(e)");
+    reset_test_state();
+    // A sequence that spends time on both rails and in the linear region.
+    float seq[600];
+    for (int k = 0; k < 600; k++)
+        seq[k] = (k < 150) ? 3.0f : (k < 300) ? -2.5f : 0.02f * sinf(0.05f * (float)k);
+    float outA[600]; double xA[DRIVE_CTRL_NSTATES];
+    for (int k = 0; k < 600; k++) outA[k] = driveControllerStep(seq[k]);
+    for (int i = 0; i < DRIVE_CTRL_NSTATES; i++) xA[i] = driveCtrl_x[i];
+    driveControllerReset();
+    bool same = true;
+    for (int k = 0; k < 600; k++) if (driveControllerStepFF(seq[k], 0.0f) != outA[k]) same = false;
+    for (int i = 0; i < DRIVE_CTRL_NSTATES; i++) if (driveCtrl_x[i] != xA[i]) same = false;
+    check(same, "StepFF(e, 0): outputs and Hanus states identical to the fw v38 step over 600 ticks "
+                "(both rails + linear region)");
+}
+
+static void test_drive_ff_current_formula() {
+    test_group("drive FF: driveFeedforwardCurrent() = gain*(m*a + F_c*sat(v/V_EPS) + b*v)/K_F");
+    check(driveFeedforwardCurrent(0.0f, 0.0f) == 0.0f, "FF: zero reference -> 0 A (no creep at rest)");
+    check(fabsf(driveFeedforwardCurrent(2.0f, 0.0f) - ff_expected(2.0f, 0.0f)) < 1e-5f,
+          "FF: 2.0 m/s cruise term");
+    // Cross-check against the plant model's own steady-state current (plant_mimo.op_motor_current
+    // at v0 = 2.0 m/s: (0.534*2 + 2.00)/0.7538 = 4.07 A).
+    check(fabsf(driveFeedforwardCurrent(2.0f, 0.0f) - 4.070f) < 0.01f,
+          "FF: 2.0 m/s cruise = 4.07 A, the plant model's operating-point current");
+    check(fabsf(driveFeedforwardCurrent(0.05f, 0.0f) - ff_expected(0.05f, 0.0f)) < 1e-5f,
+          "FF: inside the Coulomb ramp the F_c term is proportional (half at V_EPS/2)");
+    check(fabsf(driveFeedforwardCurrent(-1.0f, 0.0f) + driveFeedforwardCurrent(1.0f, 0.0f)) < 1e-5f,
+          "FF: odd in v (reverse is the mirror of forward)");
+    check(fabsf(driveFeedforwardCurrent(1.0f, 1.0f) - driveFeedforwardCurrent(1.0f, 0.0f)
+                - DRIVE_FF_GAIN * DRIVE_FF_M_EFF / DRIVE_FF_K_F) < 1e-4f,
+          "FF: the inertia term is m_eff/K_F = 4.64 A per m/s^2");
+}
+
+static void test_drive_ff_clamp_conditions_on_sum() {
+    test_group("drive FF: the clamp and the Hanus term act on (u_fb + uff), not on u_fb alone");
+    reset_test_state();
+    // Put some state in the controller first.
+    for (int k = 0; k < 50; k++) driveControllerStep(0.3f);
+    double x0[DRIVE_CTRL_NSTATES];
+    for (int i = 0; i < DRIVE_CTRL_NSTATES; i++) x0[i] = driveCtrl_x[i];
+    const float e = 0.5f, uff = 11.5f;
+    // Hand computation of the conditioned update.
+    double ufb = (double)DRIVE_CTRL_DD * e;
+    for (int j = 0; j < DRIVE_CTRL_NSTATES; j++) ufb += (double)DRIVE_CTRL_CD[0][j] * x0[j];
+    const double uUnsat = ufb + uff;
+    const double uSat = uUnsat > DRIVE_CTRL_I_MAX ? DRIVE_CTRL_I_MAX : uUnsat;
+    double xExp[DRIVE_CTRL_NSTATES];
+    for (int i = 0; i < DRIVE_CTRL_NSTATES; i++) {
+        double acc = (double)DRIVE_CTRL_BD[i][0] * e + (double)DRIVE_CTRL_L[i][0] * (uSat - uUnsat);
+        for (int j = 0; j < DRIVE_CTRL_NSTATES; j++) acc += (double)DRIVE_CTRL_AD[i][j] * x0[j];
+        xExp[i] = acc;
+    }
+    check(uUnsat > DRIVE_CTRL_I_MAX, "precondition: feedback + feedforward exceeds the drive rail");
+    check(ufb + 0.0 < DRIVE_CTRL_I_MAX, "precondition: the feedback part alone is inside the rail");
+    float u = driveControllerStepFF(e, uff);
+    check(u == DRIVE_CTRL_I_MAX, "StepFF: output clamped to DRIVE_CTRL_I_MAX");
+    bool match = true;
+    for (int i = 0; i < DRIVE_CTRL_NSTATES; i++) if (fabs(driveCtrl_x[i] - xExp[i]) > 1e-12) match = false;
+    check(match, "StepFF: state update uses L*(clamp(sum) - sum) -- the feedback states de-wind "
+                 "against the headroom the feedforward used up");
+    check(fabsf(driveCtrl_uUnsat - (float)uUnsat) < 1e-5f,
+          "StepFF: driveCtrl_uUnsat (BLG u_unsat) logs the pre-clamp SUM");
+}
+
+// The loop-transfer claim in executable form: the response of the commanded current to the
+// MEASUREMENT is identical with and without feedforward (unsaturated). The measurement noise is
+// what fw v37/v38 were designed to reject, so this is the property that must not move.
+static void test_drive_ff_measurement_response_unchanged() {
+    test_group("drive FF: d(i_cmd)/d(v_meas) is identical with and without feedforward");
+    const int N = 400;
+    const float vsp = 1.5f;
+    float noise[N];
+    for (int k = 0; k < N; k++) noise[k] = 0.004f * sinf(2.0f * 3.14159265f * 4.18f * 0.002f * k)
+                                         + 0.002f * sinf(0.9f * (float)k);
+    auto run = [&](bool ff, bool noisy, float* out) {
+        reset_test_state();
+        driveFfEnable = ff;
+        uint32_t t = 3000;
+        for (int k = 0; k < N; k++) {
+            g_mock_micros = t; t += DRIVE_CTRL_TS_US;
+            const float vm = vsp + (noisy ? noise[k] : 0.0f);
+            out[k] = ff ? youlaController_DriveFF(vsp, vm) : youlaController_Drive(vsp - vm);
+        }
+    };
+    static float fb0[N], fb1[N], ff0[N], ff1[N];
+    run(false, false, fb0); run(false, true, fb1);
+    run(true,  false, ff0); run(true,  true, ff1);
+    // Seeding: the FF shaper seeds v_ref from the FIRST measurement, which differs between the
+    // clean and noisy runs by noise[0]; zero it so the comparison isolates the loop response.
+    float maxDiff = 0.0f, maxResp = 0.0f, maxAbs = 0.0f;
+    for (int k = 0; k < N; k++) {
+        const float d = fabsf((ff1[k] - ff0[k]) - (fb1[k] - fb0[k]));
+        if (d > maxDiff) maxDiff = d;
+        if (fabsf(fb1[k] - fb0[k]) > maxResp) maxResp = fabsf(fb1[k] - fb0[k]);
+        if (fabsf(ff1[k]) > maxAbs) maxAbs = fabsf(ff1[k]);
+        if (fabsf(fb1[k]) > maxAbs) maxAbs = fabsf(fb1[k]);
+    }
+    check(noise[0] == 0.0f, "precondition: noise[0] == 0 (identical shaper seeds)");
+    check(maxAbs < MOTOR_I_CMD_MAX - 0.5f, "precondition: no tick reaches the rail (linear region)");
+    check(maxResp > 0.05f, "precondition: the measurement perturbation moves the command visibly");
+    check(maxDiff < 1e-4f, "FF: the current response to the measurement perturbation is the same "
+                           "with and without feedforward (to 1e-4 A over 400 ticks)");
+    driveFfEnable = (USE_DRIVE_FEEDFORWARD != 0);
+}
+
+static void test_drive_ff_shaper_rate_limit() {
+    test_group("drive FF shaper: rate limit, filtered trajectory, acceleration = its exact slope");
+    reset_test_state();
+    driveFfEnable = true;
+    const float v0 = 0.5f, v1 = 2.0f;
+    const float TS_S = DRIVE_CTRL_TS_US * 1e-6f;
+    const float dvMax = DRIVE_FF_A_MAX * TS_S;
+    uint32_t t = 3000;
+    float prev = v0;
+    bool rateOk = true, noOver = true, mono = true, slopeExact = true;
+    int ticksTo1mm = -1; float aPeak = 0.0f;
+    for (int k = 0; k < 2000; k++) {
+        g_mock_micros = t; t += DRIVE_CTRL_TS_US;
+        youlaController_DriveFF(v1, v0);   // measurement frozen: only the reference is under test
+        const float step = driveFf_vRef - prev;
+        if (step > dvMax + 1e-5f) rateOk = false;
+        if (step < -1e-6f) mono = false;
+        if (driveFf_vRef > v1 + 1e-6f) noOver = false;
+        if (fabsf(driveFf_aRef * TS_S - step) > 1e-6f) slopeExact = false;
+        if (driveFf_aRef > aPeak) aPeak = driveFf_aRef;
+        if (ticksTo1mm < 0 && driveFf_vRef >= v1 - 1e-3f) ticksTo1mm = k + 1;
+        prev = driveFf_vRef;
+    }
+    // Rate-limited ramp, then the filter's tail: (v1-v0)/dvMax ticks plus ln(1000)*tau of
+    // first-order settling to 1 mm. Allow a small margin on the tail estimate.
+    const int rampTicks = (int)ceilf((v1 - v0) / dvMax);
+    const int tailTicks = (int)ceilf(logf(1000.0f) * DRIVE_FF_TAU_REF_S / TS_S);
+    check(rateOk, "shaper: |dv_ref| <= A_MAX*Ts every tick (a filtered rate-limited signal)");
+    check(mono && noOver, "shaper: monotone toward the setpoint, never past it");
+    check(slopeExact, "shaper: a_ref*Ts == the tick's change of v_ref exactly (one consistent trajectory)");
+    check(ticksTo1mm > rampTicks && ticksTo1mm <= rampTicks + tailTicks + 5,
+          "shaper: reaches 1 mm of the setpoint after the ramp plus the filter tail");
+    check(aPeak <= DRIVE_FF_A_MAX + 1e-4f && aPeak > 0.95f * DRIVE_FF_A_MAX,
+          "shaper: the slope rises to A_MAX and never exceeds it");
+    check(fabsf(driveFf_aRef) < 1e-4f, "shaper: slope is 0 once the trajectory has stopped");
+    driveFfEnable = (USE_DRIVE_FEEDFORWARD != 0);
+}
+
+// The prototype's first shaper filtered only the slope, so at the end of a deceleration ramp the
+// feedforward kept braking for ~40 ms after the reference had stopped (docs/drive_ff_prototype.md
+// section 4.1). With the consistent trajectory, the feedforward's inertia term is back to zero
+// within the filter tail of the ramp end, and it never has the sign of the finished ramp once
+// v_ref has settled.
+static void test_drive_ff_ramp_end_no_residual_braking() {
+    test_group("drive FF shaper: no residual braking after a deceleration ramp ends");
+    reset_test_state();
+    driveFfEnable = true;
+    const float TS_S = DRIVE_CTRL_TS_US * 1e-6f;
+    uint32_t t = 3000;
+    for (int k = 0; k < 10; k++) { g_mock_micros = t; t += DRIVE_CTRL_TS_US; youlaController_DriveFF(2.0f, 2.0f); }
+    // Decelerate 2.0 -> 1.2 m/s with the measurement frozen at the target (reference only).
+    int k_end = -1;
+    float inertiaAtSettle = 1e9f;
+    for (int k = 0; k < 1000; k++) {
+        g_mock_micros = t; t += DRIVE_CTRL_TS_US;
+        youlaController_DriveFF(1.2f, 1.2f);
+        if (k_end < 0 && driveFf_vRef <= 1.2f + 1e-3f) {
+            k_end = k;
+            inertiaAtSettle = DRIVE_FF_M_EFF * driveFf_aRef / DRIVE_FF_K_F;
+        }
+    }
+    check(k_end > 0, "precondition: the reference reached 1 mm of the target");
+    // At 1 mm from the target the first-order tail's slope is 1e-3/tau = 0.05 m/s^2.
+    check(fabsf(inertiaAtSettle) < DRIVE_FF_M_EFF * (1.1e-3f / DRIVE_FF_TAU_REF_S) / DRIVE_FF_K_F,
+          "FF: within 1 mm of the target the inertia term is below m*(1 mm/tau)/K_F (0.26 A)");
+    check(fabsf(driveFf_aRef) < 1e-4f && fabsf(driveFf_vRef - 1.2f) < 1e-4f,
+          "FF: afterwards the trajectory is stopped at the target with zero slope");
+    (void)TS_S;
+    driveFfEnable = (USE_DRIVE_FEEDFORWARD != 0);
+}
+
+static void test_drive_ff_error_delay_ticks() {
+    test_group("drive FF: driveFfErrorDelayTicks() = round(Td_est(|v|)/Ts), capped");
+    const float TS_S = DRIVE_CTRL_TS_US * 1e-6f;
+    const float K = (ENC_PERIOD_AVG_N + 1) * ENC_SLOT_PITCH_M * 0.5f / TS_S;
+    check(driveFfErrorDelayTicks(2.0f) == (int)(K / 2.0f + 0.5f) && driveFfErrorDelayTicks(2.0f) == 2,
+          "delay: 2 ticks at 2.0 m/s (Td_est 3.99 ms, plant_mimo.td_est)");
+    check(driveFfErrorDelayTicks(1.0f) == 4, "delay: 4 ticks at 1.0 m/s (Td_est 7.98 ms)");
+    check(driveFfErrorDelayTicks(0.5f) == 8, "delay: 8 ticks at 0.5 m/s (Td_est 15.96 ms)");
+    check(driveFfErrorDelayTicks(-1.0f) == driveFfErrorDelayTicks(1.0f), "delay: symmetric in v");
+    check(driveFfErrorDelayTicks(0.0f) == DRIVE_FF_DELAY_MAX_TICKS, "delay: capped at standstill");
+    check(driveFfErrorDelayTicks(0.05f) == DRIVE_FF_DELAY_MAX_TICKS, "delay: capped at low speed");
+    check(driveFfErrorDelayTicks(NAN) == DRIVE_FF_DELAY_MAX_TICKS, "delay: NaN -> cap, never an index fault");
+    check(driveFfErrorDelayTicks(100.0f) == 0, "delay: 0 ticks at very high speed");
+    bool inRange = true;
+    for (int i = -400; i <= 400; i++) {
+        const int nd = driveFfErrorDelayTicks(0.01f * (float)i);
+        if (nd < 0 || nd > DRIVE_FF_DELAY_MAX_TICKS) inRange = false;
+    }
+    check(inRange, "delay: always within [0, DRIVE_FF_DELAY_MAX_TICKS] over -4..4 m/s");
+}
+
+static void test_drive_ff_delayed_error_reference() {
+    test_group("drive FF: the feedback compares v_meas with v_ref delayed by driveFfErrorDelayTicks()");
+    reset_test_state();
+    driveFfEnable = true;
+    static float refHist[400];
+    uint32_t t = 3000;
+    bool match = true, seedOk = true;
+    for (int k = 0; k < 400; k++) {
+        g_mock_micros = t; t += DRIVE_CTRL_TS_US;
+        youlaController_DriveFF(2.0f, 0.6f);
+        refHist[k] = driveFf_vRef;
+        const int nd = driveFfErrorDelayTicks(driveFf_vRef);
+        const float expected = (k - nd >= 0) ? refHist[k - nd] : 0.6f;   // before: the seed
+        if (driveFf_vErrRef != expected) match = false;
+        if (k - nd < 0 && driveFf_vErrRef != 0.6f) seedOk = false;
+    }
+    check(match, "delayed reference: equals v_ref from driveFfErrorDelayTicks(v_ref) ticks earlier, every tick");
+    check(seedOk, "delayed reference: before the history fills it reads the seed (no zeros, no bump)");
+    driveFfEnable = (USE_DRIVE_FEEDFORWARD != 0);
+}
+
+static void test_drive_ff_bumpless_seed_and_motor_control() {
+    test_group("drive FF: bumpless seed from v_actual; motorControl() selects the path by driveFfEnable");
+    // Coasting at 1.2 m/s with a 1.2 m/s setpoint: the first FF tick has zero error and zero
+    // slope, so the command is exactly the cruise feedforward -- no brake transient.
+    reset_test_state();
+    driveFfEnable = true;
+    v_setpoint = 1.2f; v_actual = 1.2f;
+    g_mock_micros = 3000;
+    vesc.reset();
+    motorControl();
+    check(driveFf_seeded && driveFf_vRef == 1.2f, "FF: shaper seeded at v_actual");
+    check(fabsf(vesc.last_current - ff_expected(1.2f, 0.0f)) < 1e-4f,
+          "motorControl() FF path: first command = cruise feedforward (bumpless)");
+    check(fabsf(driveFf_iFF - vesc.last_current) < 1e-4f, "FF: driveFf_iFF mirrors the feedforward");
+
+    // Same state with the flag off: the fw v38 command (DD*0 from a reset controller = 0 A).
+    reset_test_state();
+    driveFfEnable = false;
+    v_setpoint = 1.2f; v_actual = 1.2f;
+    g_mock_micros = 3000;
+    vesc.reset();
+    motorControl();
+    check(fabsf(vesc.last_current) < 1e-6f, "motorControl() FF off: fw v38 path (0 A at zero error)");
+    check(!driveFf_seeded, "FF off: the shaper is never touched");
+
+    // Zero cutoff: a stop command coasts at 0 A and resets the shaper.
+    reset_test_state();
+    driveFfEnable = true;
+    v_setpoint = 1.2f; v_actual = 1.2f;
+    uint32_t t = 3000;
+    for (int k = 0; k < 20; k++) { g_mock_micros = t; t += DRIVE_CTRL_TS_US; motorControl(); }
+    v_setpoint = 0.0f;
+    g_mock_micros = t; vesc.reset();
+    motorControl();
+    check(vesc.last_current == 0.0f, "FF: zero cutoff still commands exactly 0 A");
+    check(!driveFf_seeded && driveFf_iFF == 0.0f && driveFf_aRef == 0.0f,
+          "FF: zero cutoff resets the shaper (re-seeds from v_actual on exit)");
+    driveFfEnable = (USE_DRIVE_FEEDFORWARD != 0);
+}
+
+static void test_drive_ff_wrapper_gating() {
+    test_group("youlaController_DriveFF(): shares the Ts gate; shaper frozen between ticks");
+    reset_test_state();
+    driveFfEnable = true;
+    g_mock_micros = 3000;
+    float u0 = youlaController_DriveFF(2.0f, 0.5f);
+    const float vRef0 = driveFf_vRef, aRef0 = driveFf_aRef;
+    g_mock_micros = 3100;   // 100 us later: under the gate
+    float u1 = youlaController_DriveFF(2.7f, 0.9f);
+    check(u1 == u0, "DriveFF: sub-Ts call returns the held output");
+    check(driveFf_vRef == vRef0 && driveFf_aRef == aRef0, "DriveFF: sub-Ts call does not advance the shaper");
+    g_mock_micros = 3000 + DRIVE_CTRL_TS_US;
+    youlaController_DriveFF(2.0f, 0.5f);
+    check(driveFf_vRef > vRef0, "DriveFF: the next Ts tick advances the shaper");
+    driveFfEnable = (USE_DRIVE_FEEDFORWARD != 0);
 }
 
 static void test_drive_controller_reset_sites() {
@@ -20363,10 +20674,16 @@ static int fw28r2_seam_window(int n, float v0, float dv, float i_cmd) {
 }
 
 // ─── (1) The inverted harness, closed loop through the real ISRs and the real drive loop ────
-static void test_fw28r2_inverted_wiring_flip_and_recovery() {
-    test_group("fw v28 rev 2: inverted encoder wiring flips once and the drive recovers "
-               "(real ISRs, real updateWheelSpeed(), real motorControlGated())");
+// ff: run the drive loop through the feedforward prototype path (youlaController_DriveFF()).
+// The detection assertions are common; the two that encode the drive's response differ by path
+// and are branched below.
+static void test_fw28r2_inverted_wiring_flip_and_recovery(bool ff) {
+    test_group(ff ? "fw v28 rev 2 + drive FF: inverted encoder wiring flips once and the drive "
+                    "recovers (real ISRs, real updateWheelSpeed(), real motorControlGated())"
+                  : "fw v28 rev 2: inverted encoder wiring flips once and the drive recovers "
+                    "(real ISRs, real updateWheelSpeed(), real motorControlGated())");
     enc_reset();                     // includes reset_test_state()
+    driveFfEnable = ff;
     g_mock_micros = 0;
     g_mock_millis = 0;
     encoderVelReset();
@@ -20396,6 +20713,9 @@ static void test_fw28r2_inverted_wiring_flip_and_recovery() {
     float i_first_after_flip = 0.0f;
     bool  i_stayed_braking_after_flip = true;
     bool  v_pub_positive_after_flip = true;
+    bool  i_nonincreasing_after_flip = true;   // FF path: the command falls along the decel ramp
+    float i_prev_after_flip = 0.0f;
+    float v_pub_first_after_flip = 0.0f;
 
     for (int k = 1; k <= N; k++) {
         const uint32_t t = (uint32_t)k * 1000u;
@@ -20443,7 +20763,9 @@ static void test_fw28r2_inverted_wiring_flip_and_recovery() {
         if (flip_tick < 0) {
             if (current >= MOTOR_I_CMD_MAX * 0.999f) rail_ticks_before_flip++;
         } else {
-            if (k == flip_tick) i_first_after_flip = current;
+            if (k == flip_tick) { i_first_after_flip = current; v_pub_first_after_flip = v_actual; }
+            else if (current > i_prev_after_flip + 1e-4f) i_nonincreasing_after_flip = false;
+            i_prev_after_flip = current;
             if (current > 0.0f) i_stayed_braking_after_flip = false;
             if (v_actual <= 0.0f) v_pub_positive_after_flip = false;
             // The post-flip observation is BOUNDED at 20 ticks (10 controller steps), and the
@@ -20469,8 +20791,17 @@ static void test_fw28r2_inverted_wiring_flip_and_recovery() {
           "true speed (the estimator's own lag) and the sign is inverted — the measured defect");
     check(i_at_flip >= MOTOR_I_CMD_MAX * 0.999f,
           "(1) the drive is on the +MOTOR_I_CMD_MAX rail when the window completes");
-    check(rail_ticks_before_flip >= (long)ENC_DIR_RUNAWAY_TICKS,
-          "(1) the runaway railed for at least the whole detection window before the flip");
+    if (!ff) {
+        check(rail_ticks_before_flip >= (long)ENC_DIR_RUNAWAY_TICKS,
+              "(1) the runaway railed for at least the whole detection window before the flip");
+    } else {
+        // The FF shaper seeds at the (inverted, negative) published speed and ramps toward the
+        // setpoint at DRIVE_FF_A_MAX, so the loop reaches the rail a few ticks later than the
+        // 1-DOF law. The detector keys on |I| >= 0.5*MOTOR_I_CMD_MAX, not on the rail, and the
+        // window-count assertion below is what proves detection is unchanged.
+        check(rail_ticks_before_flip >= (long)ENC_DIR_RUNAWAY_TICKS - 25,
+              "(1) FF: the runaway is on the rail for all but <= 25 ticks of the detection window");
+    }
     check(flip_tick > 0, "(1) a direction-sense flip fired inside the run");
     check(window_before_flip == (int)ENC_DIR_RUNAWAY_TICKS - 1,
           "(1) the flip fires on the 500th consecutive qualifying tick (the counter read 499 on "
@@ -20487,10 +20818,23 @@ static void test_fw28r2_inverted_wiring_flip_and_recovery() {
           "(1) the drive RECOVERS on the flip tick itself: the command leaves the "
           "+MOTOR_I_CMD_MAX rail immediately, because the flip corrects this tick's already-"
           "published v_actual and the controller steps from a cleared state");
-    check(i_first_after_flip < 0.0f && i_stayed_braking_after_flip,
-          "(1) and it recovers in the RIGHT DIRECTION: the command reverses to braking (the "
-          "vehicle is above the commanded cruise once the sense is correct) and stays there — "
-          "before the flip the same loop was accelerating the runaway at +12 A");
+    if (!ff) {
+        check(i_first_after_flip < 0.0f && i_stayed_braking_after_flip,
+              "(1) and it recovers in the RIGHT DIRECTION: the command reverses to braking (the "
+              "vehicle is above the commanded cruise once the sense is correct) and stays there — "
+              "before the flip the same loop was accelerating the runaway at +12 A");
+    } else {
+        // FF path: the reset re-seeds the shaper at the CORRECTED speed, so the first command is
+        // the feedforward for a deceleration that has not started yet — below the cruise current
+        // at that speed, i.e. already decelerating — and it falls monotonically as the reference
+        // ramps down toward the setpoint. Bumpless by design; no +12 A after the flip.
+        check(i_first_after_flip < driveFeedforwardCurrent(v_pub_first_after_flip, 0.0f),
+              "(1) FF: the first post-flip command is BELOW the cruise current at the corrected "
+              "speed (the vehicle decelerates from the flip tick)");
+        check(i_nonincreasing_after_flip,
+              "(1) FF: the command falls monotonically after the flip (the shaped reference ramps "
+              "down toward the setpoint; it never re-accelerates)");
+    }
     // After the flip the loop brakes, so the command opposes the (now correctly signed) velocity
     // again and the fixture's frozen wheel keeps the magnitude constant -- conditions 1 to 4 hold
     // and a window re-accumulates. It cannot complete into a second flip: the magnitude does not
@@ -28043,6 +28387,16 @@ int main() {
     test_drive_controller_wrapper_gating();
     test_drive_controller_motor_control_youla();
     test_drive_controller_reset_state();
+    test_drive_ff_step_zero_is_bit_identical();
+    test_drive_ff_current_formula();
+    test_drive_ff_clamp_conditions_on_sum();
+    test_drive_ff_measurement_response_unchanged();
+    test_drive_ff_shaper_rate_limit();
+    test_drive_ff_ramp_end_no_residual_braking();
+    test_drive_ff_error_delay_ticks();
+    test_drive_ff_delayed_error_reference();
+    test_drive_ff_bumpless_seed_and_motor_control();
+    test_drive_ff_wrapper_gating();
     test_drive_controller_reset_sites();
     test_drive_controller_saturation_consistency();
 
@@ -28213,7 +28567,9 @@ int main() {
     // fw v28 rev 2: encoder direction-sense auto-flip.
 #if !HIL_SIM
     test_fw28r2_constants();
-    test_fw28r2_inverted_wiring_flip_and_recovery();
+    test_fw28r2_inverted_wiring_flip_and_recovery(false);
+    test_fw28r2_inverted_wiring_flip_and_recovery(true);    // drive FF prototype path
+    driveFfEnable = (USE_DRIVE_FEEDFORWARD != 0);
     test_fw28r2_braking_never_flips();
     test_fw28r2_held_magnitude_never_flips();
     test_fw28r2_manual_current_mode_excluded();
