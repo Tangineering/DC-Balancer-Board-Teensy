@@ -183,6 +183,11 @@ When the suite completes (`partial: false`) and all agents have reported:
    spec seed); firmware-relevant observations → CLAUDE.md addendum / ledger row if a
    version was judged; new conventions or traps discovered this campaign → fold into
    `references/hil-conventions.md` so the next round's briefs inherit them.
+5. Queue: each accepted fix-queue entry the round does not run at once becomes a
+   `docs/WORK_QUEUE.md` item via `work-queue-add` (the ledger stays the evidence and the item
+   cites it); a ruling only the operator can give becomes a `Q-` row in
+   `docs/OPEN_QUESTIONS.md`; each FAIL classification that was marginal is settled with the
+   `adjudication` skill.
 
 ## Known failure modes this pipeline exists to catch
 

@@ -197,6 +197,9 @@ question ("run this as the next orchestrated round?").
 - Firmware changes the findings demand → hand the spec to the `orchestrated-feature`
   skill as the next round; model-constant changes → `regen-coeffs`. Analysis rounds do
   not edit the `.ino`.
+- Work the findings call for (fixes, bench actions, follow-ups) -> `docs/WORK_QUEUE.md` items via
+  `work-queue-add`; a question only the operator can answer -> a `Q-` row in
+  `docs/OPEN_QUESTIONS.md`. A round of size-L code items then runs through `work-queue-run`.
 - New log conventions or artifact traps discovered this round → fold into
   `references/log-conventions.md` (one-file edit) and the toolkit memory, so the next
   round's briefs inherit them. If a new BLG format version lands, update the reference

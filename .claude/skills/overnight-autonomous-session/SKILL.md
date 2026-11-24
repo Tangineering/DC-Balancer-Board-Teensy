@@ -1,11 +1,12 @@
 ---
 name: overnight-autonomous-session
-description: Run an unattended multi-campaign HIL work session — WORK_QUEUE execution, campaign/analysis/fix cycles, dual-agent decision pairs, decision logging with reversal paths, and a morning digest. Invoke when the operator authorizes overnight/away autonomous work.
+description: Run an unattended multi-campaign HIL work session — work-queue rounds (docs/WORK_QUEUE.md via work-queue-run), campaign/analysis/fix cycles, adjudication of judgment calls, decision logging with reversal paths, and a morning digest. Invoke when the operator authorizes overnight/away autonomous work.
 ---
 
 # Overnight autonomous session
 
-Process for running this project unattended for hours: working WORK_QUEUE.md, running
+Process for running this project unattended for hours: working `docs/WORK_QUEUE.md` items
+through the `work-queue-run` protocol, running
 up to N HIL campaigns with analysis and fix rounds between them, resolving judgment
 calls without the operator, and leaving a reviewable record. Distilled from the
 2026-08-31/09-01 session (4 campaigns, ~218 runs, 2 decision pairs, 5 commits, zero
@@ -15,10 +16,10 @@ same date — read it; every rule below cites a failure or a win from that night
 ## Trigger and mandate
 
 The operator explicitly authorizes autonomous work ("overnight plan", "while I'm
-away") with: a scope (usually WORK_QUEUE.md), a campaign budget ("up to five"), a
-judgment-call protocol (see Decision pairs), and any hard constraints (e.g. "firmware
-ready but NOT flashed"). Absent an explicit budget or protocol, ask before the
-operator leaves — do not infer a mandate.
+away") with: a scope (usually named `WQ-` items of `docs/WORK_QUEUE.md`, claimed with
+`scripts/wq.py claim`), a campaign budget ("up to five"), and any hard constraints (e.g. "firmware
+ready but NOT flashed"). Judgment calls follow the `adjudication` skill (see Judgment calls).
+Absent an explicit budget, ask before the operator leaves — do not infer a mandate.
 
 ## Standing guardrails (non-negotiable, in EVERY agent brief)
 
@@ -64,7 +65,8 @@ operator leaves — do not infer a mandate.
       the marginal campaign would only add repeat datapoints — log the stop
       decision with reasoning (the stop-at-four precedent).
 3. **Close-out:** CLAUDE.md addenda (per the addendum-rotation convention),
-   WORK_QUEUE.md refresh (mark shipped/blocked, add discovered prerequisites),
+   the queue close-out per `work-queue-run` sections 4-5 (`wq.py archive` / `unclaim`, new
+   items via `work-queue-add`, `wq.py check` with no claimed rows left),
    the MORNING DIGEST, final commit/push, then the retrospective.
 
 ## Streamlined orchestration (away-mode variant of orchestrated-feature)
@@ -79,17 +81,20 @@ attribution that only the next audit caught). Fix rounds that edit RECORDS or
 attributions meet the analysis evidence standard — recomputed from raw data, never
 from adjacent comments.
 
-## Decision pairs (operator-prescribed judgment protocol)
+## Judgment calls (adjudication skill; replaced the decision pairs 2026-11-23)
 
-For a genuine judgment call: two independent agents on different models (Fable +
-Opus), identical decision prompt carrying every measured number and the artifacts to
-consult; the orchestrator adjudicates. Adjudicate by SYNTHESIS, not winner-picking —
-and treat disagreements as data (opposite readings of the MPPTD semantics exposed an
-unverified hardware assumption, which itself shaped the ruling). Skip the pair only
-when measurement has already answered the question decisively (the chatter-hysteresis
-ruling); say so in the log either way. Every ruling gets an OVERNIGHT_LOG entry with:
-the evidence, the ruling, and the REVERSAL PATH (a one-commit undo the operator can
-take in the morning).
+The operator ruled on 2026-11-23 that the dual-agent "decision pairs" (2026-08-31 to 2026-11-04)
+are replaced by the `adjudication` skill. A marginal judgment call of a type listed in
+`.claude/skills/adjudication/PROJECT.md` section 3 goes to a Fable adjudicator and an independent
+Opus adversary from a fixed bundle carrying every measured number and the artifacts to consult; the
+outcome is a `Claude (adjudicated)` row in `docs/DECISIONS.md` and a record in
+`docs/ADJUDICATIONS.md`, which `owner-review` brings to the operator for ratification. A decision
+type that is not listed, or that `PROJECT.md` section 4 names never-eligible, is logged
+`Claude (proposed)` and deferred to the morning list. Kept from the decision pairs: skip the
+adjudication when a measurement has already answered the question decisively, and log why; treat
+adjudicator/adversary disagreement as data (opposite readings of the MPPTD semantics exposed an
+unverified hardware assumption); every ruling carries a REVERSAL PATH (a one-commit undo the
+operator can take in the morning).
 
 ## Scenario/check design rules (paid for in failures)
 
@@ -131,7 +136,7 @@ take in the morning).
   into a known artefact.
 - **Long shell heredocs break the tool wrapper** (two launches lost). Write files with the Write
   tool and keep Bash heredocs short and free of nested quoting.
-- **Decision pairs pay off on design, not only on rulings**: the MPC pair disagreed on the
+- **Independent judgment pays off on design, not only on rulings** (learned under the decision pairs): the MPC pair disagreed on the
   prediction architecture and the real-time model, and the synthesis (plus its review) found the
   adjudicated mechanism inert in the first implementation. Ship a failing gate with the number
   recorded rather than a passing one measured on an inert path.
@@ -141,7 +146,9 @@ take in the morning).
 
 ## Logging discipline
 
-OVERNIGHT_LOG.md gets, as they happen: decisions (with reversal paths), incidents
+`docs/DECISIONS.md` gets each decision as a `D-` row (number from `scripts/wq.py next`, never a
+per-session `D-1`; attribution `Claude (adjudicated)` or `Claude (proposed)`; the reversal path in
+Basis). OVERNIGHT_LOG.md gets, as they happen: one line per decision naming its `D-` row, incidents
 (with the correction adopted), campaign headlines, adjudications. The MORNING DIGEST
 is written last but placed prominently: what was asked vs delivered, headline
 findings with pointers, the reversible-decisions list, and the operator's bench list

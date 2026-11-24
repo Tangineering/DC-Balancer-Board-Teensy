@@ -96,7 +96,11 @@ agree on a mechanism, say which half each supplied.
 - Findings record: a dated doc under `docs/` (e.g. `docs/reviews/`) for a review round;
   new bags indexed in `logs/rosbags/README.md`.
 - Firmware changes -> `orchestrated-feature`; telemetry layout changes -> `protocol-bump`
-  (and WORK_QUEUE 0j: the firmware version still is not in the bags).
+  (and legacy WORK_QUEUE 0j, see `docs/WORK_QUEUE_CROSSWALK.md`: the firmware version still is
+  not in the bags).
+- Work the findings call for (fixes, bench actions, follow-ups) -> `docs/WORK_QUEUE.md` items via
+  `work-queue-add`; a question only the operator can answer -> a `Q-` row in
+  `docs/OPEN_QUESTIONS.md`. A round of size-L code items then runs through `work-queue-run`.
 - Bench events surfaced by the bags -> `bench-incident`.
 - New traps -> `references/bag-conventions.md` (one-file edit), so the next round's
   briefs inherit them; new scout columns -> `tools/rosbag_analysis/scout_bags.py`.

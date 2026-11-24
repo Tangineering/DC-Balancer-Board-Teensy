@@ -336,7 +336,7 @@ share that is bit-identical over 61 000 rows.
   2026-09-01) — the zero-regen-power floor this section used to describe is gone, and
   "SOC falling during charging" is no longer a fidelity tell by itself. The surviving
   gap is the **uncharacterized VESC regen commanded-vs-delivered mapping**
-  (`VESC_REGEN_I_MAX_A` / `ETA_REGEN` — see `WORK_QUEUE.md` §3), which is conservative
+  (`VESC_REGEN_I_MAX_A` / `ETA_REGEN` — see legacy `WORK_QUEUE.md` §3, now `docs/archive/WORK_QUEUE_legacy_2026-11-23.md`), which is conservative
   on both axes; do not read a regen-bearing run against any baseline at or before
   campaign `hil_report_20260901_080905` (pre-dates the regen model).
 - The hifi engine's DEFAULT droop chain implements the DESIGN values (fitted 0.316 Ω
