@@ -1,0 +1,151 @@
+# orchestrated-feature — project specifics (DC-Balancer thesis repo)
+
+<!-- Read by the `orchestrated-feature` skill before every round. SKILL.md is the kit's generic
+procedure and is refreshed by the kit installer; everything specific to this repo lives here.
+Created 2026-11-23 from the repo's pre-kit orchestrated-feature SKILL.md (distilled from the fw v4
+round 2026-08-12 and five earlier orchestrated rounds 2026-07-31 to 2026-08-11). Sections beyond
+the kit template ("Review lenses", "Stage additions", "Non-firmware rounds") carry content the
+generic procedure does not have; the skill reads them as part of this file. -->
+
+## Code layout
+
+- `teensy_controller/teensy_controller.ino` — the whole Teensy 4.1 firmware (one file). It and
+  `test/` are ONE ownership unit: two firmware items never run in parallel, and each firmware
+  round bumps `FW_VERSION` exactly once and adds one row to `docs/firmware-versions.md`.
+- `test/` — host-native C++ suite: `test_main.cpp` `#include`s the `.ino` against the mock headers
+  (`mock_arduino.h`, `mock_wire.h`, `mock_spi.h`, `mock_vesc.h`, `mock_sd.h`), plus the harness
+  targets (`encoder_defect_harness.cpp`, `gov_ceiling_harness.cpp`, `gov_fw28_harness.cpp`).
+- `controller_design/`, `controller_design_MIMO/` — plant models and controller synthesis; they
+  GENERATE `share_controller_coeffs.h` and `drive_controller_coeffs.h` (never hand-edited; the
+  `regen-coeffs` skill only).
+- `tools/` — Python HIL tooling (`hil_plant_sim.py`, `run_hil_suite.py`, `governor_model.py`,
+  `ems_walk.py`, `mpc_ems.py`, the DP/SDP generators, `h2_map.py`), the BLG decoder and
+  `benchlog_analysis/`, `rosbag_analysis/`, `pcb/` (KiCad generators), with `tools/test_*.py`.
+- `hardware/charger_evm_r8/` — charger EVM boards; changed only through its `gen/` scripts.
+
+## Checks
+
+- **Fast checks** (implementer may run): syntax-check through the test TU from `test/`:
+  `g++ -std=c++17 -Wall -Wextra -fsyntax-only -I. -I../teensy_controller -I../controller_design -I../controller_design_MIMO -DBENCH_TEST=0 -DNO_ETH_WARNING test_main.cpp`,
+  and again with `-DBENCH_TEST=1 -Wno-unused-function`. g++ is MSYS2 UCRT64
+  (`/c/msys64/ucrt64/bin`; set TMP/TEMP to a writable folder). For tooling:
+  `.venv_hil/Scripts/python.exe -m py_compile <file>`.
+- **Test suite**: the `test` skill (never `make`: `mingw32-make` from PowerShell silently reuses
+  stale binaries). Four targets: `run_tests` (`-DBENCH_TEST=0 -DHIL_SIM=0`), `run_tests_bench`
+  (`-DBENCH_TEST=1 -DHIL_SIM=0`), `run_tests_hil` (`-DHIL_SIM=1 -DUSE_ETHERNET=1`),
+  `run_tests_encoder`. Check the binaries' timestamps changed; report counts from the run output.
+- **Python tests**: stdlib suites `.venv_hil/Scripts/python.exe -m pytest tools/ --ignore=tools/test_figures.py`;
+  numpy suites `C:/Users/ricky/miniforge3/python.exe -m pytest <the numpy test files>`. Bare
+  `python` is the Windows Store stub. Known wall-clock flakes under concurrent load:
+  `test_the_search_width_reads_no_clock`, `test_transition_roll_slices_and_completes`.
+- **Slow regression checks** (orchestrator only): a Teensy compile of the `.ino` with the flags as
+  committed; for HIL-affecting changes, the HIL fast set (`docs/HIL_USER_MANUAL.md` section 5
+  "Running a subset") — needs `Env: hil-rig`, otherwise SKIPPED with the reason.
+- **UI runtime verification**: none (no UI). Bench behaviour is owner-verifiable (`Env: bench`).
+- **Documentation pass**: `FW_VERSION` bump + `docs/firmware-versions.md` row (verify the
+  implementer did it), `PLAN.md` sections touched (State-98 command set §9, layouts §6b), any
+  whitepaper / `docs/boost-bringup-debug.md` entry the evidence trail needs, and a proposed
+  `CLAUDE.md` status addendum as TEXT in the report (the operator writes `CLAUDE.md`). Then the
+  mandatory `self-review` skill (CLAUDE.md "Standard practice: post-implementation self-review").
+
+## Model overrides
+
+None. (The Stage 3 Opus lens is re-aimed, not re-modelled: see "Review lenses".)
+
+## Review lenses
+
+The kit's Stage 3 lens pair is for data-integrity code. This repo uses:
+
+- **Firmware rounds — Opus, safety/sequencing lens** (replaces the kit's data-integrity lens):
+  bus-darkening, last-source, back-feed (a disabled TPS61288 passes regen through its body diode),
+  hot-plug of the discharged V-MOT node, boot-lock, fault-path liveness, latch/flag lifecycle
+  (enumerate every set/clear site), frozen-path staleness, operator-convention conformance (who
+  else stops or owns the motor?), and the interaction of the new code with every OTHER writer of
+  the same pins/state. It lists hazards checked and found CLEAN, not just findings.
+- **Firmware rounds — Sonnet, correctness/test-fidelity lens**: the kit's lens, plus state-machine
+  holes.
+- **Tooling rounds** — data-integrity/atomicity/packaging (uninitialized buffers, non-atomic
+  writes, exception swallowing, frozen-exe/import paths, cp1252 console prints) vs a
+  contract-checklist lens (API signatures, CLI contracts, README and design-note claims). Scope
+  the reviewers by file ownership when the lenses overlap.
+- **High-risk rounds** may run the Codex adversarial loop (`adversarial-doc-review` +
+  finding-verifier agents) in place of, or beside, the two-lens pass.
+
+## Stage additions
+
+- **Stage 0, operator-interface conventions.** Any new State-98 mode obeys: the universal `X`
+  stop, single-line command parsing, the 500 ms status readout, `Q` exit semantics (→ State 1,
+  `MOT_PWR_ENABLE` forced LOW), and the SD logging lifecycle (`logDrainTick()` discipline).
+- **Stage 0, cross-feature check.** When features share a code path, name which existing tests'
+  inputs now fall in the other feature's domain (the fw v4 vacuous-test HIGH).
+- **Stage 2.** Every new global gets a `reset_test_state()` obligation; say which build section
+  (production vs bench vs HIL) each test belongs in; prefer per-test setup over changing
+  `reset_test_state()` defaults that existing tests exercise. The test agent never edits the `.ino`.
+- **Stage 4.** Expect fixture breakage when a fix adds a guard predicate (fw v4: 39 failures from
+  one `boostEnabled` term) — itemize it to the test agent as an expected cost, not a bad-fix signal.
+- **Parallel Stage-1 siblings** (tooling): when one consumes a file the other writes, put the exact
+  signature/contract in both prompts — "code against it via lazy import; do NOT create or edit the
+  sibling's files". The test-writer stage stays mandatory for tooling.
+
+## Integration-surface checklist
+
+For a value the change touches, grep every reader and writer in:
+
+- the firmware: the state functions (`doState0/1/2/3/98/99`), `chargingControl()`,
+  `powerBalance()` / `applyShareRatio()`, the governor and source-selector latches,
+  `detectFaults()`, the `assert*Enable()` guards (`assertFcChargeEnable()`,
+  `assertMotPwrEnable()`), the State-99 teardown phases;
+- the wire and log layouts: telemetry v4 (58 B, checksum over bytes 1–56) and the 22-byte command
+  packet (`protocol-bump` skill; the Pi bridge parses fixed offsets), the BLG record
+  (`tools/decode_benchlog.py`), the HIL 40-byte injection and 18-byte observation frames
+  (`docs/HIL_MODE.md`);
+- the tools mirrors: `tools/governor_model.py` and its equivalence harnesses, `tools/hil_plant_sim.py`,
+  `tools/run_hil_suite.py` scoring;
+- the docs: `PLAN.md` §6b/§9, `docs/firmware-versions.md`, the pin map against
+  `references/Scale Car Teensy IO - IO.csv` (`pinmap-audit` skill).
+
+## Mechanisms to mirror
+
+- A new filtered fault → the OV persistence filter / the armed leaky-dwell UV shape (fw v30,
+  `docs/fw30_fc_purge_uv.md`).
+- A new latch or source decision → the fw v28 source selector (`docs/fw28_source_selector.md`).
+- A current bound → the fw v26 current-ceiling governor (`docs/fw26_current_ceiling_governor.md`).
+- A new State-98 profile → the `Y`/`W` combo profiles (shared `advanceComboRegion()` walk).
+- A new generated controller → `regen-coeffs` and the drive-law generator (fw v37/v38).
+
+## Conventions and invariants
+
+- CLAUDE.md §2 sequencing rules (`FC_CHARGE_ENABLE` only after `BT_BUS_ENABLE` and `REGEN_ENABLE`
+  are LOW, enforced by guard), the back-feed rule, the `MOT_PWR_ENABLE` hot-plug guard, the
+  last-source guard, one-shot actuation exactness, a non-blocking fault path (nothing stalls
+  `detectFaults()`).
+- "What NOT to change" (CLAUDE.md): the motor and power-share PIs and their `sampleTime` gating,
+  the encoder ISRs and `updateWheelSpeed()` velocity math, the UDP framing, the 5-state structure.
+- No invented values: an unknown constant is `// TODO(calibrate)` or `// TODO(verify: <file>)`;
+  every register, scale factor and limit cites its source.
+- The `.ino` is committed AS FLASHED (flags = the mode on the testbench); a flag change is a
+  deliberate commit naming the mode.
+- Implementer deviation license: deviate where the spec conflicts with an invariant, and document
+  it — the finding can be right while its suggested fix is wrong (fw v4 S2 vs the State-99 drain).
+
+## Protected paths
+
+`references/Scale Car Teensy IO - IO*.csv`, the PSCAD files, `share_controller_coeffs.h` and
+`drive_controller_coeffs.h` (generated), board and footprint files (`*.kicad_pcb`, fab packages —
+change only through `gen/` scripts), `HIL Results/`, `logs/`, `references/Datasheets/`. Tests use
+temp directories.
+
+## Failure-mode instances
+
+| Failure mode | Instance in this repo |
+|---|---|
+| Integration-surface bug (other writers of the same state) | fw v4 S1: `chargingControl()` re-closed a latched switch in ≤ 20 ms (2026-08-12) |
+| Spec error that violates an invariant | fw v4 completion-restore gap; a reviewer's S2 fix vs the State-99 drain (2026-08-12) |
+| Boot-lock from new fault arming | fw v4 S3 (bring-up P3 sag), S4 (boosts-off collapse) (2026-08-12) |
+| Test that passes with the feature broken | governor probes below `DROOP_R_MIN` became latch-owned (fw v4); fw v28 k_d-freeze test self-healed the same tick (2026-09-08) |
+| Cross-feature test-domain collision | governor test setpoints inside the latch's domain (fw v4) |
+| Operator-convention miss | the trapezoid profile ignored the universal `X` stop |
+| Wrong fact in an orchestrator brief | `trap_phase` 1/2/3 vs the firmware's 0/1/2 |
+| Fixture rot from a new guard precondition | 39 failures from the `boostEnabled` term (fw v4); four `chargingControl()` fixtures passed with FC_BUS never HIGH (fw v28) |
+| Stale-binary green run | `mingw32-make` from PowerShell; timestamps checked at Stages 3 and 5 |
+| Untested surface in a tooling round | the one tooling round that dropped the test-writer stage |
