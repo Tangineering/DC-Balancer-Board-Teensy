@@ -1,0 +1,24 @@
+[ref] 4s  c=-0.0263 b=0.0280 mu=0.0052
+   c1: dF mean    +0.00 mN rms    0.00 mN | E+   82.95 J E-  -63.89 J regen share  87.9%
+   c2: dF mean    +0.00 mN rms    0.00 mN | E+   82.96 J E-  -63.90 J regen share  87.9%
+[nohelper] 4s  c=1.8819 b=0.4102 mu=0.0856
+   c1: dF mean +2858.27 mN rms 2868.70 mN | E+ 1253.29 J E-    0.00 J regen share  -0.0%
+   c2: dF mean +2646.07 mN rms 2658.44 mN | E+ 1168.17 J E-    0.00 J regen share  -0.0%
+[static_cold] 11s  c=2.2334 b=0.5990 mu=0.0000
+   c1: dF mean  -403.36 mN rms  436.16 mN | E+   11.83 J E- -174.68 J regen share 232.0%
+   c2: dF mean  -615.32 mN rms  628.39 mN | E+    2.10 J E- -242.97 J regen share 320.7%
+[static_warm] 9s  c=1.8357 b=0.4924 mu=0.0000
+   c1: dF mean  +181.47 mN rms  212.91 mN | E+  121.79 J E-  -40.89 J regen share  57.1%
+   c2: dF mean   -30.55 mN rms   72.45 mN | E+   70.29 J E-  -71.37 J regen share  97.9%
+[adapt_cb] 5s  c=1.8818 b=0.4161
+   c1: dF mean   -52.71 mN rms   67.36 mN | E+   71.60 J E-  -68.65 J regen share  94.5%
+   c2: dF mean   -24.89 mN rms   38.98 mN | E+   75.32 J E-  -64.86 J regen share  89.3%
+[adapt_cbm] 7s  c=1.9276 b=0.4195 mu=-0.0766
+   c1: dF mean   -53.65 mN rms   68.37 mN | E+   71.47 J E-  -68.89 J regen share  94.8%
+   c2: dF mean   -44.66 mN rms   57.62 mN | E+   70.19 J E-  -69.87 J regen share  95.9%
+[adapt_csbm] 7s  c=1.9808 s=-0.0354 b=0.4333 mu=-0.0105
+   c1: dF mean   -56.07 mN rms   73.74 mN | E+   70.80 J E-  -69.92 J regen share  96.1%
+   c2: dF mean  -101.20 mN rms  109.71 mN | E+   59.23 J E-  -81.35 J regen share 111.0%
+[adapt_cbm_noerr] 7s  c=2.0491 b=0.4401 mu=-0.0806
+   c1: dF mean   -65.17 mN rms   74.70 mN | E+   66.81 J E-  -72.18 J regen share 100.1%
+   c2: dF mean   -69.55 mN rms   78.63 mN | E+   64.31 J E-  -74.25 J regen share 102.7%

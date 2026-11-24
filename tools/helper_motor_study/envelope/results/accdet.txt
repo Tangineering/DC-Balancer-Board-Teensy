@@ -1,0 +1,100 @@
+('none', 'adapt_cb', 'known', 'hold')                        c2   -24.9/  39.0 sh2  89.3% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  1.18 tstop - tacc None
+('none', 'adapt_cb', 'known', 'zero')                        c2   -24.9/  39.0 sh2  89.3% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.00 tstop     5 tacc None
+('none', 'adapt_cb', 'silent', 'hold')                       c2   -24.9/  39.0 sh2  89.3% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  1.18 tstop - tacc None
+('none', 'adapt_cb', 'silent', 'zero')                       c2   -24.9/  39.0 sh2  89.3% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.00 tstop     5 tacc None
+('none', 'adapt_cbm', 'known', 'hold')                       c2   -44.7/  57.6 sh2  95.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.70 vend  2.69 tstop - tacc None
+('none', 'adapt_cbm', 'known', 'zero')                       c2   -44.7/  57.6 sh2  95.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.41 vend  0.00 tstop     5 tacc None
+('none', 'adapt_cbm', 'silent', 'hold')                      c2   -44.7/  57.6 sh2  95.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.70 vend  2.69 tstop - tacc None
+('none', 'adapt_cbm', 'silent', 'zero')                      c2   -44.7/  57.6 sh2  95.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.41 vend  0.00 tstop     5 tacc None
+('none', 'static_warm', 'known', 'hold')                     c2   -30.6/  72.4 sh2  97.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.71 vend  2.71 tstop - tacc None
+('none', 'static_warm', 'known', 'zero')                     c2   -30.6/  72.4 sh2  97.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.46 vend  0.00 tstop     6 tacc None
+('none', 'static_warm', 'silent', 'hold')                    c2   -30.6/  72.4 sh2  97.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.71 vend  2.71 tstop - tacc None
+('none', 'static_warm', 'silent', 'zero')                    c2   -30.6/  72.4 sh2  97.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.46 vend  0.00 tstop     6 tacc None
+('none', 'static_cold', 'known', 'hold')                     c2  -615.3/ 628.4 sh2 320.7% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.76 vend  2.76 tstop - tacc None
+('none', 'static_cold', 'known', 'zero')                     c2  -615.3/ 628.4 sh2 320.7% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.75 vend  0.00 tstop     6 tacc None
+('none', 'static_cold', 'silent', 'hold')                    c2  -615.3/ 628.4 sh2 320.7% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.76 vend  2.76 tstop - tacc None
+('none', 'static_cold', 'silent', 'zero')                    c2  -615.3/ 628.4 sh2 320.7% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.75 vend  0.00 tstop     6 tacc None
+('none', 'hat_prewarm', 'known', 'hold')                     c2    +3.4/  16.4 sh2  82.8% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.65 tstop - tacc None
+('none', 'hat_prewarm', 'known', 'zero')                     c2    +3.4/  16.4 sh2  82.8% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.00 tstop     5 tacc None
+('none', 'hat_prewarm', 'silent', 'hold')                    c2    +3.4/  16.4 sh2  82.8% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.65 tstop - tacc None
+('none', 'hat_prewarm', 'silent', 'zero')                    c2    +3.4/  16.4 sh2  82.8% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.00 tstop     5 tacc None
+('rel_0.02x5', 'adapt_cb', 'known', 'hold')                  c2   -24.9/  39.0 sh2  89.3% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  1.18 tstop - tacc None
+('rel_0.02x5', 'adapt_cb', 'known', 'zero')                  c2   -24.9/  39.0 sh2  89.3% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.00 tstop     5 tacc None
+('rel_0.02x5', 'adapt_cb', 'silent', 'hold')                 c2   -24.9/  39.0 sh2  89.3% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  1.18 tstop - tacc None
+('rel_0.02x5', 'adapt_cb', 'silent', 'zero')                 c2   -24.9/  39.0 sh2  89.3% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.00 tstop     5 tacc None
+('rel_0.02x5', 'adapt_cbm', 'known', 'hold')                 c2   -44.7/  57.6 sh2  95.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.41 vend  0.00 tstop     6 tacc 762.4952169915084
+('rel_0.02x5', 'adapt_cbm', 'known', 'zero')                 c2   -44.7/  57.6 sh2  95.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.41 vend  0.00 tstop     5 tacc None
+('rel_0.02x5', 'adapt_cbm', 'silent', 'hold')                c2   -44.7/  57.6 sh2  95.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.70 vend  2.69 tstop - tacc None
+('rel_0.02x5', 'adapt_cbm', 'silent', 'zero')                c2   -44.7/  57.6 sh2  95.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.41 vend  0.00 tstop     5 tacc None
+('rel_0.02x5', 'static_warm', 'known', 'hold')               c2   -30.6/  72.4 sh2  97.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.41 vend  0.00 tstop     4 tacc 760.7037083728609
+('rel_0.02x5', 'static_warm', 'known', 'zero')               c2   -30.6/  72.4 sh2  97.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.41 vend  0.00 tstop     4 tacc 760.7037083728609
+('rel_0.02x5', 'static_warm', 'silent', 'hold')              c2   -30.6/  72.4 sh2  97.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.71 vend  2.71 tstop - tacc None
+('rel_0.02x5', 'static_warm', 'silent', 'zero')              c2   -30.6/  72.4 sh2  97.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.46 vend  0.00 tstop     6 tacc None
+('rel_0.02x5', 'static_cold', 'known', 'hold')               c2  -615.3/ 628.4 sh2 320.7% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.41 vend  0.00 tstop     4 tacc 760.0983429527098
+('rel_0.02x5', 'static_cold', 'known', 'zero')               c2  -615.3/ 628.4 sh2 320.7% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.41 vend  0.00 tstop     4 tacc 760.0983429527098
+('rel_0.02x5', 'static_cold', 'silent', 'hold')              c2  -615.3/ 628.4 sh2 320.7% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.76 vend  2.76 tstop - tacc None
+('rel_0.02x5', 'static_cold', 'silent', 'zero')              c2  -615.3/ 628.4 sh2 320.7% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.75 vend  0.00 tstop     6 tacc None
+('rel_0.02x5', 'hat_prewarm', 'known', 'hold')               c2    +3.4/  16.4 sh2  82.8% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.65 tstop - tacc None
+('rel_0.02x5', 'hat_prewarm', 'known', 'zero')               c2    +3.4/  16.4 sh2  82.8% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.00 tstop     5 tacc None
+('rel_0.02x5', 'hat_prewarm', 'silent', 'hold')              c2    +3.4/  16.4 sh2  82.8% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.65 tstop - tacc None
+('rel_0.02x5', 'hat_prewarm', 'silent', 'zero')              c2    +3.4/  16.4 sh2  82.8% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.00 tstop     5 tacc None
+('eith_0.02x5', 'adapt_cb', 'known', 'hold')                 c2   -24.9/  39.0 sh2  89.3% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  1.18 tstop - tacc None
+('eith_0.02x5', 'adapt_cb', 'known', 'zero')                 c2   -24.9/  39.0 sh2  89.3% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.00 tstop     5 tacc None
+('eith_0.02x5', 'adapt_cb', 'silent', 'hold')                c2   -24.9/  39.0 sh2  89.3% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  1.18 tstop - tacc None
+('eith_0.02x5', 'adapt_cb', 'silent', 'zero')                c2   -24.9/  39.0 sh2  89.3% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.00 tstop     5 tacc None
+('eith_0.02x5', 'adapt_cbm', 'known', 'hold')                c2   -44.7/  57.6 sh2  95.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.41 vend  0.00 tstop     6 tacc 762.4952169915084
+('eith_0.02x5', 'adapt_cbm', 'known', 'zero')                c2   -44.7/  57.6 sh2  95.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.41 vend  0.00 tstop     5 tacc None
+('eith_0.02x5', 'adapt_cbm', 'silent', 'hold')               c2   -44.7/  57.6 sh2  95.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.41 vend  0.00 tstop     6 tacc 762.4952169915084
+('eith_0.02x5', 'adapt_cbm', 'silent', 'zero')               c2   -44.7/  57.6 sh2  95.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.41 vend  0.00 tstop     5 tacc None
+('eith_0.02x5', 'static_warm', 'known', 'hold')              c2   -30.6/  72.4 sh2  97.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.41 vend  0.00 tstop     4 tacc 760.7037083728609
+('eith_0.02x5', 'static_warm', 'known', 'zero')              c2   -30.6/  72.4 sh2  97.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.41 vend  0.00 tstop     4 tacc 760.7037083728609
+('eith_0.02x5', 'static_warm', 'silent', 'hold')             c2   -30.6/  72.4 sh2  97.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.41 vend  0.00 tstop     4 tacc 760.7037083728609
+('eith_0.02x5', 'static_warm', 'silent', 'zero')             c2   -30.6/  72.4 sh2  97.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.41 vend  0.00 tstop     4 tacc 760.7037083728609
+('eith_0.02x5', 'static_cold', 'known', 'hold')              c2 +2669.8/2683.7 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 31.26286858659846
+('eith_0.02x5', 'static_cold', 'known', 'zero')              c2 +2669.8/2683.7 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 31.26286858659846
+('eith_0.02x5', 'static_cold', 'silent', 'hold')             c2 +2669.8/2683.7 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 31.26286858659846
+('eith_0.02x5', 'static_cold', 'silent', 'zero')             c2 +2669.8/2683.7 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 31.26286858659846
+('eith_0.02x5', 'hat_prewarm', 'known', 'hold')              c2    +3.4/  16.4 sh2  82.8% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.65 tstop - tacc None
+('eith_0.02x5', 'hat_prewarm', 'known', 'zero')              c2    +3.4/  16.4 sh2  82.8% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.00 tstop     5 tacc None
+('eith_0.02x5', 'hat_prewarm', 'silent', 'hold')             c2    +3.4/  16.4 sh2  82.8% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.65 tstop - tacc None
+('eith_0.02x5', 'hat_prewarm', 'silent', 'zero')             c2    +3.4/  16.4 sh2  82.8% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.00 tstop     5 tacc None
+('eith_0.05x5', 'adapt_cb', 'known', 'hold')                 c2   -24.9/  39.0 sh2  89.3% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  1.18 tstop - tacc None
+('eith_0.05x5', 'adapt_cb', 'known', 'zero')                 c2   -24.9/  39.0 sh2  89.3% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.00 tstop     5 tacc None
+('eith_0.05x5', 'adapt_cb', 'silent', 'hold')                c2   -24.9/  39.0 sh2  89.3% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  1.18 tstop - tacc None
+('eith_0.05x5', 'adapt_cb', 'silent', 'zero')                c2   -24.9/  39.0 sh2  89.3% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.00 tstop     5 tacc None
+('eith_0.05x5', 'adapt_cbm', 'known', 'hold')                c2   -44.7/  57.6 sh2  95.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.70 vend  2.69 tstop - tacc None
+('eith_0.05x5', 'adapt_cbm', 'known', 'zero')                c2   -44.7/  57.6 sh2  95.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.41 vend  0.00 tstop     5 tacc None
+('eith_0.05x5', 'adapt_cbm', 'silent', 'hold')               c2   -44.7/  57.6 sh2  95.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.70 vend  2.69 tstop - tacc None
+('eith_0.05x5', 'adapt_cbm', 'silent', 'zero')               c2   -44.7/  57.6 sh2  95.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.41 vend  0.00 tstop     5 tacc None
+('eith_0.05x5', 'static_warm', 'known', 'hold')              c2   -30.6/  72.4 sh2  97.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.52 vend  0.00 tstop     7 tacc 763.801351653959
+('eith_0.05x5', 'static_warm', 'known', 'zero')              c2   -30.6/  72.4 sh2  97.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.46 vend  0.00 tstop     6 tacc None
+('eith_0.05x5', 'static_warm', 'silent', 'hold')             c2   -30.6/  72.4 sh2  97.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.52 vend  0.00 tstop     7 tacc 763.801351653959
+('eith_0.05x5', 'static_warm', 'silent', 'zero')             c2   -30.6/  72.4 sh2  97.9% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.46 vend  0.00 tstop     6 tacc None
+('eith_0.05x5', 'static_cold', 'known', 'hold')              c2 +2669.8/2683.7 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 31.26286858659846
+('eith_0.05x5', 'static_cold', 'known', 'zero')              c2 +2669.8/2683.7 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 31.26286858659846
+('eith_0.05x5', 'static_cold', 'silent', 'hold')             c2 +2669.8/2683.7 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 31.26286858659846
+('eith_0.05x5', 'static_cold', 'silent', 'zero')             c2 +2669.8/2683.7 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 31.26286858659846
+('eith_0.05x5', 'hat_prewarm', 'known', 'hold')              c2    +3.4/  16.4 sh2  82.8% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.65 tstop - tacc None
+('eith_0.05x5', 'hat_prewarm', 'known', 'zero')              c2    +3.4/  16.4 sh2  82.8% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.00 tstop     5 tacc None
+('eith_0.05x5', 'hat_prewarm', 'silent', 'hold')             c2    +3.4/  16.4 sh2  82.8% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.65 tstop - tacc None
+('eith_0.05x5', 'hat_prewarm', 'silent', 'zero')             c2    +3.4/  16.4 sh2  82.8% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.39 vend  0.00 tstop     5 tacc None
+('eith_0.0x10', 'adapt_cb', 'known', 'hold')                 c2 +2669.8/2683.7 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 38.43671826838247
+('eith_0.0x10', 'adapt_cb', 'known', 'zero')                 c2 +2669.8/2683.7 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 38.43671826838247
+('eith_0.0x10', 'adapt_cb', 'silent', 'hold')                c2 +2669.8/2683.7 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 38.43671826838247
+('eith_0.0x10', 'adapt_cb', 'silent', 'zero')                c2 +2669.8/2683.7 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 38.43671826838247
+('eith_0.0x10', 'adapt_cbm', 'known', 'hold')                c2 +2669.8/2683.7 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 38.43671776261229
+('eith_0.0x10', 'adapt_cbm', 'known', 'zero')                c2 +2669.8/2683.7 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 38.43671776261229
+('eith_0.0x10', 'adapt_cbm', 'silent', 'hold')               c2 +2669.8/2683.7 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 38.43671776261229
+('eith_0.0x10', 'adapt_cbm', 'silent', 'zero')               c2 +2669.8/2683.7 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 38.43671776261229
+('eith_0.0x10', 'static_warm', 'known', 'hold')              c2 +1582.8/2114.1 sh2  13.7% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 537.248311624389
+('eith_0.0x10', 'static_warm', 'known', 'zero')              c2 +1582.8/2114.1 sh2  13.7% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 537.248311624389
+('eith_0.0x10', 'static_warm', 'silent', 'hold')             c2 +1582.8/2114.1 sh2  13.7% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 537.248311624389
+('eith_0.0x10', 'static_warm', 'silent', 'zero')             c2 +1582.8/2114.1 sh2  13.7% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 537.248311624389
+('eith_0.0x10', 'static_cold', 'known', 'hold')              c2 +2669.8/2683.7 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 37.40935829723616
+('eith_0.0x10', 'static_cold', 'known', 'zero')              c2 +2669.8/2683.7 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 37.40935829723616
+('eith_0.0x10', 'static_cold', 'silent', 'hold')             c2 +2669.8/2683.7 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 37.40935829723616
+('eith_0.0x10', 'static_cold', 'silent', 'zero')             c2 +2669.8/2683.7 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 37.40935829723616
+('eith_0.0x10', 'hat_prewarm', 'known', 'hold')              c2 +2574.0/2589.3 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 38.43724181024026
+('eith_0.0x10', 'hat_prewarm', 'known', 'zero')              c2 +2574.0/2589.3 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 38.43724181024026
+('eith_0.0x10', 'hat_prewarm', 'silent', 'hold')             c2 +2574.0/2589.3 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 38.43724181024026
+('eith_0.0x10', 'hat_prewarm', 'silent', 'zero')             c2 +2574.0/2589.3 sh2  -0.0% act t  0.00% brk  0.00% cap   0.0% | rel vmax   2.40 vend  0.00 tstop     3 tacc 38.43724181024026

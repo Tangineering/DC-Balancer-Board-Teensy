@@ -1,0 +1,3 @@
+# Simulation outputs (base*.pkl are ~300 MB each); regenerate with the scripts.
+*.pkl
+*.npy
