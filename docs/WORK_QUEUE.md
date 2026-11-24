@@ -29,7 +29,7 @@ How to use it:
   owner. Rules in `work-queue-add`, "Field rules".
 
 ```yaml
-next_id: WQ-042
+next_id: WQ-043
 updated: 2026-11-23
 ```
 
@@ -64,7 +64,7 @@ updated: 2026-11-23
 | WQ-025 | Wall-Clock Test Flakes | Pin the adaptive hi-fi substep in every tight-tolerance test | P3 | M | queued | — | tooling |
 | WQ-026 | H-20 Design Note Corrections | Fold the phase-B corrections into the hydrogen-map documents | P3 | S | queued | — | docs |
 | WQ-027 | HIL Doc Line Citations | Replace stale file:line citations in three HIL documents | P3 | M | queued | — | docs |
-| WQ-028 | HIL Tooling Hygiene | Fix the stale drain-mirror banner and the campaign D-F documentation residue | P3 | S | claimed:round-20261123-1 | — | tooling |
+| WQ-042 | Stdlib Suite Repairs | Repair the pre-existing stdlib suite failures and collection errors | P3 | M | queued | — | tooling |
 | WQ-029 | Share Span Tools Mirror | Mirror the fw v29 command-following share span in governor_model | P3 | M | blocked:user | — | tooling |
 | WQ-030 | Walk Cut Fidelity | Find why the walk cuts about 75x more often than the board | P3 | M | blocked:user | WQ-029 | ems |
 | WQ-031 | MPC Release Preview | Make the MPC single-source release preview and HOLD state source-aware | P3 | M | blocked:user | — | ems |
@@ -954,38 +954,44 @@ exists in the completion entry.
 
 ---
 
-### WQ-028 HIL Tooling Hygiene — Fix the stale drain-mirror banner and the campaign D-F documentation residue
+### WQ-042 Stdlib Suite Repairs — Repair the pre-existing stdlib suite failures and collection errors
 
-- **Status:** claimed:round-20261123-1 · **Priority:** P3 · **Size:** S · **Track:** tooling · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 7b-b5, 7b-b7, 7b-b9 finding F6)
+- **Status:** queued · **Priority:** P3 · **Size:** M · **Track:** tooling · **Env:** any
+- **Added:** 2026-11-23 by orchestration session (follow-up of WQ-028 HIL Tooling Hygiene, round-20261123-1)
 - **Depends on:** — · **Blocks:** —
 
-**Context.** Four small leftovers from campaigns D, E and F (2026-09-03) remain. (1) `tools/hil_plant_sim.py:10231-10233`
-states that two offline mirrors exist "and are NOT updated by this file" and names
-`tools/ems_walk.py _SIM_SOC_BAND_DRAIN_SCENARIOS`; both mirrors now derive from `SOC_BAND_DRAIN_SCENARIO_NAMES`
-(`tools/gen_dp_ems_table.py:836`, `tools/ems_walk.py:333`, since `d941170`), and `_SIM_SOC_BAND_DRAIN_SCENARIOS` does not
-exist; `docs/HIL_PLANT.md:3586` already states the derived form. (2) The ftp75c realizable regen fraction measured 0.63
-(window-length distribution against the approximately 0.9 s Ag105 dead time), but
-`docs/modeling/ftp75c_regen_cycle_design_20260902.md:486` and `:905` still state 70.7 %. (3) Campaign F finding F6:
-`ems-mpc-single` ends Run with `FC_BUS` open, and the scenario documents do not say so. (4) `gen_dp_ems_table.py` prints
-a full summary when it refuses to overwrite (exit 2, `tools/gen_dp_ems_table.py:2706-2710`). The wall-clock flakes of
-the same legacy entry are already documented at `tools/test_mpc_ems.py:20-30`.
+**Context.** The WQ-028 pilot round ran the stdlib suite (`.venv_hil/Scripts/python.exe -m pytest tools/
+--ignore=tools/test_figures.py`). It aborts at collection, because `tools/pcb/corridor_route/smd_ban_test.py` and
+`tools/rail_spectral/test_rail_spectral.py` import numpy. With `--continue-on-collection-errors` it gives "5 failed, 2654
+passed, 97 skipped, 1 xfailed, 2 errors". The orchestrator confirmed four of the failures on commit `e8861a2`, before
+any WQ-028 change: `test_drive_ripple.py::test_drive_ripple_imports_nothing_outside_the_stdlib` and
+`::test_hil_plant_sim_imports_drive_ripple_as_a_module_not_by_name` (an `open()` without `encoding=` decodes UTF-8 source
+as cp1252), `test_governor_fw28_equivalence.py::test_the_closed_loop_trajectory_matches_at_the_greedy_operating_point`
+("cut duty fw=0 port=2652" against the tree-tip firmware), and the `test_dp_results_db.py` key-reachability failure,
+which WQ-023 HIL Tooling Housekeeping owns. The fifth, `test_hil_ems_comparison` regret figure, needs numpy. In addition,
+`tools/sdp_ems_solver.py:2905` has the late overwrite refusal that WQ-028 moved ahead of the solve in
+`tools/gen_dp_ems_table.py`.
 
 **Scope.**
-- Rewrite the banner at `tools/hil_plant_sim.py:10231-10236` to state that both mirrors derive from the tuple.
-- Correct the realizable fraction to the measured 0.63 at both sites of the ftp75c design note, with its basis.
-- Check on the campaign II report (or by a walk) whether `ems-mpc-single` still ends Run with `FC_BUS` open under fw
-  v28; document the result in `docs/HIL_SCENARIOS.md`.
-- Move the overwrite refusal in `gen_dp_ems_table.py` ahead of the solve and the summary print, if the summary is
-  printed first.
-- Out of scope: any change to scenario stimuli or scoring.
+- Add `encoding="utf-8"` to the `open()` calls in `tools/test_drive_ripple.py` (the agent cited lines 614 and 637;
+  verify).
+- Make the two numpy-only test modules skip cleanly under the stdlib interpreter (`pytest.importorskip("numpy")`), so
+  the stdlib command in `.claude/skills/orchestrated-feature/PROJECT.md` collects without errors.
+- Triage the fw28 greedy-point equivalence failure: decide whether the firmware moved (fw v29-v38 changed the share
+  span and the selector) or the port is stale, and fix the side that is wrong. Do not loosen the tolerance. If the
+  firmware moved by design, update `tools/governor_model.py` only within what WQ-029 Share Span Tools Mirror does not
+  own, and record the overlap.
+- Move the overwrite refusal in `tools/sdp_ems_solver.py` ahead of the solve, mirroring `tools/gen_dp_ems_table.py`
+  `main()` (WQ-028), with a tripwire test.
+- Out of scope: the `test_dp_results_db` failure (WQ-023 HIL Tooling Housekeeping); the numpy-figure test.
 
 **Acceptance.**
-- `grep -rn _SIM_SOC_BAND_DRAIN_SCENARIOS tools/` returns nothing.
-- The ftp75c design note quotes 0.63 with its basis.
-- The stdlib and numpy suites pass.
+- The stdlib command collects with zero errors.
+- `tools/test_drive_ripple.py` and `tools/test_governor_fw28_equivalence.py` pass, or a failing case is recorded with
+  its cause and a follow-up item.
+- A refused `sdp_ems_solver.py` overwrite never starts the solve (test).
 
-**Verification.** Run the grep and both Python suite sets; record the results in the completion entry.
+**Verification.** Run the stdlib suite and the numpy suites named in `orchestrated-feature/PROJECT.md`; quote the counts.
 
 ---
 
