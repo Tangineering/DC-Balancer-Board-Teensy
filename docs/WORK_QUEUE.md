@@ -39,13 +39,13 @@ updated: 2026-11-25
 |----|------|-------|-----|------|--------|------------|-------|
 | WQ-001 | H-20 Purge Characterisation | Measure the H-20 purge at 1 kHz and re-derive the UV_FC constants | P1 | M | blocked:owner-machine | — | bench |
 | WQ-002 | Minority Share Bench Gates | Run the fw v28 share ladder and the CAL-6 dropout sweep on the bench | P1 | M | blocked:owner-machine | — | bench |
-| WQ-048 | D-BT-SQ Bridge Records | Update the charger records for D-BT-SQ removed and bridged with a fused link | P1 | S | queued | — | charger-pcb |
+| WQ-048 | D-BT-SQ Bridge Records | Update the charger records for D-BT-SQ removed and bridged with a fused link | P1 | S | claimed:round-20261125-1 | — | charger-pcb |
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
-| WQ-051 | Drive Law Mass Resynthesis | Apply the R-001 drive-law re-synthesis at the as-built mass | P1 | M | queued | — | firmware |
-| WQ-055 | Loop Period Tracking | Track the loop period for BLG v10 and the telemetry-update period for telemetry v5 | P1 | M | queued | — | firmware |
+| WQ-051 | Drive Law Mass Resynthesis | Apply the R-001 drive-law re-synthesis at the as-built mass | P1 | M | claimed:round-20261125-1 | — | firmware |
+| WQ-055 | Loop Period Tracking | Track the loop period for BLG v10 and the telemetry-update period for telemetry v5 | P1 | M | claimed:round-20261125-1 | — | firmware |
 | WQ-004 | Delayed Reference Check | Verify the feedforward delayed reference against the real velocity estimator | P1 | M | queued | — | firmware |
-| WQ-047 | Feedforward Model Reconciliation | Reconcile the feedforward with the thesis modeling repository | P1 | M | queued | — | firmware |
+| WQ-047 | Feedforward Model Reconciliation | Reconcile the feedforward with the thesis modeling repository | P1 | M | claimed:round-20261125-1 | — | firmware |
 | WQ-007 | Feedforward Constant Generation | Generate the feedforward constants into drive_controller_coeffs.h | P1 | M | queued | WQ-047, WQ-051 | tooling |
 | WQ-052 | Look-Ahead Command Packet | Parse the 33-byte look-ahead command packet beside the 22-byte packet | P1 | M | queued | — | firmware |
 | WQ-053 | Pi Look-Ahead Change Request | Write the Pi change request for the 50 Hz look-ahead chain and smoothed cycle | P1 | M | queued | WQ-012 | pi |
@@ -180,7 +180,7 @@ minimum in the completion entry.
 
 ### WQ-048 D-BT-SQ Bridge Records — Update the charger records for D-BT-SQ removed and bridged with a fused link
 
-- **Status:** queued · **Priority:** P1 · **Size:** S · **Track:** charger-pcb · **Env:** any
+- **Status:** claimed:round-20261125-1 · **Priority:** P1 · **Size:** S · **Track:** charger-pcb · **Env:** any
 - **Added:** 2026-11-24 by orchestration session (owner-review intake, Review 1/1; D-125 D-BT-SQ Bridged) · **Updated:** 2026-11-25 by orchestration session (charger hand-off review: FR-48 / T-D-15 text added to scope)
 - **Depends on:** — · **Blocks:** WQ-043
 
@@ -362,7 +362,7 @@ Share Noise Firmware Actions) touches the same scheduling code.
 
 ### WQ-051 Drive Law Mass Resynthesis — Apply the R-001 drive-law re-synthesis at the as-built mass
 
-- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
+- **Status:** claimed:round-20261125-1 · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
 - **Added:** 2026-11-25 by orchestration session (thesis hand-off intake; thesis D-552 Firmware Version Plan, D-610 Bench Script Mass Rerun, FW-1) · **Updated:** 2026-11-25 by orchestration session (D-129 Loop Measurement On Fw39: no longer waits for WQ-050)
 - **Depends on:** — · **Blocks:** WQ-007, WQ-008
 
@@ -400,7 +400,7 @@ Tick. He also ruled that `synthesize_mimo_controller.py`,
 
 ### WQ-055 Loop Period Tracking — Track the loop period for BLG v10 and the telemetry-update period for telemetry v5
 
-- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
+- **Status:** claimed:round-20261125-1 · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
 - **Added:** 2026-11-25 by orchestration session (Ricky, chat 2026-11-25; D-130 Loop Period Tracking)
 - **Depends on:** — · **Blocks:** WQ-005, WQ-011, WQ-049
 
@@ -563,7 +563,7 @@ the record size in `docs/firmware-versions.md`.
 
 ### WQ-047 Feedforward Model Reconciliation — Reconcile the feedforward with the thesis modeling repository
 
-- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** owner-machine
+- **Status:** claimed:round-20261125-1 · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** owner-machine
 - **Added:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8; D-119 Feedforward Enable Policy) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: Q-21 answered by D-127 Feedforward Handoff Go-Ahead; unblocked)
 - **Depends on:** — · **Blocks:** WQ-007, WQ-008
 
