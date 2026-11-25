@@ -1086,7 +1086,7 @@ def build_demand(scenario, meta, times, dt, aux_preload_a=None,
     i_regen = [0.0] * n
     for k in range(n):
         if k_air:
-            force = sim.M_EFF * a[k] + k_air * v[k] * abs(v[k])
+            force = sim.EMS_DEMAND_M_EFF_KG * a[k] + k_air * v[k] * abs(v[k])
         else:
             if v[k] > sim.V_STICTION:
                 f_coul = sim.F_COULOMB
@@ -1094,7 +1094,7 @@ def build_demand(scenario, meta, times, dt, aux_preload_a=None,
                 f_coul = -sim.F_COULOMB
             else:
                 f_coul = 0.0
-            force = sim.M_EFF * a[k] + f_coul + sim.B_EFF * v[k]
+            force = sim.EMS_DEMAND_M_EFF_KG * a[k] + f_coul + sim.B_EFF * v[k]
         p_mech[k] = max(0.0, force * v[k])
         if eta_regen is not None:
             i_regen[k] = regen_mod.regen_pack_current_from_force_a(
