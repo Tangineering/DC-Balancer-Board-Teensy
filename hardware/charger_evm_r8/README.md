@@ -73,7 +73,7 @@ Table 2.1. Blocks of the charger path.
 | Block | Role | Physical location |
 |---|---|---|
 | MB RT1987 switches D-BC-FC, D-BC-RG | Route VBUS (FC charging) or V-MOT (regen) into VCHG-IN | MB, existing parts |
-| MB D-BT-SQ (RT1987) | Connects the charger output net VCHG to the pack VBT | MB, existing part |
+| MB fused bridge link (replaces D-BT-SQ, D-125 D-BT-SQ Bridged) | Connects the charger output net VCHG to the pack VBT at all times; the inline fuse (rating TODO(verify: fuse datasheet)) interrupts a fault on the pack-fed VCHG net | MB, rework at the D-BT-SQ site (C-D12 pad 1 to C-D11 pad 1) (**Superseded 2026-11-25:** "MB D-BT-SQ (RT1987) \| Connects the charger output net VCHG to the pack VBT \| MB, existing part") |
 | CR J1 (22-pin CHG header) | Mates the CR to the 22 former Ag105 holes | CR underside, TSW strips in MB SSQ sockets |
 | eFuse U101 TCKE1401NM (D-67; superseded: TPS26630RGER) | Input current limit 2.37 A typical (about 1.97-2.77 A, D-67); UVLO rising 9.86 V and OVP rising 23.19 V typical; with pin leakage UVLO rising 9.055-10.548 V and OVP rising 21.588-25.019 V (`sim/efuse_decay/RESULTS.md` Table 1); fault output (FLAG) and IMON | CR top |
 | Permit gate | Four comparators and five LVC packages; holds the converter off unless a release term is true | CR top |
@@ -145,7 +145,7 @@ Table 3.1. Changes of 2026-11-12.
 | W6/W7 at the CR | SMT pads | Plated through-holes, soldered | D-45 |
 | Chip sizes | Six 0402 parts | All chip passives 0603 or larger | D-44 |
 | Teensy pin 7 readback (step PM10) | Planned (ROS removal) | Withdrawn; ROS stays fitted, pin 7 undriven | r9-4 |
-| Keep-alive option (design-document B.5), U117 FC-current shed | DNP footprints | Withdrawn; no footprints. If T-F-04b fails, FC windows are restricted to standstill and coast (FR-14(e)). If T-B-09 fails, fallback 2 (fused VBT-VCHG link, PM8) or a later keep-alive redesign applies | r9-3 |
+| Keep-alive option (design-document B.5), U117 FC-current shed | DNP footprints | Withdrawn; no footprints. If T-F-04b fails, FC windows are restricted to standstill and coast (FR-14(e)). The fused VBT-VCHG link (fallback 2, PM8) is fitted in the baseline: D-BT-SQ is removed and bridged, the battery is always connected to the charger, and there is no keep-alive (D-125 D-BT-SQ Bridged). T-B-09 therefore runs as a regen-capture check of the bridged baseline; a fail opens a design item (design document r9-31) (**Superseded 2026-11-25:** "If T-B-09 fails, fallback 2 (fused VBT-VCHG link, PM8) or a later keep-alive redesign applies") | r9-3, D-125 |
 | Audit certification | Audit run 001 (L.8) | **Not certified** until audit run 002 (L.9) | r9-8 |
 | Charging precondition | R5 needed for FC windows only | **No charging of any kind** before the R5 build flag (R5 firmware and T-W-01a) | D2-1 |
 

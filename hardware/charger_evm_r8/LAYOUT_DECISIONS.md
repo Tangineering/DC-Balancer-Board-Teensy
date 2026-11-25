@@ -440,7 +440,10 @@ on the new outline. The operator nevertheless re-admitted no part:
 - C105, R145 and R146 (tier 1) stay removed, with no footprint.
 - The B.5 keep-alive option is retired with its CR parts U112, C152, D101 and R_KA, because its enable (T4) and its
   supply (T18) are removed. T-B-09 stays as the test of regen capture in regen-armed cruise; its fail branch is the
-  fused VBT-VCHG link on the MB (B.5 second fallback) or a later keep-alive design.
+  fused VBT-VCHG link on the MB (B.5 second fallback) or a later keep-alive design. (**Superseded 2026-11-25, D-125
+  D-BT-SQ Bridged:** the fused VBT-VCHG link is fitted in the baseline: D-BT-SQ is removed and bridged, the battery is
+  always connected to the charger, and there is no keep-alive. T-B-09 runs as a regen-capture check of the bridged
+  baseline; a fail opens a design item, not a fallback (design document r9-31).)
 - R134 stays removed. A pull-down on T5 would make an open T5 read "FC charge proven off".
 - U117, R160-R163, C127 and C124 (tier 3) are retired, with no gate input reserved. FR-14(e) becomes "if T-F-04b
   fails, restrict FC windows to standstill/coast". R137 (`FCI_OK`) is removed with the FCCEIL terms (D-47).
