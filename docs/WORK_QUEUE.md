@@ -49,11 +49,11 @@ updated: 2026-11-25
 | WQ-007 | Feedforward Constant Generation | Generate the feedforward constants into drive_controller_coeffs.h | P1 | M | queued | WQ-047, WQ-051 | tooling |
 | WQ-052 | Look-Ahead Command Packet | Parse the 33-byte look-ahead command packet beside the 22-byte packet | P1 | M | queued | — | firmware |
 | WQ-053 | Pi Look-Ahead Change Request | Write the Pi change request for the 50 Hz look-ahead chain and smoothed cycle | P1 | M | queued | WQ-012 | pi |
-| WQ-008 | Drive Feedforward Firmware | Ship the FFL-18 look-ahead feedforward as fw v39 | P1 | L | blocked:thesis-WQ-143 | WQ-004, WQ-007, WQ-047, WQ-051, WQ-052, WQ-053 | firmware |
+| WQ-050 | Exact Drive Tick | Make the drive-law and shaper tick exactly 2 ms on hardware | P1 | L | queued | — | firmware |
+| WQ-008 | Drive Feedforward Firmware | Ship the FFL-18 look-ahead feedforward as fw v39 | P1 | L | blocked:thesis-WQ-143 | WQ-004, WQ-007, WQ-047, WQ-051, WQ-052, WQ-053, WQ-050 | firmware |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | WQ-048, WQ-008 | firmware |
 | WQ-005 | BLG Version 10 | Define and ship one BLG v10 record for the feedforward and diagnostic fields | P1 | L | queued | WQ-043, WQ-008, WQ-055 | firmware |
-| WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | WQ-008, WQ-005, WQ-055 | bench |
-| WQ-050 | Exact Drive Tick | Make the drive-law and shaper tick exactly 2 ms on hardware | P1 | L | queued | WQ-049 | firmware |
+| WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | WQ-008, WQ-050, WQ-005, WQ-055 | bench |
 | WQ-003 | Feedforward HIL Legs | Run the HIL drive legs with the drive feedforward enabled | P1 | M | blocked:owner-machine | WQ-008 | hil |
 | WQ-009 | Share Noise Bench Capture | Capture the 1 kHz share-noise BLG that settles the open noise questions | P2 | M | blocked:owner-machine | — | bench |
 | WQ-010 | Share Noise Firmware Actions | Implement the fw v37 noise-review firmware actions F1, F3, F4 and F7 | P2 | L | queued | WQ-009 | firmware |
@@ -293,8 +293,8 @@ PENDING FLASH.
 ### WQ-049 Loop Period Measurement — Measure the loop and drive-tick periods on fw v39 from BLG v10 logs
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** S · **Track:** bench · **Env:** bench, hil-rig
-- **Added:** 2026-11-25 by orchestration session (thesis hand-off intake, D-127 Feedforward Handoff Go-Ahead; thesis FW-0) · **Updated:** 2026-11-25 by orchestration session (D-129 Loop Measurement On Fw39: the measurement runs on fw v39 from the WQ-055 Loop Period Tracking BLG fields; the State-98 readout is dropped; title changed from "Measure the loop and drive-tick periods on bench and HIL builds")
-- **Depends on:** WQ-008, WQ-005, WQ-055 · **Blocks:** WQ-050
+- **Added:** 2026-11-25 by orchestration session (thesis hand-off intake, D-127 Feedforward Handoff Go-Ahead; thesis FW-0) · **Updated:** 2026-11-25 by orchestration session (D-129 Loop Measurement On Fw39: the measurement runs on fw v39 from the WQ-055 Loop Period Tracking BLG fields; the State-98 readout is dropped; title changed from "Measure the loop and drive-tick periods on bench and HIL builds") · **Updated:** 2026-11-25 by orchestration session (D-132 Exact Tick In Fw39: verifies the fw v39 tick; depends on WQ-050; Q-25 Tick Verification Build open)
+- **Depends on:** WQ-008, WQ-050, WQ-005, WQ-055 · **Blocks:** —
 
 **Context.** The thesis hand-off plan (`C:\Life Ops\School\Thesis\Thesis\modeling\docs\FIRMWARE_HANDOFF_PLAN.md`
 section 2, thesis `bc4a299`) infers that the drive gate runs every approximately 2272 us on hardware, while every drive
@@ -311,9 +311,12 @@ separately.
 - Owner, on fw v39 with BLG v10: a bench build (`BENCH_TEST 1`, real I2C) at standstill and in a `D` drive cycle, and
   the HIL build (`HIL_SIM 1`) during a drive scenario, each logged with `'K'`.
 - Agent: decode the logs with `tools/decode_benchlog.py` and report the loop period and the drive-tick period
-  (min / mean / percentiles / max) per run in `docs/loop_period_measurement.md`; state whether a 2 ms drive tick is
-  reachable (thesis D-549 returns to Ricky if not).
-- Out of scope: changing the gate (WQ-050 Exact Drive Tick); the instrumentation (WQ-055).
+  (min / mean / percentiles / max) per run in `docs/loop_period_measurement.md`; state whether the drive tick is
+  2000 us as WQ-050 Exact Drive Tick implements it in fw v39 (D-132 Exact Tick In Fw39); a tick other than 2 ms returns
+  the question to Ricky (thesis D-613).
+- Open: BLG v10 waits for the charger round (D-118, WQ-005 depends on WQ-043), which runs after fw v39 (D-131); Q-25
+  Tick Verification Build decides whether this measurement runs on fw v39 or on the first build with BLG v10.
+- Out of scope: implementing the tick (WQ-050 Exact Drive Tick); the instrumentation (WQ-055).
 
 **Acceptance.**
 - Agent-verifiable: `docs/loop_period_measurement.md` gives the figures per run with the BLG names.
@@ -326,15 +329,13 @@ separately.
 ### WQ-050 Exact Drive Tick — Make the drive-law and shaper tick exactly 2 ms on hardware
 
 - **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-25 by orchestration session (thesis hand-off intake; thesis D-549 Exact Drive Tick, FW-0a) · **Updated:** 2026-11-25 by orchestration session (D-129 Loop Measurement On Fw39: lands after fw v39; no longer blocks WQ-051)
-- **Depends on:** WQ-049 · **Blocks:** —
+- **Added:** 2026-11-25 by orchestration session (thesis hand-off intake; thesis D-549 Exact Drive Tick, FW-0a) · **Updated:** 2026-11-25 by orchestration session (D-129 Loop Measurement On Fw39: lands after fw v39; no longer blocks WQ-051) · **Updated:** 2026-11-25 by orchestration session (D-132 Exact Tick In Fw39: part of fw v39; no longer waits for WQ-049; blocks WQ-008 and WQ-049)
+- **Depends on:** — · **Blocks:** WQ-008, WQ-049
 
 **Context.** Ricky ruled that the drive law and the feedforward shaper run at exactly 2 ms on hardware, so that the
 2 ms coefficients of fw v38 and of R-001, the shaper constant `TS_S` and FF Tables 5 and 6 stay valid (thesis D-549
 Exact Drive Tick, `modeling/docs/DECISIONS.md:1147`; option (a) of `FIRMWARE_HANDOFF_PLAN.md` section 5 item 1). The
-treatment is a timer interrupt or a shorter loop. If WQ-049 Loop Period Measurement shows that a 2 ms tick is not
-reachable, D-549 returns to Ricky. Because the measurement runs on fw v39 (D-129 Loop Measurement On Fw39), this item
-lands after fw v39: until then the R-001 law and the FFL-18 shaper run at the existing gate cadence. The noise review action F7 (a gate tolerance for `youlaController_Power()`, WQ-010
+treatment is a timer interrupt or a shorter loop. Ricky ruled that the exact tick is implemented in fw v39 itself (D-132 Exact Tick In Fw39, thesis D-613), so this item lands before or with WQ-008 Drive Feedforward Firmware; fw v38 builds run at the existing gate cadence of about 2.272 ms. WQ-049 Loop Period Measurement then verifies the tick on hardware; if it shows a tick other than 2 ms, the question returns to Ricky. (**Superseded 2026-11-25, D-132:** "Because the measurement runs on fw v39 (D-129 Loop Measurement On Fw39), this item lands after fw v39".) The noise review action F7 (a gate tolerance for `youlaController_Power()`, WQ-010
 Share Noise Firmware Actions) touches the same scheduling code.
 
 **Scope.**
@@ -347,14 +348,14 @@ Share Noise Firmware Actions) touches the same scheduling code.
   Charger Firmware can meet FR-07 with the drive tick running; record the bound.
 - Add host-native cadence tests: over a scripted 1136 us loop the drive law runs every 2000 us on average with no
   drift; the existing drive replay vectors still pass.
-- Re-run WQ-049's procedure on the new build.
+- The hardware verification is WQ-049 Loop Period Measurement on fw v39 (D-132); this item ships the instrument-ready build.
 - Coordinate with WQ-010 F7: say in the report whether this item subsumes F7 for the drive gate.
 - Out of scope: the R-001 re-synthesis (WQ-051 Drive Law Mass Resynthesis); the share-loop cadence.
 
 **Acceptance.**
 - Agent-verifiable: the four test targets pass with 0 warnings; the cadence tests pass; the ledger row is present and
   marked PENDING FLASH.
-- Owner-verifiable: the WQ-049 procedure on hardware shows a mean drive-tick period of 2000 us.
+- Owner-verifiable: the WQ-049 procedure on hardware shows a mean drive-tick period of 2000 us (measured through the WQ-055 Loop Period Tracking drive-tick field).
 
 **Verification.** Run the `test` and `self-review` skills; record the commit, the test counts and the measured period.
 
@@ -697,7 +698,7 @@ request for the PhD student. Which bridge is deployed is not verified (WQ-012 De
 
 - **Status:** blocked:thesis-WQ-143 · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
 - **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-6) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: D-127; the reconciled model is FFL-18; title changed from "Ship the drive reference feedforward as fw v39"; blocked on thesis WQ-143 Look-Ahead Phase Clock)
-- **Depends on:** WQ-004, WQ-007, WQ-047, WQ-051, WQ-052, WQ-053 (flash only) · **Blocks:** WQ-003, WQ-005, WQ-043, WQ-049
+- **Depends on:** WQ-004, WQ-007, WQ-047, WQ-051, WQ-052, WQ-050, WQ-053 (flash only) · **Blocks:** WQ-003, WQ-005, WQ-043, WQ-049
 
 **Context.** The prototype (`adc47c1`) is compiled in but OFF (`teensy_controller/teensy_controller.ino:4390`
 `#define USE_DRIVE_FEEDFORWARD 0`). fw v38 (`b73983f`, the C-04 drive law, `FW_VERSION 38` at
