@@ -29,7 +29,7 @@ How to use it:
   owner. Rules in `work-queue-add`, "Field rules".
 
 ```yaml
-next_id: WQ-048
+next_id: WQ-049
 updated: 2026-11-24
 ```
 
@@ -39,10 +39,11 @@ updated: 2026-11-24
 |----|------|-------|-----|------|--------|------------|-------|
 | WQ-001 | H-20 Purge Characterisation | Measure the H-20 purge at 1 kHz and re-derive the UV_FC constants | P1 | M | blocked:owner-machine | — | bench |
 | WQ-002 | Minority Share Bench Gates | Run the fw v28 share ladder and the CAL-6 dropout sweep on the bench | P1 | M | blocked:owner-machine | — | bench |
+| WQ-048 | D-BT-SQ Bridge Records | Update the charger records for D-BT-SQ removed and bridged with a fused link | P1 | S | queued | — | charger-pcb |
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-004 | Delayed Reference Check | Verify the feedforward delayed reference against the real velocity estimator | P1 | M | queued | — | firmware |
-| WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
+| WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | WQ-048 | firmware |
 | WQ-005 | BLG Version 10 | Define and ship one BLG v10 record for the feedforward and diagnostic fields | P1 | L | queued | WQ-043 | firmware |
 | WQ-047 | Feedforward Model Reconciliation | Reconcile the feedforward with the thesis modeling repository | P1 | M | blocked:user | — | firmware |
 | WQ-007 | Feedforward Constant Generation | Generate the feedforward constants into drive_controller_coeffs.h | P1 | M | queued | WQ-047 | tooling |
@@ -171,6 +172,39 @@ minimum in the completion entry.
 
 ---
 
+### WQ-048 D-BT-SQ Bridge Records — Update the charger records for D-BT-SQ removed and bridged with a fused link
+
+- **Status:** queued · **Priority:** P1 · **Size:** S · **Track:** charger-pcb · **Env:** any
+- **Added:** 2026-11-24 by orchestration session (owner-review intake, Review 1/1; D-125 D-BT-SQ Bridged)
+- **Depends on:** — · **Blocks:** WQ-043
+
+**Context.** Ricky ruled option (ii) for D-BT-SQ: the diode is removed and bridged, so the battery is always connected
+to the charger, with an inline fuse in the VBT-VCHG bridge link and no keep-alive (D-125 D-BT-SQ Bridged). He asked
+that the documentation and the firmware-round plans take this into account. Several records still describe a fitted
+or conditionally bridged D-BT-SQ, and one design argument rests on it. The fuse rating and part are not yet supplied;
+the review recommended a 5 A fast-acting MINI blade (ATM) fuse, 32 V DC, but that is not a ruling.
+
+**Scope.**
+- Update for "bridged and fused, battery always connected to the charger": the Table 2.8 rows for D-BT-SQ healthy,
+  D-BT-SQ shorted and R392 keep-alive fitted (`docs/charger_bq25798_custom_board_2026-11-10.md:1848-1850`); condition
+  4 (`docs/charger_replacement_evaluation_2026-11-05.md:165`, `:1034`) and the B.5 fallback text; the T-B-09 fail
+  branch (`hardware/charger_evm_r8/README.md:148`, `hardware/charger_evm_r8/LAYOUT_DECISIONS.md:442`).
+- Re-check the D6 rationale (`docs/charger_bq25798_custom_board_2026-11-10.md:1264`, "D-BT-SQ already isolates the pack
+  from VCHG in reverse"), which no longer holds; state whether the ship-FET omission and the reverse-path argument
+  survive, and propose a design item if not.
+- Draft, in the completion report, a never-rotated hardware bodge record for the MB rework (D-BT-SQ removed, fused
+  bridge fitted) for Ricky to add to `CLAUDE.md` (D-100 CLAUDE.md Edit Authority); record the fuse rating as
+  `TODO(verify: fuse datasheet)` until Ricky supplies it.
+- Out of scope: firmware (WQ-043 BQ25798 Charger Firmware); board files and generators.
+
+**Acceptance.** Every cited record states the bridged, fused configuration with D-125 D-BT-SQ Bridged as its basis; the
+D6 re-check states its verdict with the reverse-current path; the bodge-record draft is in the report.
+
+**Verification.** `grep -n "D-BT-SQ" docs/charger_*.md hardware/charger_evm_r8/README.md` shows no text that assumes a fitted
+diode or a keep-alive; record the grep output.
+
+---
+
 ### WQ-044 Purge Prediction Scheme — Predict H-20 purges and move the share and charge requests off them
 
 - **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
@@ -269,8 +303,8 @@ delay without the bench.
 ### WQ-043 BQ25798 Charger Firmware — Replace the Ag105 charger firmware with the BQ25798 charger path
 
 - **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8; D-118 BLG Version 10 Content, D-116 Ag105 Item Retirement)
-- **Depends on:** — · **Blocks:** WQ-005
+- **Added:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8; D-118 BLG Version 10 Content, D-116 Ag105 Item Retirement) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 1/1: D-125)
+- **Depends on:** WQ-048 · **Blocks:** WQ-005
 
 **Context.** The Ag105 is replaced by a BQ25798 charger path (`docs/charger_replacement_evaluation_2026-11-05.md`; r8
 PCBs ordered in `d16745d`, 2026-11-17), and Ricky retired the Ag105 items (D-116 Ag105 Item Retirement). The `.ino` has
@@ -286,6 +320,10 @@ ruled that it defines the charger fields of BLG v10 (D-118 BLG Version 10 Conten
   replaces; keep the D-114 Charger Adverse Behaviour Requirement.
 - Define the BQ25798 status fields for BLG v10 (WQ-005 BLG Version 10) and for the `charger_status` byte of telemetry v5
   (WQ-011 Telemetry Protocol V5), and write them into the design note.
+- Design for D-BT-SQ bridged (D-125 D-BT-SQ Bridged): the battery is always connected to the charger. Re-specify or
+  retire FR-48 "D-BT-SQ shorted" detection (`docs/charger_bq25798_custom_board_2026-11-10.md:1848-1849`), which
+  latches on what is now the normal state, and its test T-D-15 (`:3977`); the WQ-048 D-BT-SQ Bridge Records item
+  updates the design documents first.
 - Use the `pinmap-audit` skill after the pin changes; amend the IO CSV only as section 7.5 states.
 - Out of scope: the BLG layout change (WQ-005 BLG Version 10); the telemetry layout change (WQ-011 Telemetry Protocol
   V5); FC charging policy beyond D-104 FC-Charge OC_FC Intent.
@@ -590,7 +628,7 @@ cost-to-go `.mat` tables, but no `package.xml` or `setup.py` (checked 2026-11-23
 ### WQ-013 Pi Bridge And SDP — Request the Pi bridge battery-model, SAFE-fallback and SDP regen-demand changes
 
 - **Status:** blocked:owner-machine · **Priority:** P2 · **Size:** M · **Track:** pi · **Env:** pi
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0l-4 and 0k-4)
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0l-4 and 0k-4) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 1/1: D-126)
 - **Depends on:** WQ-012 · **Blocks:** —
 
 **Context.** This item collects the Pi-side actions of two reviews. From `docs/reviews/noise_fw37_2026-11-05/README.md`
@@ -601,11 +639,13 @@ From `docs/reviews/fw36_regen_2026-11-04/README.md`: add friction to the SDP `P_
 fallback within 250 ms; re-run RegenTest_v2 (decelerations steeper than coast-down) with a 1 kHz `'K'` BLG alongside.
 Regen charging is disabled on this board revision (fw v37 rev 2, `AG105_VBATN_ISOLATED 0`), so the RegenTest_v2 re-run
 waits for the replacement charger. Pi files in the repo are reference copies: changes go to a change request for the
-PhD student (D-102 Pi Files Reference-Only). The stale-link fault-word overwrite is Q-09 Pi Bridge Change Request.
+PhD student (D-102 Pi Files Reference-Only). The stale-link fault-word overwrite is re-issued here (D-126 Pi Fault-Word Re-Issue).
 
 **Scope.**
 - Write a dated `.md` change request for the student against the deployed package committed by WQ-012 Deployed Pi
   Package, naming each parameter, the friction term and the fallback timer with file and symbol.
+- Include the stale-link fault-word fix of `docs/pi_bridge_change_request_20260901.md` section 3.4, re-stated against
+  `teensy_bridge_node_2026-10-31A.py:624-630` (OR `FAULT_COMMS_STALE` into `fault_flags`; D-126 Pi Fault-Word Re-Issue).
 - Owner: hand the request to the student; after deployment, record a bag with a stopped telemetry stream.
 - Out of scope: the SDP share-command dwell (an EMS ruling; see Notes); firmware telemetry changes (WQ-011 Telemetry
   Protocol V5); edits to the reference copies.
@@ -625,14 +665,14 @@ changes the EMS economics and needs an EMS ruling (noise README section 6, Pi li
 ### WQ-014 Regen Node Diagnostics — Run the V_rgn node lab plan to locate the 0.85x sink
 
 - **Status:** blocked:owner-machine · **Priority:** P2 · **Size:** S · **Track:** bench · **Env:** bench
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0k-1, the V-MOT against pin 39 half) · **Updated:** 2026-11-24 by orchestration session (owner-review intake: D-116 Ag105 Item Retirement) · **Updated:** 2026-11-24 by orchestration session (D-123 Legacy Closure Acceptance: D-BT-SQ citation; V_rgn calibration kept)
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0k-1, the V-MOT against pin 39 half) · **Updated:** 2026-11-24 by orchestration session (owner-review intake: D-116 Ag105 Item Retirement) · **Updated:** 2026-11-24 by orchestration session (D-123 Legacy Closure Acceptance: D-BT-SQ citation; V_rgn calibration kept) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 1/1: D-125)
 - **Depends on:** — · **Blocks:** —
 
 **Context.** Legacy bench gate B1 asked for an Ag105 commissioning check and two DMM checks. The Ag105 half is retired
 (D-116 Ag105 Item Retirement): the `J` commissioning session ran on 2026-11-04 and ended in the ML0227
 incident (`aa0f3df`), the Ag105 is being replaced by a BQ25798 charger path
 (`docs/charger_replacement_evaluation_2026-11-05.md`; r8 PCBs ordered in `d16745d`, 2026-11-17), and the D-BT-SQ
-disposition is still open (Q-23 D-BT-SQ Disposition). The V-MOT against pin 39 check stays live:
+disposition is ruled: removed and bridged with a fused link (D-125 D-BT-SQ Bridged). The V-MOT against pin 39 check stays live:
 `docs/vrgn_measurement_error_2026-11-05.md` shows that V_rgn reads approximately 0.85x true through a knee-type sink on
 the RGN-V node, most likely in the TL431 REF path (open cathode joint or open R-G) or a damaged pin-39 pad. The chopper
 may then trip at approximately 30 V or never, and logged regen peaks were probably at least 24-26 V true. Section 7.6
