@@ -46,12 +46,12 @@ updated: 2026-11-25
 | WQ-051 | Drive Law Mass Resynthesis | Apply the R-001 drive-law re-synthesis at the as-built mass | P1 | M | queued | — | firmware |
 | WQ-055 | Loop Period Tracking | Track the loop period for BLG v10 and the telemetry-update period for telemetry v5 | P1 | M | queued | — | firmware |
 | WQ-004 | Delayed Reference Check | Verify the feedforward delayed reference against the real velocity estimator | P1 | M | queued | — | firmware |
-| WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | WQ-048, WQ-054 | firmware |
 | WQ-047 | Feedforward Model Reconciliation | Reconcile the feedforward with the thesis modeling repository | P1 | M | queued | — | firmware |
 | WQ-007 | Feedforward Constant Generation | Generate the feedforward constants into drive_controller_coeffs.h | P1 | M | queued | WQ-047, WQ-051 | tooling |
 | WQ-052 | Look-Ahead Command Packet | Parse the 33-byte look-ahead command packet beside the 22-byte packet | P1 | M | queued | — | firmware |
 | WQ-053 | Pi Look-Ahead Change Request | Write the Pi change request for the 50 Hz look-ahead chain and smoothed cycle | P1 | M | queued | WQ-012 | pi |
 | WQ-008 | Drive Feedforward Firmware | Ship the FFL-18 look-ahead feedforward as fw v39 | P1 | L | blocked:thesis-WQ-143 | WQ-004, WQ-007, WQ-047, WQ-051, WQ-052, WQ-053 | firmware |
+| WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | WQ-048, WQ-054, WQ-008 | firmware |
 | WQ-005 | BLG Version 10 | Define and ship one BLG v10 record for the feedforward and diagnostic fields | P1 | L | queued | WQ-043, WQ-008, WQ-055 | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | WQ-008, WQ-005, WQ-055 | bench |
 | WQ-050 | Exact Drive Tick | Make the drive-law and shaper tick exactly 2 ms on hardware | P1 | L | queued | WQ-049 | firmware |
@@ -289,6 +289,8 @@ margin is 0.4 V.
 - Add host-native tests with simulated purge trains: a first purge that does not latch, regular and jittered
   intervals, a missed or early purge, a charge request ending before a predicted purge, and a real FC collapse that
   still latches `ERR_UV_FC`.
+- Version (D-131 Firmware Version Plan): if this item lands before fw v39, keep `FW_VERSION` 38 and record it as a
+  revision in ledger row 38 (fw v38 is unflashed and ships inside fw v39); if after, bump `FW_VERSION` once.
 - Out of scope: the HIL scenarios (WQ-045 HIL Purge Scenarios); the bench capture (WQ-001 H-20 Purge
   Characterisation); noise action F3 of WQ-010 Share Noise Firmware Actions, unless the scheme subsumes it (say so in
   the report).
@@ -319,6 +321,8 @@ handling. Ricky ruled that Idle defaults to a 50/50 split (D-122 Idle Share Defa
   Source Selector).
 - Add tests: Idle entry from an FC-only arm, from a battery-only arm and from a two-source Run; each ends with both bus
   switches HIGH and a 0.5 setpoint, with no source-less tick.
+- Version (D-131 Firmware Version Plan): if this item lands before fw v39, keep `FW_VERSION` 38 and record it as a
+  revision in ledger row 38 (fw v38 is unflashed and ships inside fw v39); if after, bump `FW_VERSION` once.
 - Out of scope: the purge scheme (WQ-044 Purge Prediction Scheme); Run-state selector behaviour.
 
 **Acceptance.** The four test targets pass with 0 warnings; the new tests pass; the ledger row is present and marked
@@ -465,6 +469,8 @@ the nominal 20 ms.
 - Expose both in the State-98 `S` status dump.
 - Add host-native tests with scripted loop periods (steady 1136 us, a jittered sequence, one long loop) for the loop
   statistics, the sequence counter and the telemetry average.
+- Version (D-131 Firmware Version Plan): if this item lands before fw v39, keep `FW_VERSION` 38 and record it as a
+  revision in ledger row 38 (fw v38 is unflashed and ships inside fw v39); if after, bump `FW_VERSION` once.
 - Out of scope: the BLG record layout and decoder (WQ-005); the telemetry layout and bump (WQ-011); changing any gate
   (WQ-050 Exact Drive Tick).
 
@@ -506,14 +512,16 @@ delay without the bench.
 ### WQ-043 BQ25798 Charger Firmware — Replace the Ag105 charger firmware with the BQ25798 charger path
 
 - **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8; D-118 BLG Version 10 Content, D-116 Ag105 Item Retirement) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 1/1: D-125) · **Updated:** 2026-11-25 by orchestration session (charger hand-off review and thesis hand-off intake: r9-30 via WQ-054, FR-20 split, CSV rows 19 and 22, couplings with WQ-044 / WQ-046 / WQ-049 / WQ-050)
-- **Depends on:** WQ-048, WQ-054 · **Blocks:** WQ-005
+- **Added:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8; D-118 BLG Version 10 Content, D-116 Ag105 Item Retirement) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 1/1: D-125) · **Updated:** 2026-11-25 by orchestration session (charger hand-off review and thesis hand-off intake: r9-30 via WQ-054, FR-20 split, CSV rows 19 and 22, couplings with WQ-044 / WQ-046 / WQ-049 / WQ-050) · **Updated:** 2026-11-25 by orchestration session (D-131 Firmware Version Plan: runs after the drive-control updates, depends on WQ-008, fw v40 or later)
+- **Depends on:** WQ-048, WQ-054, WQ-008 · **Blocks:** WQ-005
 
 **Context.** The Ag105 is replaced by a BQ25798 charger path (`docs/charger_replacement_evaluation_2026-11-05.md`; r8
 PCBs ordered in `d16745d`, 2026-11-17), and Ricky retired the Ag105 items (D-116 Ag105 Item Retirement). The `.ino` has
 no BQ25798 code yet. `hardware/charger_evm_r8/README.md` section 7 lists the firmware requirements the charger hardware
 creates, and states that they belong to "the future BQ25798 firmware round", together with the R5 watchdog firmware;
-design-document section G.2 governs where they differ. Ricky placed this round next after the work-queue migration, and
+design-document section G.2 governs where they differ. Ricky first placed this round next after the work-queue migration;
+on 2026-11-25 he moved it after the drive-control updates (D-131 Firmware Version Plan: after WQ-051, WQ-007, WQ-052 and
+WQ-008, so it takes fw v40 or later). He
 ruled that it defines the charger fields of BLG v10 (D-118 BLG Version 10 Content) and of telemetry v5 (D-116).
 
 **Scope.**
@@ -682,6 +690,8 @@ code can be written now; it is flashed only after the Pi 50 Hz chain exists (WQ-
   item does not use them in control.
 - Add host parse tests: a valid 33-byte packet, a bad checksum, N != 2, a repeated frame index, a 22-byte packet after
   a 33-byte one, and a HIL 40-byte frame still dispatched as before.
+- Version (D-131 Firmware Version Plan): if this item lands before fw v39, keep `FW_VERSION` 38 and record it as a
+  revision in ledger row 38 (fw v38 is unflashed and ships inside fw v39); if after, bump `FW_VERSION` once.
 - Out of scope: the shaper and buffer rules (WQ-008); the Pi sender (WQ-053).
 
 **Acceptance.** The four test targets pass with 0 warnings; the new parse tests pass; with only 22-byte packets every
@@ -729,14 +739,15 @@ request for the PhD student. Which bridge is deployed is not verified (WQ-012 De
 
 - **Status:** blocked:thesis-WQ-143 · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
 - **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-6) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: D-127; the reconciled model is FFL-18; title changed from "Ship the drive reference feedforward as fw v39"; blocked on thesis WQ-143 Look-Ahead Phase Clock)
-- **Depends on:** WQ-004, WQ-007, WQ-047, WQ-051, WQ-052, WQ-053 (flash only) · **Blocks:** WQ-003, WQ-005, WQ-049
+- **Depends on:** WQ-004, WQ-007, WQ-047, WQ-051, WQ-052, WQ-053 (flash only) · **Blocks:** WQ-003, WQ-005, WQ-043, WQ-049
 
 **Context.** The prototype (`adc47c1`) is compiled in but OFF (`teensy_controller/teensy_controller.ino:4390`
 `#define USE_DRIVE_FEEDFORWARD 0`). fw v38 (`b73983f`, the C-04 drive law, `FW_VERSION 38` at
 `teensy_controller.ino:4305`) is pending flash. Ricky ruled the feedforward on by default (D-119 Feedforward Enable
 Policy). The thesis hand-off (D-127 Feedforward Handoff Go-Ahead) makes the shipped law the R-001 law with the FFL-18
 look-ahead feedforward as fw v39; the `adc47c1` prototype stays a build option that is never run (thesis D-612 Fw39
-Shipped Law, D-552 Firmware Version Plan; Q-24 Firmware Version Plan asks whether the number 39 is reserved). The
+Shipped Law, D-552 Firmware Version Plan; D-131 Firmware Version Plan: fw v39 contains at least the R-001 law with
+FFL-18, and firmware items that land earlier ship inside it as fw v38 revisions). The
 B-spline position comes from a tick counter re-synchronized slowly to frame arrivals, not from arrival time (thesis
 D-550 Tick-Counter Phase Source); FF section 6.4 changes when thesis WQ-143 Look-Ahead Phase Clock lands, so this item
 waits for it. The HIL legs (WQ-003 Feedforward HIL Legs) follow this item.
@@ -747,7 +758,7 @@ waits for it. The HIL legs (WQ-003 Feedforward HIL Legs) follow this item.
   as amended by D-550, the B-spline with the tick-counter phase, constants from WQ-007 Feedforward Constant
   Generation) on the WQ-052 Look-Ahead Command Packet fields and the WQ-050 Exact Drive Tick; enable it by default
   (`USE_DRIVE_FEEDFORWARD 1` or its FFL-18 successor, no State-98 key, no Pi toggle); keep the prototype as a build
-  option; add the host shaper test of FF section 6.6; bump `FW_VERSION`, write the ledger row in
+  option; add the host shaper test of FF section 6.6; set `FW_VERSION` 39 (D-131), write the ledger row in
   `docs/firmware-versions.md` and the `.ino` changelog, run `self-review`, all four test targets and a Teensy 4.1
   compile.
 - Out of scope: the bench A/B after the flash (the owner-verifiable line); the BLG fields (WQ-005 BLG Version 10).
