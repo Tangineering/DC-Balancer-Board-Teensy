@@ -29,7 +29,7 @@ How to use it:
   owner. Rules in `work-queue-add`, "Field rules".
 
 ```yaml
-next_id: WQ-043
+next_id: WQ-048
 updated: 2026-11-24
 ```
 
@@ -39,12 +39,15 @@ updated: 2026-11-24
 |----|------|-------|-----|------|--------|------------|-------|
 | WQ-001 | H-20 Purge Characterisation | Measure the H-20 purge at 1 kHz and re-derive the UV_FC constants | P1 | M | blocked:owner-machine | — | bench |
 | WQ-002 | Minority Share Bench Gates | Run the fw v28 share ladder and the CAL-6 dropout sweep on the bench | P1 | M | blocked:owner-machine | — | bench |
-| WQ-003 | Feedforward HIL Legs | Run the HIL drive legs with the drive feedforward enabled | P1 | M | blocked:owner-machine | — | hil |
+| WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
+| WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-004 | Delayed Reference Check | Verify the feedforward delayed reference against the real velocity estimator | P1 | M | queued | — | firmware |
-| WQ-005 | BLG Version 10 | Define and ship one BLG v10 record for the feedforward and diagnostic fields | P1 | L | blocked:user | — | firmware |
-| WQ-006 | Feedforward Bench Calibration | Calibrate the DRIVE_FF constants on the bench against fw v38 | P1 | M | blocked:owner-machine | WQ-005 | bench |
-| WQ-007 | Feedforward Constant Generation | Generate the feedforward constants into drive_controller_coeffs.h | P1 | M | queued | WQ-006 | tooling |
-| WQ-008 | Drive Feedforward Firmware | Ship the drive reference feedforward as fw v39 | P1 | L | blocked:user | WQ-003, WQ-004, WQ-006, WQ-007 | firmware |
+| WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
+| WQ-005 | BLG Version 10 | Define and ship one BLG v10 record for the feedforward and diagnostic fields | P1 | L | queued | WQ-043 | firmware |
+| WQ-047 | Feedforward Model Reconciliation | Reconcile the feedforward with the thesis modeling repository | P1 | M | blocked:user | — | firmware |
+| WQ-007 | Feedforward Constant Generation | Generate the feedforward constants into drive_controller_coeffs.h | P1 | M | queued | WQ-047 | tooling |
+| WQ-008 | Drive Feedforward Firmware | Ship the drive reference feedforward as fw v39 | P1 | L | queued | WQ-004, WQ-007, WQ-047 | firmware |
+| WQ-003 | Feedforward HIL Legs | Run the HIL drive legs with the drive feedforward enabled | P1 | M | blocked:owner-machine | WQ-008 | hil |
 | WQ-009 | Share Noise Bench Capture | Capture the 1 kHz share-noise BLG that settles the open noise questions | P2 | M | blocked:owner-machine | — | bench |
 | WQ-010 | Share Noise Firmware Actions | Implement the fw v37 noise-review firmware actions F1, F3, F4 and F7 | P2 | L | queued | WQ-009 | firmware |
 | WQ-011 | Telemetry Protocol V5 | Add fw_version, loop-rate and boxcar fields as telemetry protocol v5 | P2 | L | queued | — | firmware |
@@ -52,6 +55,7 @@ updated: 2026-11-24
 | WQ-013 | Pi Bridge And SDP | Request the Pi bridge battery-model, SAFE-fallback and SDP regen-demand changes | P2 | M | blocked:owner-machine | WQ-012 | pi |
 | WQ-014 | Regen Node Diagnostics | Run the V_rgn node lab plan to locate the 0.85x sink | P2 | S | blocked:owner-machine | — | bench |
 | WQ-015 | Droop Block Measurement | Measure the AD5443/OPA197 droop block with a DMM | P2 | S | blocked:owner-machine | — | bench |
+| WQ-045 | HIL Purge Scenarios | Add HIL scenarios that cover purge behaviour combinations | P2 | M | queued | WQ-044 | hil |
 | WQ-016 | Survivor Blanking Onset | Measure RT1987 conduction onset against the 30 ms survivor blanking | P3 | S | blocked:owner-machine | — | bench |
 | WQ-017 | Share Cut Latency Bench | Measure the share-staircase FC cut latency from a bench log | P3 | S | blocked:owner-machine | — | bench |
 | WQ-018 | Asymmetry Share Sweep | Run the open-loop share sweep above 0.60 A and re-test the +8.1 % residual | P3 | M | blocked:owner-machine | — | bench |
@@ -86,7 +90,7 @@ Tracks: `firmware`, `bench`, `hil`, `ems`, `pi`, `tooling`, `docs` (shipping ord
 ### WQ-001 H-20 Purge Characterisation — Measure the H-20 purge at 1 kHz and re-derive the UV_FC constants
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** bench · **Env:** bench
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0i-1)
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0i-1) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-121)
 - **Depends on:** — · **Blocks:** —
 
 **Context.** fw v30 (`767be0d`, `docs/fw30_fc_purge_uv.md`) set the purge-tolerant UV_FC limits from working figures:
@@ -97,7 +101,8 @@ exist: period 10.34 s, duration 100-140 ms (+/-20 ms per edge), floor approximat
 (`docs/reviews/battery_isolation_2026-11-07/facts_prior.md:188-189`). Until the purge is measured, the operating rule
 keeps the Pi share command strictly inside (0.15, 0.85) on the testbed. The 2026-11-08 purge-handling ruling (memory
 `operator-ruling-fc-purge-handling.md`) relies on purge timing. The same capture supplies the purge script for I-28
-HIL Plant Battery Floor, and the open fw v30 rulings are Q-06 FC Purge UV Rulings.
+HIL Plant Battery Floor, and the fw v30 rulings are settled in D-121 FC Purge Handling Goal; the purge scheme is WQ-044 Purge
+Prediction Scheme, which does not wait for this capture.
 
 **Scope.**
 - On the bench, log at 1 kHz with State 98 `'K'` and both sources live: purge duration and interval, the V_fc floor,
@@ -107,8 +112,8 @@ HIL Plant Battery Floor, and the open fw v30 rulings are Q-06 FC Purge UV Ruling
 - Re-derive `LIMIT_V_FC_MIN`, `UV_FC_DWELL_LATCH_MS`, the leak (split out `UV_FC_DWELL_LEAK` if the interval is under
   4.2 s) and `UV_FC_PURGE_LOCKOUT_MS` in `docs/fw30_fc_purge_uv.md` section 7.
 - Close the purge-timing TODO in `docs/HIL_PLANT.md` and the 2026-09-15 datapoint in `docs/boost-bringup-debug.md`.
-- Out of scope: changing the constants in firmware (a follow-up firmware item cites the re-derivation); the fw v30
-  rulings (Q-06 FC Purge UV Rulings).
+- Out of scope: changing the constants in firmware (a follow-up firmware item cites the re-derivation); the purge scheme
+  (WQ-044 Purge Prediction Scheme).
 
 **Acceptance.**
 - Agent-verifiable: `docs/fw30_fc_purge_uv.md` gives each constant's measured basis and names the BLG files.
@@ -164,46 +169,77 @@ minimum in the completion entry.
 
 ---
 
-### WQ-003 Feedforward HIL Legs — Run the HIL drive legs with the drive feedforward enabled
+### WQ-044 Purge Prediction Scheme — Predict H-20 purges and move the share and charge requests off them
 
-- **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** hil · **Env:** hil-rig
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-1)
-- **Depends on:** — · **Blocks:** WQ-008
+- **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
+- **Added:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8; D-121 FC Purge Handling Goal)
+- **Depends on:** — · **Blocks:** WQ-045
 
-**Context.** Commit `adc47c1` (merged in `68ca745`, 2026-11-23) added a 2-DOF drive reference feedforward on top of
-fw v38 behind `USE_DRIVE_FEEDFORWARD`, default OFF (`teensy_controller/teensy_controller.ino:4390`), so the default
-build is fw v38 bit for bit. The simulation on the nominal plant predicts a step overshoot of at most 1.3 % (fw v38
-8.9-22.5 %), a UDDS 50 Hz RMS speed error of 0.0024 m/s (fw v38 0.0050) and a braking peak of -6.3 A (fw v38 -12 A).
-Nothing was measured on the HIL rig or the bench (`docs/drive_ff_prototype.md` section 6, "Not done: HIL campaign,
-bench run, flash"). Section 4.6 of that note predicts that the 1x ripple current is unchanged by the feedforward. These
-drive legs are not part of the held EMS campaign program (Q-01 HIL Campaign Hold); the 2026-11-04 drive-ripple run
-took place under the hold.
+**Context.** The H-20 purges to approximately 1 V. fw v30 handles it with a dwell latch (`LIMIT_V_FC_MIN` 4.5 V,
+`UV_FC_DWELL_LATCH_MS` 1000 ms) and a 30 s FC-only lockout after a purge-class dip
+(`teensy_controller/teensy_controller.ino:2279` `UV_FC_PURGE_LOCKOUT_MS`; `docs/fw30_fc_purge_uv.md` sections 4-5).
+Ricky replaced the lockout with a prediction goal (D-121 FC Purge Handling Goal): the first purge must not trip UV_FC
+and seeds the prediction; each later predicted purge shifts the share off the FC before it, with a margin set by the
+measured interval consistency; and the prediction ends charge requests early enough for the battery to take the bus.
+The simplest scheme that meets these criteria is wanted, built now, before further testing. The only purge data are
+50 Hz Pi-bag figures: period 10.34 s, duration 100-140 ms, floor approximately 1 V
+(`docs/reviews/battery_isolation_2026-11-07/facts_prior.md:188-189`); the 1 kHz capture is WQ-001 H-20 Purge
+Characterisation. The 2026-11-08 purge ruling (memory `operator-ruling-fc-purge-handling.md`) is consistent with the
+goal. The confirmed parts of the fw v30 rulings stay: the share-loop cut holds the UV_FC dwell, and the battery arm
+margin is 0.4 V.
 
 **Scope.**
-- Build two HIL images (`HIL_SIM 1`, `USE_ETHERNET 1`): fw v38 with `USE_DRIVE_FEEDFORWARD 0` and with `1`.
-- Run `ems-drive-cycle`, `ems-y-b30-v1`, `drive-ripple-meas`, `drive-ripple-force` and `pi-silence` on both images
-  (`docs/HIL_USER_MANUAL.md` section 5, "Running a subset").
-- Compare the drive-ripple 1x currents, the step overshoot and the Run-window RMS speed error (v_actual - cmd_v_sp,
-  State 2, t >= 2 s, as in the CLAUDE.md addendum of 2026-11-04) between the two images.
-- Record the result in `docs/drive_ff_prototype.md` section 6 and close its section 7 item 5.
-- Out of scope: changing the feedforward default (WQ-008 Drive Feedforward Firmware); suite band re-pins for the step
-  region (record the new figures only).
+- Through `orchestrated-feature` (plan-approval gate, since it changes fault and share semantics): design the simplest
+  scheme meeting the three D-121 criteria, with the purge period, duration and floor as `TODO(calibrate)` working
+  figures from the Pi-bag data.
+- Write a design note `docs/purge_prediction.md` with the scheme, its states, the margin rule and its interaction
+  with the selector (D-108 Share Source Selector), the fw v30 dwell and the charge path.
+- Add host-native tests with simulated purge trains: a first purge that does not latch, regular and jittered
+  intervals, a missed or early purge, a charge request ending before a predicted purge, and a real FC collapse that
+  still latches `ERR_UV_FC`.
+- Out of scope: the HIL scenarios (WQ-045 HIL Purge Scenarios); the bench capture (WQ-001 H-20 Purge
+  Characterisation); noise action F3 of WQ-010 Share Noise Firmware Actions, unless the scheme subsumes it (say so in
+  the report).
 
 **Acceptance.**
-- Agent-verifiable: `docs/drive_ff_prototype.md` states, per leg, both images' 1x currents, step overshoot and RMS
-  speed error, with the report folder names.
-- Owner-verifiable: the two HIL runs completed on the rig; the ripple-leg 1x currents of the two images agree within
-  the suite's +/-15 % lock-in band; the step overshoot with the feature ON is below the fw v38 figure.
+- Agent-verifiable: the four test targets pass with 0 warnings; each D-121 criterion has a named test; a real FC
+  depletion still latches `ERR_UV_FC`; the ledger row is present and marked PENDING FLASH.
+- Owner-verifiable: Ricky approves the design note before the flash.
 
-**Verification.** Run the `hil-agent-analysis` skill on the two report folders; cite the folder names in the completion
-entry.
+**Verification.** Run the `test` and `self-review` skills; record the commit and test counts.
+
+---
+
+### WQ-046 Idle Share Default — Default Idle to a 50/50 split with both sources on the bus
+
+- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
+- **Added:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8; D-122 Idle Share Default)
+- **Depends on:** — · **Blocks:** —
+
+**Context.** Campaigns F, I and II showed `ems-mpc-single` ending Run single-source and staying so through Idle
+(`docs/HIL_SCENARIOS.md`, recorded by WQ-028 HIL Tooling Hygiene). `doState1()` (`teensy_controller/teensy_controller.ino:7871`)
+does not touch the bus switches or the selector, so an FC-only bus persisting into Idle sits outside the fw v30 purge
+handling. Ricky ruled that Idle defaults to a 50/50 split (D-122 Idle Share Default).
+
+**Scope.**
+- Through `orchestrated-feature`: on Run exit or Idle entry, release the selector arm and bring both sources onto the
+  bus at a 0.5 split through the existing guarded paths (make-before-break, hot-plug and purge guards; D-108 Share
+  Source Selector).
+- Add tests: Idle entry from an FC-only arm, from a battery-only arm and from a two-source Run; each ends with both bus
+  switches HIGH and a 0.5 setpoint, with no source-less tick.
+- Out of scope: the purge scheme (WQ-044 Purge Prediction Scheme); Run-state selector behaviour.
+
+**Acceptance.** The four test targets pass with 0 warnings; the new tests pass; the ledger row is present and marked
+PENDING FLASH.
+
+**Verification.** Run the `test` and `self-review` skills; record the commit and test counts.
 
 ---
 
 ### WQ-004 Delayed Reference Check — Verify the feedforward delayed reference against the real velocity estimator
 
 - **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-4)
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-4) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119)
 - **Depends on:** — · **Blocks:** WQ-008
 
 **Context.** The feedforward compares the feedback error against a reference delayed by Td_est(v). The simulation's
@@ -218,7 +254,7 @@ delay without the bench.
   firmware estimate across 0.3-2.7 m/s and during ramps.
 - Compare the measured lag with Td_est(v) as the feedforward uses it; report the error in the delayed reference.
 - If the error is material, propose the correction as a new queue item; do not change the firmware here.
-- Out of scope: the bench comparison (WQ-006 Feedforward Bench Calibration); the default flip (WQ-008 Drive
+- Out of scope: the constant reconciliation (WQ-047 Feedforward Model Reconciliation); the default flip (WQ-008 Drive
   Feedforward Firmware).
 
 **Acceptance.** A table of measured estimator lag against Td_est(v) at five or more speeds is committed in
@@ -228,16 +264,51 @@ delay without the bench.
 
 ---
 
+### WQ-043 BQ25798 Charger Firmware — Replace the Ag105 charger firmware with the BQ25798 charger path
+
+- **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
+- **Added:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8; D-118 BLG Version 10 Content, D-116 Ag105 Item Retirement)
+- **Depends on:** — · **Blocks:** WQ-005
+
+**Context.** The Ag105 is replaced by a BQ25798 charger path (`docs/charger_replacement_evaluation_2026-11-05.md`; r8
+PCBs ordered in `d16745d`, 2026-11-17), and Ricky retired the Ag105 items (D-116 Ag105 Item Retirement). The `.ino` has
+no BQ25798 code yet. `hardware/charger_evm_r8/README.md` section 7 lists the firmware requirements the charger hardware
+creates, and states that they belong to "the future BQ25798 firmware round", together with the R5 watchdog firmware;
+design-document section G.2 governs where they differ. Ricky placed this round next after the work-queue migration, and
+ruled that it defines the charger fields of BLG v10 (D-118 BLG Version 10 Content) and of telemetry v5 (D-116).
+
+**Scope.**
+- Through `orchestrated-feature`: implement the requirements of `hardware/charger_evm_r8/README.md` sections 7.2-7.5
+  (preconditions for charging, pin map, principal requirements, IO CSV amendments) and the R5 watchdog firmware.
+- Remove or retire the Ag105 code paths (`pollAg105()`, the `J` exerciser, `AG105_*` constants) that the new path
+  replaces; keep the D-114 Charger Adverse Behaviour Requirement.
+- Define the BQ25798 status fields for BLG v10 (WQ-005 BLG Version 10) and for the `charger_status` byte of telemetry v5
+  (WQ-011 Telemetry Protocol V5), and write them into the design note.
+- Use the `pinmap-audit` skill after the pin changes; amend the IO CSV only as section 7.5 states.
+- Out of scope: the BLG layout change (WQ-005 BLG Version 10); the telemetry layout change (WQ-011 Telemetry Protocol
+  V5); FC charging policy beyond D-104 FC-Charge OC_FC Intent.
+
+**Acceptance.**
+- Agent-verifiable: the four test targets pass with 0 warnings; tests cover each section 7.2 precondition and the
+  watchdog; `pinmap-audit` reports no disagreement with the IO CSV; the ledger row is present and marked PENDING FLASH.
+- Owner-verifiable: the build is flashed on a board with the r8 charger and charges a 2S pack within the section 7
+  limits.
+
+**Verification.** Run the `test`, `self-review` and `pinmap-audit` skills; record the commit and test counts.
+
+---
+
 ### WQ-005 BLG Version 10 — Define and ship one BLG v10 record for the feedforward and diagnostic fields
 
-- **Status:** blocked:user · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-2 and the BLG v10 part of 0k-3) · **Updated:** 2026-11-24 by orchestration session (owner-review intake: D-116 Ag105 Item Retirement)
-- **Depends on:** — · **Blocks:** WQ-006
+- **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-2 and the BLG v10 part of 0k-3) · **Updated:** 2026-11-24 by orchestration session (owner-review intake: D-116 Ag105 Item Retirement) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-118)
+- **Depends on:** WQ-043 · **Blocks:** —
 
 **Context.** Two legacy entries planned a BLG bump, and one bump must carry both. The bench evaluation of the drive
-feedforward (WQ-006 Feedforward Bench Calibration) needs `driveFf_iFF` and the delayed reference `driveFf_vErrRef` to
+feedforward needs `driveFf_iFF` and the delayed reference `driveFf_vErrRef` to
 separate the feedforward contribution from the feedback contribution; `docs/drive_ff_prototype.md` section 7 item 4
-leaves open whether a BLG field is needed or offline reconstruction suffices. The 2026-11-04 plan also listed a
+left open whether a BLG field is needed or offline reconstruction suffices; Ricky ruled that the fields
+are logged (D-118 BLG Version 10 Content). The 2026-11-04 plan also listed a
 "BLG v10" for diagnostics (`docs/fw37_planning_2026-11-04.md:390`: `switch_state`, `ag105_status_raw` and the charger
 flag byte in the spare bytes) and, for an exact per-slot encoder pitch map, about 13 B of encoder fields
 (`docs/fw37_planning_2026-11-04.md:315`: the last accepted A-rise `micros()`, `encPosAtLastEdge`, the last stored period
@@ -245,12 +316,10 @@ and `posMag`). The BLG is v9 since fw v28 rev 5 (`teensy_controller/teensy_contr
 `#define LOG_FORMAT_VERSION 9u`, 116 B records). The charger byte is redefined for the BQ25798 charger (D-116 Ag105
 Item Retirement).
 
-**Owner decision needed.** Q-04 BLG Version 10 Content: which fields go into BLG v10 — (a) the two feedforward fields
-(or rule that offline reconstruction suffices), (b) the diagnostics byte set, with the charger byte for the BQ25798, (c) the encoder
-pitch-map fields. Ruling "none" closes this item with no code change and unblocks WQ-006.
-
 **Scope.**
-- Append the ruled fields to the BLG record as v10; keep v1-v9 decoding byte-identical; update
+- Append the fields of D-118 BLG Version 10 Content to the BLG record as v10: `driveFf_iFF`, `driveFf_vErrRef`,
+  `switch_state`, the BQ25798 charger fields that WQ-043 BQ25798 Charger Firmware defines (in place of
+  `ag105_status_raw` and the Ag105 charger flag byte), and the encoder pitch-map fields; keep v1-v9 decoding byte-identical; update
   `tools/decode_benchlog.py`, `tools/benchlog_analysis` and `make_test_blg`.
 - Use the `orchestrated-feature` skill (firmware change, `self-review`, all four test targets).
 - Out of scope: enabling the feedforward by default (WQ-008 Drive Feedforward Firmware); the analyzer executable
@@ -259,58 +328,58 @@ pitch-map fields. Ruling "none" closes this item with no code change and unblock
 **Acceptance.**
 - `run_tests`, `run_tests_bench`, `run_tests_hil` and `run_tests_encoder` pass with 0 warnings; a decoder test reads a
   v10 record and every v1-v9 fixture unchanged.
-- Or: the ruling for no BLG change is recorded as a decision row and the item closes.
 
 **Verification.** Run the `test` skill for the four targets and the decoder's own test suite; record the BLG version and
 the record size in `docs/firmware-versions.md`.
 
 ---
 
-### WQ-006 Feedforward Bench Calibration — Calibrate the DRIVE_FF constants on the bench against fw v38
+### WQ-047 Feedforward Model Reconciliation — Reconcile the feedforward with the thesis modeling repository
 
-- **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** bench · **Env:** bench
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-3)
-- **Depends on:** WQ-005 · **Blocks:** WQ-007, WQ-008
+- **Status:** blocked:user · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** owner-machine
+- **Added:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8; D-119 Feedforward Enable Policy)
+- **Depends on:** — · **Blocks:** WQ-007, WQ-008
 
-**Context.** Every plant constant of the feedforward is `TODO(calibrate)`, for example
-`teensy_controller/teensy_controller.ino:15273` `constexpr float DRIVE_FF_K_F = 0.7538f; // N/A TODO(calibrate):
-ETA_DT inside`. `docs/drive_ff_prototype.md` section 7 item 1 lists `DRIVE_FF_K_F` (ETA_DT), the braking-side force
-per amp (section 4.4), `DRIVE_FF_F_C` (warm against cold), `DRIVE_FF_B_EFF`, `DRIVE_FF_M_EFF` and `DRIVE_FF_GAIN`. The
-2026-11-04 bench (ML0226) measured F approximately 2.92 v^0.26 N, K_F 0.7538 N/A and m_eff 3.5 kg, with a warm-up of
-approximately 0.17 A over 150-250 s (`docs/fw37_planning_2026-11-04.md` section 10.3). The friction test procedure
-`docs/bench_friction_test_procedure_20261123.md` exists only in the operator's main checkout and is not committed
-(2026-11-23); no line of it is cited here.
+**Context.** The thesis modeling repository (`C:\Life Ops\School\Thesis\Thesis`) has an adjusted feedforward model
+that Ricky reports performs better than the prototype (`adc47c1`, `docs/drive_ff_prototype.md`). Ricky ruled that the
+firmware handoff document from that repository is checked before the feedforward is finalised, and that the effective
+mass (`teensy_controller/teensy_controller.ino:15274` `DRIVE_FF_M_EFF = 3.5f`, `TODO(calibrate)`) and the feedforward
+constants are resolved in this reconciliation, which supersedes WQ-006 Feedforward Bench Calibration (D-119
+Feedforward Enable Policy). The repository is outside this one, so the item runs on the owner's machine.
+
+**Owner decision needed.** Q-21 Feedforward Handoff Go-Ahead: the handoff document was not finalised on 2026-11-24 and
+its location is not known. The item starts when Ricky gives the go-ahead and names the document.
 
 **Scope.**
-- Ask the operator to commit the friction procedure first; it is the operator's file.
-- On the bench, run the friction procedure, then step and UDDS segments with fw v38 (feature OFF) as the A/B control
-  and with the feature ON, logging 1 kHz BLG (`'K'`).
-- Fit the six constants; write the fitted values and their fit residuals into `docs/drive_ff_prototype.md`.
-- Out of scope: writing the constants into the firmware (WQ-007 Feedforward Constant Generation).
+- Read the handoff document and the modeling repository's feedforward implementation (read only; never edit that
+  repository).
+- Compare its structure and constants with `docs/drive_ff_prototype.md` and the `DRIVE_FF_*` constants; write the
+  reconciled model, `DRIVE_FF_M_EFF` and each constant with its source into `docs/drive_ff_prototype.md`.
+- Out of scope: generating the constants (WQ-007 Feedforward Constant Generation); the firmware change (WQ-008 Drive
+  Feedforward Firmware).
 
-**Acceptance.**
-- Agent-verifiable: the fit script and its output reproduce each constant from the committed BLG files.
-- Owner-verifiable: the bench runs completed; the logs are committed under `logs/` with their names cited.
+**Acceptance.** `docs/drive_ff_prototype.md` states every feedforward constant and structural difference with its source
+in the modeling repository, and Ricky approves the reconciliation.
 
-**Verification.** Run the `benchlog-agent-analysis` skill on the logs; record the BLG names and fitted values in the
-completion entry.
+**Verification.** Cite the handoff document path and revision in the completion entry.
 
 ---
 
 ### WQ-007 Feedforward Constant Generation — Generate the feedforward constants into drive_controller_coeffs.h
 
 - **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** tooling · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-5)
-- **Depends on:** WQ-006 · **Blocks:** WQ-008
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-5) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119)
+- **Depends on:** WQ-047 · **Blocks:** WQ-008
 
 **Context.** The feedforward constants are hand literals in the `.ino` (`teensy_controller/teensy_controller.ino:15273`
 for `DRIVE_FF_K_F`). `drive_controller_coeffs.h` is generated by `controller_design_MIMO/synthesize_drive_siso.py` and
 is never hand-edited. `docs/drive_ff_prototype.md` section 7 item 3 asks that the feedforward constants come from
-`controller_design_MIMO/plant_mimo.py` through the same generator, so that the model and the firmware cannot diverge.
+`controller_design_MIMO/plant_mimo.py` through the same generator, so that the model and the firmware cannot diverge. The constant values come from WQ-047
+Feedforward Model Reconciliation (D-119 Feedforward Enable Policy), which superseded the bench calibration.
 
 **Scope.**
 - Extend the generator to emit the `DRIVE_FF_*` constants from `plant_mimo.py` into `drive_controller_coeffs.h`, with
-  the values calibrated by WQ-006 Feedforward Bench Calibration.
+  the values reconciled by WQ-047 Feedforward Model Reconciliation.
 - Replace the `.ino` literals with the generated symbols; keep the default build (feature OFF) byte-identical in
   behaviour.
 - Regenerate the replay vectors only if the generator changes them, and state so.
@@ -326,23 +395,21 @@ completion entry.
 
 ### WQ-008 Drive Feedforward Firmware — Ship the drive reference feedforward as fw v39
 
-- **Status:** blocked:user · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-6)
-- **Depends on:** WQ-003, WQ-004, WQ-006, WQ-007 · **Blocks:** —
+- **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-6) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119)
+- **Depends on:** WQ-004, WQ-007, WQ-047 · **Blocks:** WQ-003
 
 **Context.** The prototype (`adc47c1`) is compiled in but OFF (`teensy_controller/teensy_controller.ino:4390`
 `#define USE_DRIVE_FEEDFORWARD 0`). fw v38 (`b73983f`, the C-04 drive law, `FW_VERSION 38` at
 `teensy_controller.ino:4305`) is pending flash. The legacy entry names this item the fw v39 candidate, to follow the
-HIL legs, the bench calibration, the delayed-reference check and the constant generation.
-
-**Owner decision needed.** Q-03 Feedforward Enable Policy: enable the feedforward by default, or put it behind a
-State-98 key, a Pi command toggle, or both (a Pi toggle is a command-protocol extension).
+delayed-reference check, the model reconciliation and the constant generation. Ricky ruled the feedforward on by
+default (D-119 Feedforward Enable Policy); the HIL legs (WQ-003 Feedforward HIL Legs) follow this item.
 
 **Scope.**
-- Through the `orchestrated-feature` skill: apply the ruled enable policy, bump `FW_VERSION`, write the ledger row in
+- Through the `orchestrated-feature` skill: implement the reconciled feedforward model of WQ-047 Feedforward
+  Model Reconciliation, enabled by default (`USE_DRIVE_FEEDFORWARD 1`, no State-98 key, no Pi toggle), bump `FW_VERSION`, write the ledger row in
   `docs/firmware-versions.md` and the `.ino` changelog, run `self-review`, all four test targets and a Teensy 4.1
   compile.
-- If a Pi toggle is ruled in, use the `protocol-bump` skill and coordinate with WQ-011 Telemetry Protocol V5.
 - Out of scope: the bench A/B after the flash (the owner-verifiable line).
 
 **Acceptance.**
@@ -351,6 +418,44 @@ State-98 key, a Pi command toggle, or both (a Pi toggle is a command-protocol ex
 - Owner-verifiable: the build is flashed and the bench A/B against fw v38 is recorded.
 
 **Verification.** Run the `test` and `self-review` skills; record the commit and the test counts in the completion
+entry.
+
+---
+
+### WQ-003 Feedforward HIL Legs — Run the HIL drive legs with the drive feedforward enabled
+
+- **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** hil · **Env:** hil-rig
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-1) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119)
+- **Depends on:** WQ-008 · **Blocks:** —
+
+**Context.** Commit `adc47c1` (merged in `68ca745`, 2026-11-23) added a 2-DOF drive reference feedforward on top of
+fw v38 behind `USE_DRIVE_FEEDFORWARD`, default OFF (`teensy_controller/teensy_controller.ino:4390`), so the default
+build is fw v38 bit for bit. The simulation on the nominal plant predicts a step overshoot of at most 1.3 % (fw v38
+8.9-22.5 %), a UDDS 50 Hz RMS speed error of 0.0024 m/s (fw v38 0.0050) and a braking peak of -6.3 A (fw v38 -12 A).
+Nothing was measured on the HIL rig or the bench (`docs/drive_ff_prototype.md` section 6, "Not done: HIL campaign,
+bench run, flash"). Section 4.6 of that note predicts that the 1x ripple current is unchanged by the feedforward. These
+drive legs are not part of the held EMS campaign program (Q-01 HIL Campaign Hold); the 2026-11-04 drive-ripple run
+took place under the hold. The legs run after the feedforward firmware is implemented (D-119 Feedforward Enable
+Policy).
+
+**Scope.**
+- Build two HIL images (`HIL_SIM 1`, `USE_ETHERNET 1`) of the WQ-008 Drive Feedforward Firmware build: with
+  `USE_DRIVE_FEEDFORWARD 0` and with `1`.
+- Run `ems-drive-cycle`, `ems-y-b30-v1`, `drive-ripple-meas`, `drive-ripple-force` and `pi-silence` on both images
+  (`docs/HIL_USER_MANUAL.md` section 5, "Running a subset").
+- Compare the drive-ripple 1x currents, the step overshoot and the Run-window RMS speed error (v_actual - cmd_v_sp,
+  State 2, t >= 2 s, as in the CLAUDE.md addendum of 2026-11-04) between the two images.
+- Record the result in `docs/drive_ff_prototype.md` section 6 and close its section 7 item 5.
+- Out of scope: changing the feedforward default (D-119 Feedforward Enable Policy); suite band re-pins for the step
+  region (record the new figures only).
+
+**Acceptance.**
+- Agent-verifiable: `docs/drive_ff_prototype.md` states, per leg, both images' 1x currents, step overshoot and RMS
+  speed error, with the report folder names.
+- Owner-verifiable: the two HIL runs completed on the rig; the ripple-leg 1x currents of the two images agree within
+  the suite's +/-15 % lock-in band; the step overshoot with the feature ON is below the fw v38 figure.
+
+**Verification.** Run the `hil-agent-analysis` skill on the two report folders; cite the folder names in the completion
 entry.
 
 ---
@@ -387,7 +492,7 @@ exists in `logs/`.
 ### WQ-010 Share Noise Firmware Actions — Implement the fw v37 noise-review firmware actions F1, F3, F4 and F7
 
 - **Status:** queued · **Priority:** P2 · **Size:** L · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0l-3)
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0l-3) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-120)
 - **Depends on:** WQ-009 · **Blocks:** —
 
 **Context.** `docs/reviews/noise_fw37_2026-11-05/README.md` section 6 ranks the firmware actions. F1: telemetry runs at
@@ -396,8 +501,8 @@ exists in `logs/`.
 purge-aware share freeze (ratio windup +0.17..+0.41, post-purge I_fc kick up to 3.6x). F4: synchronous I_fc / I_batt
 reads (pins 40/41 on both ADC modules). F7: a gate tolerance for `youlaController_Power()` like
 `DRIVE_CTRL_GATE_TOL_US`; the section 9.1 finding that the loop runs at approximately 875-884 Hz bears on F7. F5
-(telemetry boxcar means) is protocol v5 and lives in WQ-011 Telemetry Protocol V5; F2 waits on Q-05 Share Noise
-Metric; F6 is I-01 1x Drive Canceller. On 2026-11-08 the operator ruled that purges are handled by refusing FC charging
+(telemetry boxcar means) is protocol v5 and lives in WQ-011 Telemetry Protocol V5; F2 is ruled option (b), a clean share ratio (D-120 Share Noise
+Metric); F6 is I-01 1x Drive Canceller. On 2026-11-08 the operator ruled that purges are handled by refusing FC charging
 before and during a purge and by a preemptive share shift toward the battery (memory
 `operator-ruling-fc-purge-handling.md`); F3 must be designed against that ruling. fw v38 (`b73983f`) changed only the
 drive law, so none of these actions has landed. The dependency on WQ-009 Share Noise Bench Capture applies to F3 only.
@@ -405,14 +510,17 @@ drive law, so none of these actions has landed. The dependency on WQ-009 Share N
 **Scope.**
 - Through `orchestrated-feature`: F1 (`lastSend += 20` with `>=`), F4 (synchronous read; keep the single-sample OC_FC
   semantics; add a sync-read stub to the ADC mock) and F7 (gate tolerance plus a cadence test); F3 only after WQ-009
-  confirms that the detector fires inside the purge.
+  confirms that the detector fires inside the purge, and coordinated with WQ-044 Purge Prediction Scheme.
+- F2 option (b) (D-120 Share Noise Metric): a separate slow filter of the total, 100-300 ms, feeds the floor `lo`;
+  choose the constant within that range from the noise review section 6 row F2 and state the choice in the report.
 - Check every test and HIL tool that pins the 21 ms telemetry cadence (README section 6, row F1).
-- Out of scope: F2 (Q-05 Share Noise Metric), F5 (WQ-011 Telemetry Protocol V5), F6 (I-01 1x Drive Canceller), Pi
+- Out of scope: F5 (WQ-011 Telemetry Protocol V5), F6 (I-01 1x Drive Canceller), Pi
   changes (WQ-013 Pi Bridge And SDP).
 
 **Acceptance.**
 - Agent-verifiable: the four test targets pass with 0 warnings; a test asserts a 50.0 Hz send cadence with no duplicate
-  over 1000 ms; a cadence test covers F7; the ledger row and the `.ino` changelog name F1, F4 and F7 (and F3 if built).
+  over 1000 ms; a cadence test covers F7; the ledger row and the `.ino` changelog name F1, F2, F4 and F7 (and F3 if built); a test
+  shows that the floor `lo` does not follow a 50 Hz total ripple.
 - Owner-verifiable: after the flash, the WQ-009 capture is repeated with the synchronous reads, and the I_fc - r*I_tot
   PSD of the two runs is compared for the F4 verdict.
 
@@ -583,6 +691,31 @@ is open.
 
 **Verification.** Compare each reading with the three signature sets; record which set matches within 10 %, and the
 date, firmware version and board state in the completion entry.
+
+---
+
+### WQ-045 HIL Purge Scenarios — Add HIL scenarios that cover purge behaviour combinations
+
+- **Status:** queued · **Priority:** P2 · **Size:** M · **Track:** hil · **Env:** any
+- **Added:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8; D-121 FC Purge Handling Goal)
+- **Depends on:** WQ-044 · **Blocks:** —
+
+**Context.** Ricky wants the purge scheme validated in HIL scenarios that cover purge behaviour combinations, and wants
+them in the next HIL campaign (D-121 FC Purge Handling Goal). The campaign program itself stays held until new goals
+are set (D-115 HIL Campaign Hold Rule); this item prepares the scenarios, it does not run a campaign. The HIL plant has
+a purge model to extend (`docs/HIL_PLANT.md`, the purge-timing TODO).
+
+**Scope.**
+- Add scenarios to `tools/run_hil_suite.py` covering: a first purge, a regular purge train, jittered intervals, a
+  purge during a charge request, a purge at the minority rail, and a real FC collapse; score each against the
+  WQ-044 Purge Prediction Scheme design note.
+- Document them in `docs/HIL_SCENARIOS.md`.
+- Out of scope: running a campaign; changing the firmware (WQ-044 Purge Prediction Scheme).
+
+**Acceptance.** The stdlib and numpy suites pass; each new scenario runs end to end in the host plant without a board
+(the suite's offline mode), and its checks are listed in `docs/HIL_SCENARIOS.md`.
+
+**Verification.** Run both Python suite sets; record the counts.
 
 ---
 

@@ -35,6 +35,28 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-006 Feedforward Bench Calibration — Calibrate the DRIVE_FF constants on the bench against fw v38
+
+- **Closed:** 2026-11-24 · **Outcome:** superseded-by WQ-047
+- **Executed by:** orchestration session on opus (owner-review intake, Review 2/8) · **Round:** —
+- **Commits / PR:** — (not executed)
+
+**What was done.** Nothing was executed. The item is superseded by WQ-047 Feedforward Model Reconciliation.
+
+**Why.** Every feedforward plant constant was `TODO(calibrate)`, and this item would have fitted them on the bench.
+Ricky ruled that the effective mass and the feedforward constants are resolved by reconciliation with the thesis
+modeling repository's adjusted feedforward model instead (D-119 Feedforward Enable Policy, chat 2026-11-24: "WQ-006
+can be superseded by the modeling repo reconciliation").
+
+**Deviations.** None. A bench A/B after the flash remains the owner-verifiable line of WQ-008 Drive Feedforward
+Firmware.
+
+**Verification.** Not verified (no work done).
+
+**Follow-ups.** WQ-047 Feedforward Model Reconciliation.
+
+---
+
 ### WQ-029 Share Span Tools Mirror — Mirror the fw v29 command-following share span in governor_model
 
 - **Closed:** 2026-11-24 · **Outcome:** closed-wontdo
