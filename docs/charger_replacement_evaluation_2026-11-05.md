@@ -21,6 +21,8 @@ round-1 content that is still valid is kept and marked. It also still supersedes
   complete designs, calculation scripts, figures). The 27 adversarial reviews (three lenses per dossier) and the final
   three-reviewer panel are summarized in sections 0.3 and 1.3; their raw text was not preserved as files.
 
+**D-BT-SQ disposition (added 2026-11-25, `docs/DECISIONS.md` D-125 D-BT-SQ Bridged).** The operator ruled condition 4 option (ii) on 2026-11-24: D-BT-SQ is removed and bridged, so the battery is always connected to the charger; the bridge link (VBT-VCHG) carries an inline fuse; there is no keep-alive. The fuse rating and part are not yet supplied, TODO(verify: fuse datasheet). The design document `docs/charger_bq25798_wiring_design_2026-11-05.md` r9-31 carries the consequences (fallback 2 of B.5 is the baseline; FR-48 and T-D-15 are retired). Text in this study that assumes a fitted D-BT-SQ, its reverse block or a keep-alive (sections 0.1, 0.1a, 0.2, 0.3, 1, 2, 3, 4, 5.6, 6, 8 and Appendix A) is the round-2 record and is superseded where it disagrees with this ruling.
+
 **Status of the hardware.** Nothing has been ordered, desoldered or changed. fw v37 rev 2 stays on the bench board
 (`AG105_VBATN_ISOLATED 0`: no regen charging; `J` hardened with G1-G3 and the trip latch). The operator reports the PCB and
 battery survived the 2026-11-04 11-13 A incident and everything runs normally (ruling 4). Only this file and
@@ -89,7 +91,7 @@ What it means for the Path A vs Path B comparison (orchestrator summary, 2026-11
   forced-hang test (T-W-01) a precondition of any FC window, not future work. Regen does not depend on it.
 - **Regen still rests on T-E-03** (does the VESC keep braking with V-MOT held at 19 V?) and on charger dynamics that TI does
   not publish (T-B-06/-10/-12).
-- **Regen-armed cruise probably needs the keep-alive** (T-B-09 decides it). In cruise, VCHG decays below the RT1987 UVLO in
+- (**Superseded 2026-11-25, D-125 D-BT-SQ Bridged:** the pack is bridged onto VCHG, so VCHG no longer decays in cruise and no keep-alive exists; the bullet below is the round-2 record.) **Regen-armed cruise probably needs the keep-alive** (T-B-09 decides it). In cruise, VCHG decays below the RT1987 UVLO in
   0.17-0.78 s. The design carries a Run-gated keep-alive that draws nothing when parked, as a do-not-populate option
   consistent with ruling 9.
 - **The review loop did not converge.** Six rounds were run, each with five lenses and every serious finding independently
@@ -162,7 +164,7 @@ battery detection and unverified availability. BQ25756 restarts cold (about 145-
    5 ms after `I_cmd` goes negative. Options: hold the negative VESC command <= 15 ms until the transition completes; restrict
    FC windows to standstill/coast (recommended for bring-up); or allow a combined REGEN + FC_CHARGE mode with BT_BUS LOW
    (loop-free by the loop analysis §5, forbidden today by IO CSV row 31).
-4. **Operator ruling on the D-BT-SQ disposition** (new after the panel, section 0.3 item P1): (i) M8 1 kΩ keep-alive VBT -> VCHG
+4. **Operator ruling on the D-BT-SQ disposition** (new after the panel, section 0.3 item P1). **Ruled 2026-11-24, option (ii) (`docs/DECISIONS.md` D-125 D-BT-SQ Bridged):** D-BT-SQ is removed and bridged with an inline fuse on the VBT-VCHG link, the battery is always connected to the charger, and there is no keep-alive; the fuse rating and part are TODO(verify: fuse datasheet). The options as presented to the operator: (i) M8 1 kΩ keep-alive VBT -> VCHG
    plus /CE driven from P5 (static) with ILIM_HIZ as the per-burst gate; (ii) D-BT-SQ bridged plus an independent fuse;
    (iii) /CE on PERMIT only if bench S1-B7 shows the BAT pin is not held at 2.5 V. M8 is a **proposal**, not a ruling
    (about 1.2-1.7 mA permanent pack drain).
@@ -282,7 +284,7 @@ sub-0.29 A FC-window loop residual (HR3 row) and the ICHG value that the pack al
   the charger; Death-5 hot-plug class; pack-negative double bond at J-BT pin 2 and J-BL pin 3.
 - **Pads** (CHG at (47.498, 34.544) mm, R180; rows 25.00 mm apart, 2.54 mm pitch; outline 32.0 x 34.8 mm; full table in
   `spec.md`): VIN+ (10) = VCHG-IN (C-D8, C-D10 10 µF/25 V; R1-CHG 78.7k / R2-CHG 10k -> pin 38); VIN- (4), VBAT- (14, 15) =
-  GND; VBAT+ (18, 19) = VCHG (C-D11, D-BT-SQ VIN); SDA (8) / SCL (7) = Teensy 18/19 with 10 kΩ to 3V3; STAT (3) = Teensy 6
+  GND; VBAT+ (18, 19) = VCHG (C-D11, D-BT-SQ VIN; since 2026-11-25 (D-125 D-BT-SQ Bridged) C-D11 and the fused bridge link to VBT); SDA (8) / SCL (7) = Teensy 18/19 with 10 kΩ to 3V3; STAT (3) = Teensy 6
   (`INPUT`, no pull); MPPTD (11) = Teensy 5; THERM (13) = J-NTC. Spare Teensy pins: 10, 16, 17, 20-23, 33, 34 (CSV first).
 
 ### 1.1 Requirements
@@ -617,7 +619,7 @@ The VESC regen current limit is the backstop (regen dynamics §3.1).
 | Input limit | IINDPM 0.90 A at standstill; in cruise min(0.90, 1.20 - I_aux - I_traction,filt - 0.10) A, rewritten at 50 Hz with readback; window closes below 0.30 A. The FC ILIM ceiling (0.74-0.96 A) can bind below the 0.90 A register value |
 | Charge | ICHG 1.60 A; standstill result **1.31-1.58 A** at 0.74-0.90 A input (≈ 93.5 %, Fig 6-4 figure reading; 1.50 A at the nominal 0.85 A ceiling, so H5's 1.5 A holds at nominal only); bus side 0.89-1.05 A |
 | Hard bounds | FC ILIM ceiling 0.74-0.96 A (R_FC 158k switched in by FCC_net; holds after a charger POR inside the window, since the ADC re-reads the pin at plug-in); after a POR at standstill the bus load is <= 0.96 + 0.15 A aux = 1.11 A without relying on ICHG; firmware raw I_fc > 1.20 A drops P5 the same tick; OC_FC 1.4 A latch |
-| CV | VREG 8.400 V, -0.25/+0.65 % (EC p.11) -> VCHG 8.379-8.455 V; pack at termination **8.34-8.42 V** through D-BT-SQ and leads; do not trim upward |
+| CV | VREG 8.400 V, -0.25/+0.65 % (EC p.11) -> VCHG 8.379-8.455 V; pack at termination **8.34-8.42 V** through D-BT-SQ and leads (since 2026-11-25, D-125 D-BT-SQ Bridged: through the fused bridge link and leads; the band is not re-derived for the fuse resistance, TODO(verify: fuse datasheet)); do not trim upward |
 | Termination | ITERM 200 mA; firmware clears EN_CHG at CHG_STAT 7h |
 
 **System blockers (HR2):**
@@ -885,7 +887,7 @@ as battery-side) must change in the same commit series. BLG gains the same field
 ### 5.6 Hardware / documentation
 
 - Never-rotated CLAUDE.md bodge records for: Ag105 removal + EVM; C-D8/C-D10 35 V; carrier and its taps; fuse; optional 100 nF
-  CSS on D-BC-RG/D-BC-FC; M8 or a D-BT-SQ bridge if ruled.
+  CSS on D-BC-RG/D-BC-FC; M8 or a D-BT-SQ bridge if ruled (ruled 2026-11-24: the fused D-BT-SQ bridge, D-125 D-BT-SQ Bridged).
 - `docs/boost-bringup-debug.md` entries for every powered stage (bench-incident skill).
 
 ---
@@ -917,7 +919,7 @@ Scope-armed first power at every new stage (ruling 4). Gates are numbered as in 
 | S1-B1 | I(VIN) from stiff 15.9 and 18.5 V, VINDPM 19.0 V; inhibited and released | inhibited <= 1 mA; released <= 5 mA; IBAT = 0 ± 10 mA |
 | S1-B2 | VINDPM retention over 1000 ILIM_HIZ/CE cycles and a 12 V dip | REG05 unchanged; PG kept; no EN_HIZ auto-set |
 | **S1-B3** | Inhibit latency at 1.25 A in / 2.5 A charge: /CE alone, ILIM_HIZ alone; repeat on a regen -> motoring reversal | IBUS < 10 % within the section 2.5 allowance for the measured input current (**<= 115 µs** covers every case; 184 µs at 1.25 A / 15.9 V, 194 µs at 1.25 A / 16.39 V) for ILIM_HIZ (the per-burst pin in the default drive); both pins within 1 ms; bounded-pulse criterion on reversal |
-| **S1-B4** (M-R4) | Warm step 18.5 -> 20.0 V, stiff source, **real RT1987 in the D-BT-SQ position**, VCHG below VBT at release; log BATOVP_FLAG, CHG_STAT (P2) | **τ63 <= 4 ms (10-90 % <= 9 ms)** or the S0-R1-derived limit at worst-case Vth; no BATOVP cycling; PG stays 1 |
+| **S1-B4** (M-R4) | Warm step 18.5 -> 20.0 V, stiff source, **real RT1987 in the D-BT-SQ position** (2026-11-25, D-125 D-BT-SQ Bridged: on the vehicle the pack is bridged onto VCHG, so the drained-VCHG case this step targets no longer occurs there), VCHG below VBT at release; log BATOVP_FLAG, CHG_STAT (P2) | **τ63 <= 4 ms (10-90 % <= 9 ms)** or the S0-R1-derived limit at worst-case Vth; no BATOVP cycling; PG stays 1 |
 | **S1-B4r** | Release ILIM_HIZ at 17.5 V and ramp to 20 V at 285 V/s | Switching <= 4.5 ms after release; 63 % ICHG <= 4 ms after V crosses 19.0 V |
 | B4b | Current-limited source 0.3 / 0.7 / 1.2 A into 0.5 mF and 4 mF, VINDPM 19.0 V | V-MOT regulates 19.0 ± 0.3 V; never below ~16.8 V (H1 fall); no limit-cycling |
 | S1-B5 | Charger WD 0.5 s, STOP_WD_CHG 1, stop kicking during 1.6 A charge | STOP_WD_CHG reads back 1; charging stops 0.4-1.0 s; **EN_CHG reads 0 after expiry** (P7) |
@@ -939,7 +941,7 @@ Scope-armed first power at every new stage (ruling 4). Gates are numbered as in 
 | **S3-h** *new (critic)* | Low-impedance VCHG-IN-to-GND short downstream of the eFuse, and a charger input-to-output short (VIN to VBAT through a low R), each at bus level in regen-armed cruise and in an FC window; scope I_fc, I_BT (INA253 outputs and current probes), VBUS, V-MOT | eFuse limits within µs at <= its rated limit; no boost damage; bus stays above UV_BUS for the fault or the firmware stops cleanly (OC_FC in an FC window acceptable); no hot-plug signature on restore |
 | **S3-i** *new (critic)* | Force CHG_QUAL and P5 both HIGH with H1 = 0 and VINDPM at the plug-in auto value (below the bus), BT_BUS closed | ILIM_HIZ stays LOW; converter off; IBUS <= 5 mA |
 | S3-W / M6 | MCU WDT (section 5.1); run once with P5, REGEN and BT_BUS HIGH and **once during a brake** | As specified; **required before any unattended session** (not a feasibility exit criterion) |
-| S4-a | Power-on self-test each boot (FCC = REGEN = 0 -> V_chg decays, catching shorted D-BC-FC/D-BC-RG; V_rgn not tracking VBUS before MOT_PWR closes, catching a shorted D-MT-EN; Idle H1 = 0; BT_ACT = 0; **BT-channel INA253 zero-current floor measured and stored as the I_BT trip base**); D-BT-SQ check (Ag105 removed, BT_SEQ HIGH, VCHG floating ≈ 0 V into 1 kΩ) | Pass every boot |
+| S4-a | Power-on self-test each boot (FCC = REGEN = 0 -> V_chg decays, catching shorted D-BC-FC/D-BC-RG; V_rgn not tracking VBUS before MOT_PWR closes, catching a shorted D-MT-EN; Idle H1 = 0; BT_ACT = 0; **BT-channel INA253 zero-current floor measured and stored as the I_BT trip base**); D-BT-SQ check (Ag105 removed, BT_SEQ HIGH, VCHG floating ≈ 0 V into 1 kΩ) (**Superseded 2026-11-25, D-125 D-BT-SQ Bridged:** D-BT-SQ is removed and VCHG sits at the pack voltage, so this check is retired; the bridge-open check that may replace it is proposed as `docs/DECISIONS.md` D-132) | Pass every boot |
 | S4-b | Run with regen armed, cruise 60 s at 0.5-1.5 m/s | IBAT = 0 ± 20 mA; I_batt, I_fc unchanged vs fw v37 ± 50 mA; no G1/G2/G3 |
 | S4-c | Warm FC transitions at standstill, 20 cycles; inrush scope incl. REGEN-first cold close, a warm D-BC-FC re-close at 0.5-2 V deficit, and **a D-BC-RG re-close after a reverse-current (TRCB) trip, which restarts without soft-start** (RT1987 DS-00 §17.4 Table 1) | I_fc peak < 1.2 A; no OC_FC, no UV_BUS; charge 1.31-1.58 A (FC ILIM tolerance); TRCB re-close peak recorded and within the H8 1.0 A budget |
 | **S4-n** *new (critic)* | Converter at full regen current and at full FC current, 10 min each: count spurious H1/H2/BT_ACT/PERMIT transitions; ADC noise on pins 24-26, 38, 39, 41; F1 and G-guard trips | Zero spurious permit transitions and zero false F1/G1-G3/power-balance trips; ADC noise recorded and below the F1/guard thresholds with margin; V-MOT ripple at H1 recorded |
@@ -964,7 +966,7 @@ required future work, not a feasibility criterion.
 4. **No purge-tolerant FC-window topology is acceptable** (BT hot standby rejected, hold-up capacitance does not fit or worsens
    inrush, purge synchronisation unreliable): FC charging on a running stack needs a different bus/sequencing topology.
 5. **The hand-wired carrier shows coupled-glitch permit releases, ground-shift faults or unreliable rework** in S3.
-6. **D-BT-SQ** proves reversed or incident-damaged and cannot be reworked in place.
+6. **D-BT-SQ** proves reversed or incident-damaged and cannot be reworked in place. (2026-11-25, D-125 D-BT-SQ Bridged: D-BT-SQ is removed, so this trigger no longer applies.)
 7. **The EMS needs regen and FC charging concurrently**, the operator keeps CSV row 31 and rejects brake-command holds.
 
 **Path B costs (round-1 estimates, not re-derived in round 2; `path_b_respin.md`):**
@@ -1031,7 +1033,7 @@ regen data (P12). The Ag105 stays fitted until stage 1 passes.
 1. FC-window purge topology (condition 2: hot standby / hold-up / synchronisation).
 2. Brakes inside FC windows (condition 3: command hold <= 15 ms / standstill-only windows / combined mode with a CSV row-31
    change).
-3. D-BT-SQ disposition (condition 4: M8 + P5 /CE / bridge + fuse / PERMIT-on-/CE if S1-B7 allows). M8 costs ~41 mAh/day.
+3. D-BT-SQ disposition (condition 4: M8 + P5 /CE / bridge + fuse / PERMIT-on-/CE if S1-B7 allows). M8 costs ~41 mAh/day. **Decided 2026-11-24: bridge + fuse, no keep-alive (`docs/DECISIONS.md` D-125 D-BT-SQ Bridged).**
 4. Whether to raise VESC `l_max_vin` (after M-R0), with C-D8/C-D10 >= 35 V.
 5. Buy the optional BQ25713EVM in parallel (USD 156.45)?
 6. Pack datasheet: maximum charge current, protection board, capacity (the 5 Ah used in the EMS sizing is unverified), NTC. It
@@ -1127,7 +1129,7 @@ round-1 dossiers, `mockup_*`, `path_b_respin.md`. Round 2 (`round2/`): `loop_ana
 | Candidate numbers tagged [REC]/[snip]; gate G0 | **Closed**: primaries read; numbers replaced by citations |
 | "TI NVDC parts all reset VINDPM to VBUS - 1.28 V" | **Corrected**: BQ25713/20 yes; BQ25798 VBUS0 - 1.4 V; BQ25773 fixed 3.2 V |
 | BQ25731/BQ25756 screened out (stock / "oversized") | **Corrected**: both evaluated in round 2 (BQ25731 in stock per TI page; BQ25756 2.5 A settable); neither ranks above the finalists |
-| Stage 0 damage checks before integration | **Considered passed** (ruling 4); the D-BT-SQ reverse-blocking check remains a one-minute item at S4-a |
-| Path A' (bridge D-BT-SQ) by ruling only | Retained as condition-4 option (ii), now with a required fuse |
+| Stage 0 damage checks before integration | **Considered passed** (ruling 4); the D-BT-SQ reverse-blocking check remains a one-minute item at S4-a (**Superseded 2026-11-25, D-125 D-BT-SQ Bridged:** D-BT-SQ is removed; the check is retired) |
+| Path A' (bridge D-BT-SQ) by ruling only | Retained as condition-4 option (ii), now with a required fuse; **ruled 2026-11-24 (D-125 D-BT-SQ Bridged)** |
 | Round-1 bench plan (G0, S0-S3) | **Superseded** by section 6 |
 | Round-1 screened-and-rejected list (BQ24610, BQ24630, LT3652, XL4015/LM2596 low-side-shunt modules, etc.) | **Still valid**; see the round-1 revision of this file in git history and `spec.md` |
