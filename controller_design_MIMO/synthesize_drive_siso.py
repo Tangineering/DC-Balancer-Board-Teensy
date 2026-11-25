@@ -281,12 +281,13 @@ Wd = makeweight(0.05, WD_WC, 3.0)
 # harder is what keeps the 12 ms low-speed estimator corner damped.
 # D = hf != 0 => D12 full column rank (AugPlantMIMO asserts this).
 WU_DC, WU_WC, WU_HF = 0.0242, 5100.0, 1.25
-Wu = makeweight(WU_DC, WU_WC, WU_HF)
+S_U = 1.029510814       # sU of the as-built law in bench units (thesis D-419, D-433)
+Wu = ss_scale(makeweight(WU_DC, WU_WC, WU_HF), 1.0/S_U)
 
 print("\n= 2. Weights + H-inf (DGKF) ==")
 print(f"  Wp = strictly_proper_2nd_order_weight(dc={WP_DC:g}, wc={WC:g} rad/s)")
 print(f"  Wd = makeweight(0.05, {WD_WC:g}, 3)   [C-04: fixed break, not tied to the Wp corner]")
-print(f"  Wu = makeweight({WU_DC}, {WU_WC:g}, {WU_HF:g})")
+print(f"  Wu = makeweight({WU_DC}, {WU_WC:g}, {WU_HF:g})/{S_U}")
 
 P = AugPlantMIMO(G22, Wp, Wu, Wd)
 K_H, g_used, g_opt, tzw_norm, _info = hinfsyn_dgkf(P, verbose=False)
@@ -1791,7 +1792,8 @@ eta_dt stays 0.85: the ramp residual is now only x1.11-1.21, no longer the unphy
 eta_dt >= 1.0, but raising it would move i_m0 and the coupling gains that nothing measures.
 
 PLANT RE-IDENTIFIED 2026-08-16 (calibration/motor_id_20260815.md).  k_t (4.266e-3 N*m/A
-from the measured flux linkage), R_m (22.6 mOhm), m_eff (3.5 kg), the radii (0.033 m tire
+from the measured flux linkage), R_m (22.6 mOhm), m_eff ({P0['m_eff']:.11g} kg) (the measured
+3.5 kg flywheel plus the stand-in rotor term, see ROTOR TERM), the radii (0.033 m tire
 for force, 0.0762 m flywheel for encoder/inertia), tau_v (1.0 ms) and the drag law
 (b_eff 0.534 N*s/m local slope + F_c 2.00 N Coulomb) are all MEASURED.  Effect on the
 design plant:
@@ -1803,10 +1805,17 @@ and concave, and pure viscous is excluded at chi^2 x1400, so the old decompositi
 wrong shape, not merely the wrong number.  The Youla-H correction stays tiny because the
 plant is still a near-integrator.
 
+ROTOR TERM, 2026-11-25 (WQ-051; thesis R-001 hand-off, D-414 / D-419 / D-433 / D-465 / D-466).
+m_eff = {P0['m_eff']:.11g} kg: the 3.5 kg flywheel plus the reflected motor-rotor term
+eta*J*(g_r/R_w)^2 = 0.048736 kg (a scaling-rule stand-in, not a measurement).  The control
+weight is divided by sU = {S_U} (the as-built law in bench units), so the law is the thesis
+pipeline law within the Python-MATLAB residual.  Mechanical pole -0.152571 -> {-pm.b_eff(OP0, P0)/P0['m_eff']:.6f} rad/s;
+G22(0) unchanged.  gamma_opt must read 0.8147 (0.8140 = the adjacent bisection step: stop).
+
 ── weights (plan §3, drive channel; papers' philosophy, target bandwidth {WC_TARGET:g} rad/s) ──
 Wp = strictly_proper_2nd_order_weight(dc = {WP_DC:g}, wc = {WC:g} rad/s)
 Wd = makeweight(0.05, {WD_WC:g}, 3)
-Wu = makeweight({WU_DC}, {WU_WC:g}, {WU_HF:g})
+Wu = makeweight({WU_DC}, {WU_WC:g}, {WU_HF:g})/{S_U}   (sU: see ROTOR TERM)
 
 DEVIATION 1 (Wd break).  The papers' Wd break is 18 rad/s.  Placing the T-rolloff
 weight BELOW the Wp corner makes Wp and Wd contend over the same decade, inflating
@@ -1826,7 +1835,8 @@ WEIGHT SET C-04 (2026-11-20, thesis decision D-353 Final Drive Law).  The fw v37
 (WC = 12, Wp dc 1e4, Wd = makeweight(0.5, 30, 40), Wu = makeweight(0.25, 300, 12.5)) give
 gamma_opt 8.197.  C-04 (WC = {WC:g}, Wp dc {WP_DC:g}, Wd = makeweight(0.05, {WD_WC:g}, 3),
 Wu = makeweight({WU_DC}, {WU_WC:g}, {WU_HF:g})) reproduces the fw v37 closed loop within 0.5 % in
-every loop quantity with gamma_opt 0.8216, so each weighted bound holds.  The law differs
+every loop quantity with gamma_opt 0.8216, so each weighted bound holds (at m_eff 3.5 kg, sU 1;
+the as-built run divides Wu by sU and reads gamma_opt {g_opt:.4f}).  The law differs
 from the fw v37 header by 0.45 %.  The ladders below are kept as the record of how the loop
 shape was chosen; their WC, Wd and Wu values are the fw v10..v37 weights, not this run's.
 The balanced-truncation tolerance is 5e-5 (1e-5 through fw v37): the fourth relative Hankel

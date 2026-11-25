@@ -11,6 +11,15 @@
  *   the default 0 the build is fw v38 bit-for-bit (FW_VERSION 38). A flashed build with 1 needs
  *   its own FW_VERSION. Record: docs/drive_ff_prototype.md, controller_design_MIMO/drive_ff_study.py.
  *
+ * fw v38 REVISION (2026-11-25, WQ-051, PENDING FLASH; FW_VERSION stays 38) - THE C-04 LAW
+ *   RE-SYNTHESIZED AT THE AS-BUILT MASS (thesis R-001 hand-off; D-552 folds it into fw v38).
+ *   plant_mimo.py M_EFF 3.5 -> 3.54873559723 kg (flywheel + reflected rotor term, thesis D-414
+ *   stand-in) and the control weight divided by sU 1.029510814 (thesis D-419/D-465); weights
+ *   and tolerance otherwise C-04. gamma_opt 0.8147, gamma used 0.8555, 3 + 1 states, kI 51.0951
+ *   (was 50.5958), R(0) 139.42, Dd 0.21594; crossover 6.55 rad/s, PM 58.0 deg, discrete
+ *   worst-corner ||S|| 1.4967; 42/42 gates. DRIVE_FF_M_EFF follows the mass (feedforward still
+ *   default OFF). Only the generated drive_controller_coeffs.h and that literal change here.
+ *
  * fw v38 (2026-11-20, PENDING FLASH) - THE C-04 DRIVE LAW (thesis decision D-353 Final Drive Law).
  *   The only change is the generated drive_controller_coeffs.h; no Run-path code, pin, wire, BLG
  *   or frame change. controller_design_MIMO/synthesize_drive_siso.py now uses the normalized
@@ -4301,7 +4310,8 @@ void encDirCommitTick() {
 // firmware that produced it, printed at boot and in the State-98 'S' status.
 // 0 is reserved for "pre-versioning" (logs PS0001–TP0005 and earlier).
 // fw v37 = fw v35 + the WC = 12 drive law + the State-98 'J' key (fw v36 excluded, never flashed).
-// fw v38 = fw v37 rev 2 + the C-04 drive law (3 + 1 states, D-353 Final Drive Law).
+// fw v38 = fw v37 rev 2 + the C-04 drive law (3 + 1 states, D-353 Final Drive Law),
+//          re-synthesized at the as-built mass 3.54873559723 kg (WQ-051, thesis R-001).
 #define FW_VERSION 38
 
 #ifndef BENCH_TEST
@@ -15267,11 +15277,13 @@ void resetDriveControlState() {
 // costs tracking, not stability, because the feedforward is outside the loop.
 //   K_F  = K_T·ETA_DT·PHI/R_TIRE = 4.266e-3·0.85·6.86/0.033 = 0.7538 N/A (force_per_amp()).
 //          ETA_DT 0.85 is TODO(calibrate) in plant_mimo.py, so K_F carries it.
-//   M_EFF 3.5 kg (plant_mimo.py M_EFF, flywheel equivalent inertia).
+//   M_EFF 3.54873559723 kg (plant_mimo.py M_EFF since WQ-051, 2026-11-25): the 3.5 kg flywheel
+//          equivalent inertia plus the reflected motor-rotor term 0.048736 kg (thesis R-001,
+//          D-414 stand-in, not measured; Q-40 resolved: the literal follows plant_mimo.py).
 //   F_C   2.00 N, thermal spread 1.75–2.19 N (plant_mimo.py F_COULOMB).
 //   B_EFF 0.534 N·s/m, local slope at 2.0 m/s; roughly doubles below 1.5 m/s (plant_mimo.py).
 constexpr float DRIVE_FF_K_F   = 0.7538f;   // N/A    TODO(calibrate): ETA_DT inside
-constexpr float DRIVE_FF_M_EFF = 3.5f;      // kg     TODO(calibrate)
+constexpr float DRIVE_FF_M_EFF = 3.54873559723f;  // kg  3.5 flywheel + 0.048736 reflected rotor (WQ-051; thesis Q-40, D-414)  TODO(calibrate)
 constexpr float DRIVE_FF_F_C   = 2.00f;     // N      TODO(calibrate): thermally variable
 constexpr float DRIVE_FF_B_EFF = 0.534f;    // N·s/m  TODO(calibrate)
 // Overall feedforward scale. drive_ff_study.py S4: 1.0 and 0.8 both beat fw v38 at every plant

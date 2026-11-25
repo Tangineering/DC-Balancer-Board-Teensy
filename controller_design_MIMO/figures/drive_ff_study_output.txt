@@ -1,48 +1,48 @@
-Plant: K_F 0.7538 N/A, m_eff 3.5 kg, F_c 2.0 N, b_eff 0.534 N*s/m, tau_v 1.0 ms, Td_v 2.0 ms
+Plant: K_F 0.7538 N/A, m_eff 3.54873559723 kg, F_c 2.0 N, b_eff 0.534 N*s/m, tau_v 1.0 ms, Td_v 2.0 ms
 Shaper: A_MAX 2.0 m/s^2, TAU_S 20 ms (reference filter), error delay Td_est(v_ref) capped 32 ticks, V_EPS 0.1 m/s
 
 == S1. Steps (raw Pi steps; overshoot % of step, 2 % settle) ==
   step                                    v38                   shape                      ff
-  0 -> 2.0                  ov  8.9% ts 1.82s       ov  9.0% ts 2.00s       ov  1.0% ts 1.19s
-  1.0 -> 1.5                ov 19.9% ts 1.14s       ov 19.6% ts 1.26s       ov  0.5% ts 0.47s
-  1.5 -> 2.2                ov 17.5% ts 1.25s       ov 17.2% ts 1.36s       ov  0.9% ts 0.62s
-  2.2 -> 2.7                ov 19.0% ts 1.16s       ov 18.6% ts 1.25s       ov  0.6% ts 0.53s
-  2.0 -> 1.2           ov 21.7% ts 1.16s us0.17  ov 19.8% ts 1.39s us0.16  ov  1.3% ts 0.41s us0.01
+  0 -> 2.0                  ov  8.8% ts 1.83s       ov  8.8% ts 2.00s       ov  1.2% ts 1.20s
+  1.0 -> 1.5                ov 19.9% ts 1.14s       ov 19.6% ts 1.25s       ov  0.6% ts 0.49s
+  1.5 -> 2.2                ov 17.4% ts 1.25s       ov 17.1% ts 1.36s       ov  1.0% ts 0.62s
+  2.2 -> 2.7                ov 18.9% ts 1.16s       ov 18.6% ts 1.24s       ov  0.6% ts 0.54s
+  2.0 -> 1.2           ov 21.6% ts 1.16s us0.17  ov 19.8% ts 1.39s us0.16  ov  1.3% ts 0.41s us0.01
   2.0 -> 0.4 (brake)   ov 22.5% ts 1.26s us0.36  ov 16.0% ts 1.60s us0.26  ov  0.7% ts 0.80s us0.01
 
 == S2. Region staircase 1.0/1.5/2.2/2.7/1.5/1.0 m/s, 4 s dwell ==
-  v38    RMS(v - v_sp) 0.1287 m/s   RMS(v - v_s) 0.1287 m/s   peak |i| 12.00 A   rail 4.2 %
-  shape  RMS(v - v_sp) 0.1871 m/s   RMS(v - v_s) 0.0690 m/s   peak |i| 12.00 A   rail 3.6 %
-  ff     RMS(v - v_sp) 0.1453 m/s   RMS(v - v_s) 0.0111 m/s   peak |i| 12.00 A   rail 3.6 %
+  v38    RMS(v - v_sp) 0.1293 m/s   RMS(v - v_s) 0.1293 m/s   peak |i| 12.00 A   rail 4.3 %
+  shape  RMS(v - v_sp) 0.1871 m/s   RMS(v - v_s) 0.0689 m/s   peak |i| 12.00 A   rail 3.8 %
+  ff     RMS(v - v_sp) 0.1455 m/s   RMS(v - v_s) 0.0120 m/s   peak |i| 12.00 A   rail 3.7 %
   A_MAX sweep (ff):
-    A_MAX 1.2: RMS(v - v_sp) 0.1812   max overshoot  1.0 %   rail 0.5 %
-    A_MAX 1.6: RMS(v - v_sp) 0.1586   max overshoot  1.3 %   rail 0.9 %
-    A_MAX 2.0: RMS(v - v_sp) 0.1453   max overshoot  1.3 %   rail 3.6 %
-    A_MAX 3.0: RMS(v - v_sp) 0.1283   max overshoot  3.2 %   rail 2.3 %
-    A_MAX 6.0: RMS(v - v_sp) 0.1228   max overshoot  5.0 %   rail 2.5 %
+    A_MAX 1.2: RMS(v - v_sp) 0.1812   max overshoot  1.0 %   rail 0.6 %
+    A_MAX 1.6: RMS(v - v_sp) 0.1586   max overshoot  1.3 %   rail 1.7 %
+    A_MAX 2.0: RMS(v - v_sp) 0.1455   max overshoot  1.4 %   rail 3.7 %
+    A_MAX 3.0: RMS(v - v_sp) 0.1285   max overshoot  3.3 %   rail 2.3 %
+    A_MAX 6.0: RMS(v - v_sp) 0.1235   max overshoot  5.0 %   rail 2.5 %
 
 == S3. UDDS_trimmed_3.5mps, Pi setpoint 50 Hz interp, 333 s ==
-  v38    RMS(v - v_sp) 0.0050 m/s   max |v - v_sp| 0.089   RMS i 3.85 A   peak |i| 6.44 A
-  shape  RMS(v - v_sp) 0.0066 m/s   max |v - v_sp| 0.107   RMS i 3.84 A   peak |i| 6.49 A
-  ff     RMS(v - v_sp) 0.0024 m/s   max |v - v_sp| 0.053   RMS i 3.85 A   peak |i| 7.93 A
+  v38    RMS(v - v_sp) 0.0049 m/s   max |v - v_sp| 0.089   RMS i 3.85 A   peak |i| 6.51 A
+  shape  RMS(v - v_sp) 0.0065 m/s   max |v - v_sp| 0.107   RMS i 3.85 A   peak |i| 6.55 A
+  ff     RMS(v - v_sp) 0.0024 m/s   max |v - v_sp| 0.053   RMS i 3.85 A   peak |i| 8.03 A
 
 == S3. UDDS_trimmed_3.5mps, Pi setpoint 1 Hz ZOH, 333 s ==
-  v38    RMS(v - v_sp) 0.0254 m/s   max |v - v_sp| 0.205   RMS i 3.90 A   peak |i| 9.23 A
-  shape  RMS(v - v_sp) 0.0325 m/s   max |v - v_sp| 0.204   RMS i 3.90 A   peak |i| 8.55 A
+  v38    RMS(v - v_sp) 0.0253 m/s   max |v - v_sp| 0.205   RMS i 3.91 A   peak |i| 9.33 A
+  shape  RMS(v - v_sp) 0.0325 m/s   max |v - v_sp| 0.204   RMS i 3.90 A   peak |i| 8.64 A
   ff     RMS(v - v_sp) 0.0173 m/s   max |v - v_sp| 0.204   RMS i 3.99 A   peak |i| 12.00 A
 
 == S4. Model mismatch (UDDS 50 Hz; plant scaled, feedforward at nominal) ==
   plant corner                 v38   ff k1.0   ff k0.8   (RMS m/s)
-  nominal                   0.0050    0.0024    0.0029
-  K_F x0.8                  0.0062    0.0031    0.0041
-  K_F x1.2                  0.0042    0.0023    0.0025
-  F_c x0.79 (warm)          0.0045    0.0025    0.0027
-  F_c x1.1 (cold)           0.0052    0.0024    0.0031
-  b x0.5                    0.0050    0.0022    0.0027
+  nominal                   0.0049    0.0024    0.0029
+  K_F x0.8                  0.0061    0.0031    0.0041
+  K_F x1.2                  0.0042    0.0023    0.0024
+  F_c x0.79 (warm)          0.0044    0.0024    0.0027
+  F_c x1.1 (cold)           0.0051    0.0024    0.0031
+  b x0.5                    0.0049    0.0022    0.0027
   b x3                      0.0053    0.0036    0.0041
-  K_F x0.8, F_c x1.1        0.0064    0.0034    0.0044
-  (v38 nominal reference 0.0050)
+  K_F x0.8, F_c x1.1        0.0064    0.0033    0.0044
+  (v38 nominal reference 0.0049)
 
 == R. Once-per-rev measurement ripple 0.020 m/s, holds at 1.0 / 2.0 m/s ==
-  1.0 m/s (1x = 2.09 Hz): 1x current v38 0.6880 A, ff 0.6880 A, ratio 1.0000
-  2.0 m/s (1x = 4.18 Hz): 1x current v38 0.6184 A, ff 0.6183 A, ratio 1.0000
+  1.0 m/s (1x = 2.09 Hz): 1x current v38 0.7015 A, ff 0.7015 A, ratio 1.0000
+  2.0 m/s (1x = 4.18 Hz): 1x current v38 0.6301 A, ff 0.6301 A, ratio 1.0000

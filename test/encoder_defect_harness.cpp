@@ -115,7 +115,7 @@ static void test_group(const char* name) {
 //    regression check in the doc (docs/encoder_defect_harness.md "Constants" section names the
 //    single source).  A divergence changes only the TRUE trajectory, never the firmware path.
 // ─────────────────────────────────────────────────────────────────────────────
-static const double P_M_EFF     = 3.5;     // kg
+static const double P_M_EFF     = 3.54873559723;  // kg  (WQ-051: flywheel 3.5 + reflected rotor term, = hil_plant_sim.M_EFF)
 static const double P_K_F       = 0.7538;  // N/A
 static const double P_F_COULOMB = 2.00;    // N
 static const double P_B_EFF     = 0.534;   // N*s/m

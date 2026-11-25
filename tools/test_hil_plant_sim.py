@@ -12425,10 +12425,13 @@ def test_drag_k_air_per_mode_and_the_two_derived_constants():
     assert hil.DRAG_SCALE_LENGTH == pytest.approx(3.0 / 25.3472, rel=1e-15)
     assert hil.DRAG_INERTIA_RESIDUAL == pytest.approx(
         hil.DRAG_SCALE_LENGTH ** 2 * 2242.0 * 0.5 / hil.M_EFF, rel=1e-15)
-    assert hil.DRAG_INERTIA_RESIDUAL == pytest.approx(4.486628331803267,
+    # WQ-051 (2026-11-25): re-pinned at M_EFF 3.54873559723 kg (the rotor term,
+    # thesis R-001 Table 4: 4.4250 / 0.0135156).  At 3.5 kg: 4.486628331803267 /
+    # 0.013330032560214096.
+    assert hil.DRAG_INERTIA_RESIDUAL == pytest.approx(4.425012439238562,
                                                       rel=1e-12)
     assert hil.K_AIR == pytest.approx(0.059806901748516605, rel=1e-12)
-    assert hil.K_AIR_MATCHED == pytest.approx(0.013330032560214096, rel=1e-12)
+    assert hil.K_AIR_MATCHED == pytest.approx(0.013515646016761917, rel=1e-12)
     assert hil.K_AIR_MATCHED == pytest.approx(
         hil.K_AIR / hil.DRAG_INERTIA_RESIDUAL, rel=1e-15)
     # ZERO IS THE RIG SENTINEL, and the tick loop dispatches on it: `k_air == 0`
@@ -12857,8 +12860,16 @@ def test_the_endpoint_only_rule_would_have_opened_a_window_at_53_6_s():
     crosses zero inside it; the whole-segment rule opened an FC charge window
     at t = 53.6 s.  Both halves are asserted here -- the force at 53.6 s IS
     non-negative, and no derived window contains it -- so the test fails if
-    either the profile moves or the trim is removed."""
-    assert _required_force(53.6, hil.DRAG_MODE_SCALED_AIR) >= 0.0
+    either the profile moves or the trim is removed.
+
+    RE-STATED AT THE ROTOR-TERM MASS (WQ-051, 2026-11-25).  At M_EFF 3.5 kg the
+    force at 53.6 s was non-negative; at 3.54873559723 kg it reads -0.0013 N
+    (-0.0018 A), braking in physics but above the firmware's regen threshold
+    (`regenActive = current < -0.1 A`), so the instant is still NOT-REGEN in
+    firmware and a window over it would still take the cruise branch.  The
+    assertion is therefore on the firmware's threshold (the H1 rule of the test
+    above), not on zero."""
+    assert _required_force(53.6, hil.DRAG_MODE_SCALED_AIR) >         -hil.REGEN_ACTIVE_I_A * hil.K_F
     assert not any(a <= 53.6 < b for a, b in hil.FTP75C_REGEN_WINDOWS)
     # The segment itself is still a DECELERATION -- i.e. the endpoint rule had
     # a reason to look at it, and the trim is what refines the answer.

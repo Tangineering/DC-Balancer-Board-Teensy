@@ -327,8 +327,12 @@ MDAC_RES = 4095
 # Mechanical: from the fw v14 K_F force-axis correction — see
 # controller_design_MIMO/calibration/motor_id_20260815.md and CLAUDE.md's
 # fw v14 addendum.  m_eff was confirmed at 3.5 kg by that same round.
+# WQ-051 (2026-11-25): M_EFF adds the reflected motor-rotor term 0.048736 kg
+# (thesis R-001 hand-off, a scaling-rule stand-in) so the simulator runs the plant
+# the fw v38 drive law was designed on.  The last commit of this file at 3.5 kg is
+# f898813; the worked examples further down that quote 3.5 kg are left as written.
 # ─────────────────────────────────────────────────────────────────────────────
-M_EFF = 3.5          # kg      effective translational mass at the flywheel rim
+M_EFF = 3.54873559723 # kg    flywheel 3.5 kg plus the reflected rotor term (thesis VD-20, D-414)
 K_F = 0.7538         # N/A     motor current -> tractive force (PHI 6.86, r_tire 0.033 m)
 F_COULOMB = 2.00     # N       thermal Coulomb friction (2.00 +/- 0.42 N)
 B_EFF = 0.534        # N*s/m   viscous drag

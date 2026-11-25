@@ -13,7 +13,7 @@
 //
 // SISO Youla-H velocity controller for the SC001 drive channel:
 //   Gc(z) = R(z) + kI*Ts/2*(z+1)/(z-1),  e = v_ref - v [m/s]  ->  i_cmd [A]
-// H-inf mixed sensitivity (gamma = 0.8627) + Youla-H DC rescale (T(0) = 1 exact),
+// H-inf mixed sensitivity (gamma = 0.8555) + Youla-H DC rescale (T(0) = 1 exact),
 // Tustin at Ts = 2.0 ms (500 Hz motor channel; VESC UART frame floor).
 // R(z) is 2 DF2T biquad section(s); the integrator is kept separate to match the
 // shipped share-controller header layout byte for byte.
@@ -21,10 +21,10 @@
 // *** ANTI-WINDUP WARNING (differs from share_controller.h) ***
 // The shipped share controller de-winds by back-calculating ONLY the integrator.  That
 // is NOT sufficient here: the non-integral branch R has a low-frequency gain of
-// 134.1 A/(m/s), so against the +-12 A clamp the biquad cascade alone saturates for
-// |e| > 89.5 mm/s and its lag states wind up independently of the integrator.
+// 139.4 A/(m/s), so against the +-12 A clamp the biquad cascade alone saturates for
+// |e| > 86.1 mm/s and its lag states wind up independently of the integrator.
 // Measured on the 0->2 m/s step: integrator-only AW leaves a -0.03 m/s standing error
-// and a 2.6 mm/s limit cycle.
+// and a 2.7 mm/s limit cycle.
 // RE-CHECKED at the firmware's +-12 A clamp (2026-08-15 operator decision) on the
 // re-identified plant (2026-08-16 calibration): e_sat scales with the clamp, so it must be
 // re-answered on every clamp change.  Integrator-only AW is CLEAN for steps up to
@@ -33,7 +33,7 @@
 // A correct implementation must condition the FULL
 // controller state (Hanus conditioning, used in the synthesis sims):
 //     u_unsat = Cd x + Dd e ;  u = clamp(u_unsat) ;
-//     x[k+1]  = Ad x + Bd e + L*(u - u_unsat)          (Dd = 2.131730748e-01)
+//     x[k+1]  = Ad x + Bd e + L*(u - u_unsat)          (Dd = 2.159368341e-01)
 //
 // *** fw v18: DO NOT USE THE SELF-CONDITIONED FORM L = Bd/Dd (i.e. AC) ***
 // fw v10-v17 shipped the special case L = Bd*Dd^-1, whose saturated-mode matrix is
@@ -59,7 +59,7 @@
 
 #define DRIVE_CTRL_TS_US   2000      // controller update period, microseconds
 #define DRIVE_CTRL_NSOS    2
-static const float DRIVE_CTRL_KI = 5.059579033e+01f;   // integrator gain (continuous kI, Tustin in code)
+static const float DRIVE_CTRL_KI = 5.109508027e+01f;   // integrator gain (continuous kI, Tustin in code)
 // constexpr (not plain const) so the firmware can static_assert these against its own
 // MOTOR_I_CMD_MAX: a namespace-scope `const float` is NOT a constant expression in C++17, so
 // the clamp-pairing guard would not compile against it.  Same float32 values either way.
@@ -68,8 +68,8 @@ static constexpr float DRIVE_CTRL_I_MAX = 1.200000000e+01f;    // A, motor curre
 
 // biquad sections: b0 b1 b2 a1 a2 (a0 = 1)
 static const float DRIVE_CTRL_SOS[DRIVE_CTRL_NSOS][5] = {
-    { 1.625772844e-01f, 3.240456502e-01f, 1.614683658e-01f, -1.708251673e+00f, 7.323447232e-01f },
-    { 1.000000000e+00f, -9.976510666e-01f, 0.000000000e+00f, -9.995288759e-01f, 0.000000000e+00f },
+    { 1.648417538e-01f, 3.283760207e-01f, 1.635342668e-01f, -1.709111791e+00f, 7.330830511e-01f },
+    { 1.000000000e+00f, -9.975995056e-01f, 0.000000000e+00f, -9.995282752e-01f, 0.000000000e+00f },
 };
 
 // ── Hanus self-conditioned state-space realization ──────────────────────────
@@ -104,7 +104,7 @@ static const float DRIVE_CTRL_SOS[DRIVE_CTRL_NSOS][5] = {
 //     bit-identical coefficients.  (Emitting float64 text instead put the reference
 //     vectors 1.7e-2 A away from anything this header can reproduce.)  AC is derived from
 //     the rounded AD/BD/CD/DD and then rounded, so AC == AD - BD*CD/DD holds to
-//     6.1e-06 — a float32 rounding of AC's largest entry, not a compounding error.
+//     5.6e-06 — a float32 rounding of AC's largest entry, not a compounding error.
 //   * ARITHMETIC.  The replay vectors assume a float64 (double) state recursion, and the
 //     firmware uses one.  RE-MEASURED at the fw v18 anti-windup change: a float32 state
 //     recursion now costs only ~1e-5 A on the saturated regen episode
@@ -119,11 +119,11 @@ static const float DRIVE_CTRL_SOS[DRIVE_CTRL_NSOS][5] = {
 // Replay comparisons should be toleranced on the OUTPUT (i_cmd), never on the individual
 // states — and the two episodes need DIFFERENT tolerances:
 //     'small' (unsaturated) : 1e-04 A or tighter.  Clean test of the linear recursion
-//                             (measured on the firmware arithmetic path: 2.38e-04 mA).
+//                             (measured on the firmware arithmetic path: 4.77e-04 mA).
 //     'regen' (saturated)   : 0 mA.  During the saturated transient this controller
 //                             dithers across the +-12 A clamp boundary (2 clamp-state
 //                             transitions in the emitted vectors, closest boundary
-//                             approach 749.9 uA), so one flipped decision — which any
+//                             approach 1110.8 uA), so one flipped decision — which any
 //                             perturbation can cause — is worth ~8 A of state drive.
 //                             Measured worst sensitivity 0.00 mA
 //                             (scalar-order arithmetic (firmware path));
@@ -136,41 +136,41 @@ static const float DRIVE_CTRL_SOS[DRIVE_CTRL_NSOS][5] = {
 // those macros, do not copy the numbers above into a test.
 // Full detail in the figures/drive_siso_replay.csv header.
 #define DRIVE_CTRL_NSTATES 4
-static const float DRIVE_CTRL_DD = 2.13173076510429382e-01f;   // direct feedthrough, A per (m/s)
+static const float DRIVE_CTRL_DD = 2.15936839580535889e-01f;   // direct feedthrough, A per (m/s)
 
 // AD [4][4] — unconditioned state matrix (cross-check only)
 static const float DRIVE_CTRL_AD[4][4] = {
     { 1.00000000000000000e+00f, 0.00000000000000000e+00f, 0.00000000000000000e+00f, 0.00000000000000000e+00f },
-    { 0.00000000000000000e+00f, 9.98724162578582764e-01f, -6.79727224633097649e-03f, 7.82512314617633820e-03f },
-    { 0.00000000000000000e+00f, -6.79727224633097649e-03f, 9.47239398956298828e-01f, 1.06195993721485138e-01f },
-    { 0.00000000000000000e+00f, -7.82512314617633820e-03f, -1.06195993721485138e-01f, 7.61816978454589844e-01f },
+    { 0.00000000000000000e+00f, 9.98757064342498779e-01f, 6.64783036336302757e-03f, 7.59332114830613136e-03f },
+    { 0.00000000000000000e+00f, 6.63852179422974586e-03f, 9.47578489780426025e-01f, -1.06198310852050781e-01f },
+    { 0.00000000000000000e+00f, -7.63394683599472046e-03f, 1.06157027184963226e-01f, 7.62304484844207764e-01f },
 };
 
 // BD [4][1] — input matrix
 static const float DRIVE_CTRL_BD[4][1] = {
     { 1.00000000000000000e+00f },
-    { -1.65854059159755707e-02f },
-    { -5.64716458320617676e-02f },
-    { -4.75391894578933716e-02f },
+    { 1.67335998266935349e-02f },
+    { -5.68324401974678040e-02f },
+    { 4.81026396155357361e-02f },
 };
 
 // CD [1][4] — output matrix
 static const float DRIVE_CTRL_CD[1][4] = {
-    { 1.01191580295562744e-01f, -8.29270267486572266e+00f, -2.82358226776123047e+01f, 2.37695960998535156e+01f },
+    { 1.02190159261226654e-01f, 8.36697006225585938e+00f, -2.84509162902832031e+01f, -2.38348159790039062e+01f },
 };
 
 // AC [4][4] = AD - BD*CD/DD — the fw v10–v17 self-conditioned state matrix. RETIRED as a runtime coefficient in fw v18 (its eigenvalues are the controller's zeros, one of which is the Tustin zero at z = -1 — see the ANTI-WINDUP warning above). Emitted only as a cross-check of the AD/BD/CD/DD identity; DO NOT implement with it
 static const float DRIVE_CTRL_AC[4][4] = {
-    { 5.25307893753051758e-01f, 3.89012680053710938e+01f, 1.32454925537109375e+02f, -1.11503746032714844e+02f },
-    { 7.87296146154403687e-03f, 3.53530853986740112e-01f, -2.20361590385437012e+00f, 1.85715997219085693e+00f },
-    { 2.68066450953483582e-02f, -2.20361590385437012e+00f, -6.53270769119262695e+00f, 6.40299606323242188e+00f },
-    { 2.25664786994457245e-02f, -1.85715985298156738e+00f, -6.40299558639526367e+00f, 6.06261444091796875e+00f },
+    { 5.26759028434753418e-01f, -3.87473030090332031e+01f, 1.31755737304687500e+02f, 1.10378646850585938e+02f },
+    { -7.91902467608451843e-03f, 3.50375205278396606e-01f, 2.21139550209045410e+00f, 1.85462546348571777e+00f },
+    { 2.68954392522573471e-02f, 2.20874238014221191e+00f, -6.54042148590087891e+00f, -6.37928628921508789e+00f },
+    { -2.27641388773918152e-02f, -1.87148153781890869e+00f, 6.44395542144775391e+00f, 6.07180881500244141e+00f },
 };
 
-// L [4][1] — anti-windup CONDITIONING GAIN (fw v18). USE THIS ONE: x_next = AD*x + BD*e + L*(u - u_unsat). Placed so eig(AD - L*CD) = [-0.585376  0.5       0.994426  0.999695]
+// L [4][1] — anti-windup CONDITIONING GAIN (fw v18). USE THIS ONE: x_next = AD*x + BD*e + L*(u - u_unsat). Placed so eig(AD - L*CD) = [-0.585579  0.5       0.994402  0.999699]
 static const float DRIVE_CTRL_L[4][1] = {
-    { 1.17275595664978027e+00f },
-    { -1.95460915565490723e-02f },
-    { -7.16449469327926636e-02f },
-    { -2.12322454899549484e-02f },
+    { 1.15774595737457275e+00f },
+    { 1.94639861583709717e-02f },
+    { -7.12696835398674011e-02f },
+    { 2.13441681116819382e-02f },
 };
