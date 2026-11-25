@@ -35,6 +35,240 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-029 Share Span Tools Mirror — Mirror the fw v29 command-following share span in governor_model
+
+- **Closed:** 2026-11-24 · **Outcome:** closed-wontdo
+- **Executed by:** orchestration session on opus (owner-review intake, Review 1/8) · **Round:** —
+- **Commits / PR:** — (not executed)
+
+**What was done.** Nothing was executed. The item was parked as I-16 Share Span Tools Mirror in `docs/IDEAS.md`.
+
+**Why.** Ricky kept the HIL campaign program held until he sets new goals and ruled that the held tooling items park as ideas (D-115 HIL Campaign Hold Rule, Q-01 HIL Campaign Hold, chat 2026-11-24).
+
+**Deviations.** The outcome is a park, not a refusal: the relevant ideas are unparked into new queue items when the new goals exist. The item text as queued is preserved at commit `457afc2` (`docs/WORK_QUEUE.md`).
+
+**Verification.** Not verified (no work done).
+
+**Follow-ups.** I-16 Share Span Tools Mirror.
+
+---
+
+### WQ-030 Walk Cut Fidelity — Find why the walk cuts about 75x more often than the board
+
+- **Closed:** 2026-11-24 · **Outcome:** closed-wontdo
+- **Executed by:** orchestration session on opus (owner-review intake, Review 1/8) · **Round:** —
+- **Commits / PR:** — (not executed)
+
+**What was done.** Nothing was executed. The item was parked as I-17 Walk Cut Fidelity in `docs/IDEAS.md`.
+
+**Why.** Ricky kept the HIL campaign program held until he sets new goals and ruled that the held tooling items park as ideas (D-115 HIL Campaign Hold Rule, Q-01 HIL Campaign Hold, chat 2026-11-24).
+
+**Deviations.** The outcome is a park, not a refusal: the relevant ideas are unparked into new queue items when the new goals exist. The item text as queued is preserved at commit `457afc2` (`docs/WORK_QUEUE.md`).
+
+**Verification.** Not verified (no work done).
+
+**Follow-ups.** I-17 Walk Cut Fidelity.
+
+---
+
+### WQ-031 MPC Release Preview — Make the MPC single-source release preview and HOLD state source-aware
+
+- **Closed:** 2026-11-24 · **Outcome:** closed-wontdo
+- **Executed by:** orchestration session on opus (owner-review intake, Review 1/8) · **Round:** —
+- **Commits / PR:** — (not executed)
+
+**What was done.** Nothing was executed. The item was parked as I-18 MPC Release Preview in `docs/IDEAS.md`.
+
+**Why.** Ricky kept the HIL campaign program held until he sets new goals and ruled that the held tooling items park as ideas (D-115 HIL Campaign Hold Rule, Q-01 HIL Campaign Hold, chat 2026-11-24).
+
+**Deviations.** The outcome is a park, not a refusal: the relevant ideas are unparked into new queue items when the new goals exist. The item text as queued is preserved at commit `457afc2` (`docs/WORK_QUEUE.md`).
+
+**Verification.** Not verified (no work done).
+
+**Follow-ups.** I-18 MPC Release Preview.
+
+---
+
+### WQ-032 Compressed-Cycle Walk Release — Model the F1-disarm release and rev 6 inhibit in the walk
+
+- **Closed:** 2026-11-24 · **Outcome:** closed-wontdo
+- **Executed by:** orchestration session on opus (owner-review intake, Review 1/8) · **Round:** —
+- **Commits / PR:** — (not executed)
+
+**What was done.** Nothing was executed. The item was parked as I-19 Compressed-Cycle Walk Release in `docs/IDEAS.md`.
+
+**Why.** Ricky kept the HIL campaign program held until he sets new goals and ruled that the held tooling items park as ideas (D-115 HIL Campaign Hold Rule, Q-01 HIL Campaign Hold, chat 2026-11-24).
+
+**Deviations.** The outcome is a park, not a refusal: the relevant ideas are unparked into new queue items when the new goals exist. The item text as queued is preserved at commit `457afc2` (`docs/WORK_QUEUE.md`).
+
+**Verification.** Not verified (no work done).
+
+**Follow-ups.** I-19 Compressed-Cycle Walk Release.
+
+---
+
+### WQ-033 Selector-Aware Matched DP — Re-solve the ftp75c matched DP under the source selector
+
+- **Closed:** 2026-11-24 · **Outcome:** closed-wontdo
+- **Executed by:** orchestration session on opus (owner-review intake, Review 1/8) · **Round:** —
+- **Commits / PR:** — (not executed)
+
+**What was done.** Nothing was executed. The item was parked as I-20 Selector-Aware Matched DP in `docs/IDEAS.md`.
+
+**Why.** Ricky kept the HIL campaign program held until he sets new goals and ruled that the held tooling items park as ideas (D-115 HIL Campaign Hold Rule, Q-01 HIL Campaign Hold, chat 2026-11-24).
+
+**Deviations.** The outcome is a park, not a refusal: the relevant ideas are unparked into new queue items when the new goals exist. The item text as queued is preserved at commit `457afc2` (`docs/WORK_QUEUE.md`).
+
+**Verification.** Not verified (no work done).
+
+**Follow-ups.** I-20 Selector-Aware Matched DP.
+
+---
+
+### WQ-034 Campaign II Suite Corrections — Apply the campaign II suite re-pins, citation fixes and ledger notes
+
+- **Closed:** 2026-11-24 · **Outcome:** closed-wontdo
+- **Executed by:** orchestration session on opus (owner-review intake, Review 1/8) · **Round:** —
+- **Commits / PR:** — (not executed)
+
+**What was done.** Nothing was executed. The item was parked as I-21 Campaign II Suite Corrections in `docs/IDEAS.md`.
+
+**Why.** Ricky kept the HIL campaign program held until he sets new goals and ruled that the held tooling items park as ideas (D-115 HIL Campaign Hold Rule, Q-01 HIL Campaign Hold, chat 2026-11-24).
+
+**Deviations.** The outcome is a park, not a refusal: the relevant ideas are unparked into new queue items when the new goals exist. The item text as queued is preserved at commit `457afc2` (`docs/WORK_QUEUE.md`).
+
+**Verification.** Not verified (no work done).
+
+**Follow-ups.** I-21 Campaign II Suite Corrections.
+
+---
+
+### WQ-035 HIL Suite Review Nits — Close the fw v28 tooling review nits
+
+- **Closed:** 2026-11-24 · **Outcome:** closed-wontdo
+- **Executed by:** orchestration session on opus (owner-review intake, Review 1/8) · **Round:** —
+- **Commits / PR:** — (not executed)
+
+**What was done.** Nothing was executed. The item was parked as I-22 HIL Suite Review Nits in `docs/IDEAS.md`.
+
+**Why.** Ricky kept the HIL campaign program held until he sets new goals and ruled that the held tooling items park as ideas (D-115 HIL Campaign Hold Rule, Q-01 HIL Campaign Hold, chat 2026-11-24).
+
+**Deviations.** The outcome is a park, not a refusal: the relevant ideas are unparked into new queue items when the new goals exist. The item text as queued is preserved at commit `457afc2` (`docs/WORK_QUEUE.md`).
+
+**Verification.** Not verified (no work done).
+
+**Follow-ups.** I-22 HIL Suite Review Nits.
+
+---
+
+### WQ-036 Joint Leg MDAC Band — Tighten the fw26-clamp-joint MDAC tolerance from the campaign readings
+
+- **Closed:** 2026-11-24 · **Outcome:** closed-wontdo
+- **Executed by:** orchestration session on opus (owner-review intake, Review 1/8) · **Round:** —
+- **Commits / PR:** — (not executed)
+
+**What was done.** Nothing was executed. The item was parked as I-23 Joint Leg MDAC Band in `docs/IDEAS.md`.
+
+**Why.** Ricky kept the HIL campaign program held until he sets new goals and ruled that the held tooling items park as ideas (D-115 HIL Campaign Hold Rule, Q-01 HIL Campaign Hold, chat 2026-11-24).
+
+**Deviations.** The outcome is a park, not a refusal: the relevant ideas are unparked into new queue items when the new goals exist. The item text as queued is preserved at commit `457afc2` (`docs/WORK_QUEUE.md`).
+
+**Verification.** Not verified (no work done).
+
+**Follow-ups.** I-23 Joint Leg MDAC Band.
+
+---
+
+### WQ-037 MPC Single-Source Deferral — Model the board's deferred cut in the MPC single-source surrogate
+
+- **Closed:** 2026-11-24 · **Outcome:** closed-wontdo
+- **Executed by:** orchestration session on opus (owner-review intake, Review 1/8) · **Round:** —
+- **Commits / PR:** — (not executed)
+
+**What was done.** Nothing was executed. The item was parked as I-24 MPC Single-Source Deferral in `docs/IDEAS.md`.
+
+**Why.** Ricky kept the HIL campaign program held until he sets new goals and ruled that the held tooling items park as ideas (D-115 HIL Campaign Hold Rule, Q-01 HIL Campaign Hold, chat 2026-11-24).
+
+**Deviations.** The outcome is a park, not a refusal: the relevant ideas are unparked into new queue items when the new goals exist. The item text as queued is preserved at commit `457afc2` (`docs/WORK_QUEUE.md`).
+
+**Verification.** Not verified (no work done).
+
+**Follow-ups.** I-24 MPC Single-Source Deferral.
+
+---
+
+### WQ-038 MPC Candidate Cost — Settle the CANDIDATE_COST_MS_NOMINAL rule from campaign data
+
+- **Closed:** 2026-11-24 · **Outcome:** closed-wontdo
+- **Executed by:** orchestration session on opus (owner-review intake, Review 1/8) · **Round:** —
+- **Commits / PR:** — (not executed)
+
+**What was done.** Nothing was executed. The item was parked as I-25 MPC Candidate Cost in `docs/IDEAS.md`.
+
+**Why.** Ricky kept the HIL campaign program held until he sets new goals and ruled that the held tooling items park as ideas (D-115 HIL Campaign Hold Rule, Q-01 HIL Campaign Hold, chat 2026-11-24).
+
+**Deviations.** The outcome is a park, not a refusal: the relevant ideas are unparked into new queue items when the new goals exist. The item text as queued is preserved at commit `457afc2` (`docs/WORK_QUEUE.md`).
+
+**Verification.** Not verified (no work done).
+
+**Follow-ups.** I-25 MPC Candidate Cost.
+
+---
+
+### WQ-039 Replay Suite Low Batch — Apply the campaign-B A5 suite-LOW fixes to the replay half
+
+- **Closed:** 2026-11-24 · **Outcome:** closed-wontdo
+- **Executed by:** orchestration session on opus (owner-review intake, Review 1/8) · **Round:** —
+- **Commits / PR:** — (not executed)
+
+**What was done.** Nothing was executed. The item was parked as I-26 Replay Suite Low Batch in `docs/IDEAS.md`.
+
+**Why.** Ricky kept the HIL campaign program held until he sets new goals and ruled that the held tooling items park as ideas (D-115 HIL Campaign Hold Rule, Q-01 HIL Campaign Hold, chat 2026-11-24).
+
+**Deviations.** The outcome is a park, not a refusal: the relevant ideas are unparked into new queue items when the new goals exist. The item text as queued is preserved at commit `457afc2` (`docs/WORK_QUEUE.md`).
+
+**Verification.** Not verified (no work done).
+
+**Follow-ups.** I-26 Replay Suite Low Batch.
+
+---
+
+### WQ-040 Report Hydrogen Basis — Finish the report-stage hydrogen basis and pricing-lambda record
+
+- **Closed:** 2026-11-24 · **Outcome:** closed-wontdo
+- **Executed by:** orchestration session on opus (owner-review intake, Review 1/8) · **Round:** —
+- **Commits / PR:** — (not executed)
+
+**What was done.** Nothing was executed. The item was parked as I-27 Report Hydrogen Basis in `docs/IDEAS.md`.
+
+**Why.** Ricky kept the HIL campaign program held until he sets new goals and ruled that the held tooling items park as ideas (D-115 HIL Campaign Hold Rule, Q-01 HIL Campaign Hold, chat 2026-11-24).
+
+**Deviations.** The outcome is a park, not a refusal: the relevant ideas are unparked into new queue items when the new goals exist. The item text as queued is preserved at commit `457afc2` (`docs/WORK_QUEUE.md`).
+
+**Verification.** Not verified (no work done).
+
+**Follow-ups.** I-27 Report Hydrogen Basis.
+
+---
+
+### WQ-041 HIL Plant Battery Floor — Align the HIL plant pack and ftp75c legs with the 7.4 V UV_BATT floor
+
+- **Closed:** 2026-11-24 · **Outcome:** closed-wontdo
+- **Executed by:** orchestration session on opus (owner-review intake, Review 1/8) · **Round:** —
+- **Commits / PR:** — (not executed)
+
+**What was done.** Nothing was executed. The item was parked as I-28 HIL Plant Battery Floor in `docs/IDEAS.md`.
+
+**Why.** Ricky kept the HIL campaign program held until he sets new goals and ruled that the held tooling items park as ideas (D-115 HIL Campaign Hold Rule, Q-01 HIL Campaign Hold, chat 2026-11-24).
+
+**Deviations.** The outcome is a park, not a refusal: the relevant ideas are unparked into new queue items when the new goals exist. The item text as queued is preserved at commit `457afc2` (`docs/WORK_QUEUE.md`).
+
+**Verification.** Not verified (no work done).
+
+**Follow-ups.** I-28 HIL Plant Battery Floor.
+
+---
+
 ### WQ-028 HIL Tooling Hygiene — Fix the stale drain-mirror banner and the campaign D-F documentation residue
 
 - **Closed:** 2026-11-23 · **Outcome:** done

@@ -30,7 +30,7 @@ How to use it:
 
 ```yaml
 next_id: WQ-043
-updated: 2026-11-23
+updated: 2026-11-24
 ```
 
 ## Index
@@ -65,19 +65,6 @@ updated: 2026-11-23
 | WQ-026 | H-20 Design Note Corrections | Fold the phase-B corrections into the hydrogen-map documents | P3 | S | queued | — | docs |
 | WQ-027 | HIL Doc Line Citations | Replace stale file:line citations in three HIL documents | P3 | M | queued | — | docs |
 | WQ-042 | Stdlib Suite Repairs | Repair the pre-existing stdlib suite failures and collection errors | P3 | M | queued | — | tooling |
-| WQ-029 | Share Span Tools Mirror | Mirror the fw v29 command-following share span in governor_model | P3 | M | blocked:user | — | tooling |
-| WQ-030 | Walk Cut Fidelity | Find why the walk cuts about 75x more often than the board | P3 | M | blocked:user | WQ-029 | ems |
-| WQ-031 | MPC Release Preview | Make the MPC single-source release preview and HOLD state source-aware | P3 | M | blocked:user | — | ems |
-| WQ-032 | Compressed-Cycle Walk Release | Model the F1-disarm release and rev 6 inhibit in the walk | P3 | M | blocked:user | — | ems |
-| WQ-033 | Selector-Aware Matched DP | Re-solve the ftp75c matched DP under the source selector | P3 | L | blocked:user | — | ems |
-| WQ-034 | Campaign II Suite Corrections | Apply the campaign II suite re-pins, citation fixes and ledger notes | P3 | M | blocked:user | — | hil |
-| WQ-035 | HIL Suite Review Nits | Close the fw v28 tooling review nits | P3 | S | blocked:user | — | hil |
-| WQ-036 | Joint Leg MDAC Band | Tighten the fw26-clamp-joint MDAC tolerance from the campaign readings | P3 | S | blocked:user | — | hil |
-| WQ-037 | MPC Single-Source Deferral | Model the board's deferred cut in the MPC single-source surrogate | P3 | M | blocked:user | — | ems |
-| WQ-038 | MPC Candidate Cost | Settle the CANDIDATE_COST_MS_NOMINAL rule from campaign data | P3 | S | blocked:user | — | ems |
-| WQ-039 | Replay Suite Low Batch | Apply the campaign-B A5 suite-LOW fixes to the replay half | P3 | S | blocked:user | — | hil |
-| WQ-040 | Report Hydrogen Basis | Finish the report-stage hydrogen basis and pricing-lambda record | P3 | S | blocked:user | — | tooling |
-| WQ-041 | HIL Plant Battery Floor | Align the HIL plant pack and ftp75c legs with the 7.4 V UV_BATT floor | P3 | M | blocked:user | — | hil |
 
 Status values: `queued` · `claimed:<session or round>` · `blocked:<what>` ·
 `blocked:user` (needs a decision only the owner can make — the item says which)
@@ -109,7 +96,7 @@ purge interval 4.2 s). These constants are on the flashed board (fw v37 rev 2 in
 exist: period 10.34 s, duration 100-140 ms (+/-20 ms per edge), floor approximately 1 V
 (`docs/reviews/battery_isolation_2026-11-07/facts_prior.md:188-189`). Until the purge is measured, the operating rule
 keeps the Pi share command strictly inside (0.15, 0.85) on the testbed. The 2026-11-08 purge-handling ruling (memory
-`operator-ruling-fc-purge-handling.md`) relies on purge timing. The same capture supplies the purge script for WQ-041
+`operator-ruling-fc-purge-handling.md`) relies on purge timing. The same capture supplies the purge script for I-28
 HIL Plant Battery Floor, and the open fw v30 rulings are Q-06 FC Purge UV Rulings.
 
 **Scope.**
@@ -244,7 +231,7 @@ delay without the bench.
 ### WQ-005 BLG Version 10 — Define and ship one BLG v10 record for the feedforward and diagnostic fields
 
 - **Status:** blocked:user · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-2 and the BLG v10 part of 0k-3)
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-2 and the BLG v10 part of 0k-3) · **Updated:** 2026-11-24 by orchestration session (owner-review intake: D-116 Ag105 Item Retirement)
 - **Depends on:** — · **Blocks:** WQ-006
 
 **Context.** Two legacy entries planned a BLG bump, and one bump must carry both. The bench evaluation of the drive
@@ -255,10 +242,11 @@ leaves open whether a BLG field is needed or offline reconstruction suffices. Th
 flag byte in the spare bytes) and, for an exact per-slot encoder pitch map, about 13 B of encoder fields
 (`docs/fw37_planning_2026-11-04.md:315`: the last accepted A-rise `micros()`, `encPosAtLastEdge`, the last stored period
 and `posMag`). The BLG is v9 since fw v28 rev 5 (`teensy_controller/teensy_controller.ino:5754`
-`#define LOG_FORMAT_VERSION 9u`, 116 B records). The Ag105 field depends on Q-02 Ag105 Item Retirement.
+`#define LOG_FORMAT_VERSION 9u`, 116 B records). The charger byte is redefined for the BQ25798 charger (D-116 Ag105
+Item Retirement).
 
 **Owner decision needed.** Q-04 BLG Version 10 Content: which fields go into BLG v10 — (a) the two feedforward fields
-(or rule that offline reconstruction suffices), (b) the diagnostics byte set without the Ag105 status, (c) the encoder
+(or rule that offline reconstruction suffices), (b) the diagnostics byte set, with the charger byte for the BQ25798, (c) the encoder
 pitch-map fields. Ruling "none" closes this item with no code change and unblocks WQ-006.
 
 **Scope.**
@@ -436,7 +424,7 @@ follow-up.
 ### WQ-011 Telemetry Protocol V5 — Add fw_version, loop-rate and boxcar fields as telemetry protocol v5
 
 - **Status:** queued · **Priority:** P2 · **Size:** L · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0j-1 and 0l-3 F5)
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0j-1 and 0l-3 F5) · **Updated:** 2026-11-24 by orchestration session (owner-review intake: D-116 Ag105 Item Retirement)
 - **Depends on:** — · **Blocks:** —
 
 **Context.** The v4 telemetry (58 B, checksum over bytes 1-56, PLAN.md section 6b) carries no firmware version, and the
@@ -447,8 +435,7 @@ firmware version, `logs/rosbags/README`). The operator approved v5 (D-113 Teleme
 v5 by length. The noise review adds F5: 20 ms boxcar means of the analog channels with a snapshot or extremum for fault
 visibility. Section 9.1 of the noise review measured the loop at approximately 875-884 Hz, which `loop_hz_avg10` would
 record in every bag. fw v38 kept v4 (`docs/firmware-versions.md` row 38). The `charger_status` byte at offset 51 (Ag105
-Table 6 status) may change meaning with the charger replacement (Q-02 Ag105 Item Retirement); decide in the round
-whether v5 re-defines it.
+Table 6 status) is redefined in v5 for the BQ25798 charger design (D-116 Ag105 Item Retirement).
 
 **Scope.**
 - Use the `protocol-bump` skill: field list, byte count, checksum span, `PROTOCOL_VERSION`, PLAN.md section 6b, tests,
@@ -528,11 +515,11 @@ changes the EMS economics and needs an EMS ruling (noise README section 6, Pi li
 ### WQ-014 Regen Node Diagnostics — Run the V_rgn node lab plan to locate the 0.85x sink
 
 - **Status:** blocked:owner-machine · **Priority:** P2 · **Size:** S · **Track:** bench · **Env:** bench
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0k-1, the V-MOT against pin 39 half)
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0k-1, the V-MOT against pin 39 half) · **Updated:** 2026-11-24 by orchestration session (owner-review intake: D-116 Ag105 Item Retirement)
 - **Depends on:** — · **Blocks:** —
 
-**Context.** Legacy bench gate B1 asked for an Ag105 commissioning check and two DMM checks. The Ag105 half is proposed
-for closure under Q-02 Ag105 Item Retirement: the `J` commissioning session ran on 2026-11-04 and ended in the ML0227
+**Context.** Legacy bench gate B1 asked for an Ag105 commissioning check and two DMM checks. The Ag105 half is retired
+(D-116 Ag105 Item Retirement): the `J` commissioning session ran on 2026-11-04 and ended in the ML0227
 incident (`aa0f3df`), the Ag105 is being replaced by a BQ25798 charger path
 (`docs/charger_replacement_evaluation_2026-11-05.md`; r8 PCBs ordered in `d16745d`, 2026-11-17), and the D-BT-SQ
 disposition is ruled in that document. The V-MOT against pin 39 check stays live:
@@ -777,14 +764,14 @@ value of both figures depends on whether the campaign program resumes (Q-01 HIL 
 ### WQ-022 Firmware Housekeeping Package — Ship the charger-independent items of the old fw v38 package
 
 - **Status:** queued · **Priority:** P3 · **Size:** L · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0k-3)
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0k-3) · **Updated:** 2026-11-24 by orchestration session (owner-review intake: D-116 Ag105 Item Retirement)
 - **Depends on:** — · **Blocks:** —
 
 **Context.** The 2026-11-04 plan deferred a package to "fw v38" (`docs/fw37_planning_2026-11-04.md` section 9.3, lines
 492-498). The version number was then used for the C-04 drive law only (`b73983f`, `docs/firmware-versions.md` row 38).
 The Ag105 items of that package (the regen interlock of section 3.3, V_rgn calibration and `LIMIT_V_RGN_MAX`, backoff
-precedence, "charger proven" fault gating, the regen exerciser key) are proposed for closure under Q-02 Ag105 Item
-Retirement; the firmware consequences of the BQ25798 charger path are in `hardware/charger_evm_r8/README.md` sections
+precedence, "charger proven" fault gating, the regen exerciser key) are retired (D-116 Ag105 Item
+Retirement); the firmware consequences of the BQ25798 charger path are in `hardware/charger_evm_r8/README.md` sections
 4-7. The BLG v10 part is WQ-005 BLG Version 10, and the 1x drive notch is I-01 1x Drive Canceller. Still open and
 charger-independent: OC_FC persistence, the selector-disarm gate on `FC_CHARGE_ALLOWED`, charge-window housekeeping,
 serial counters, the `'D'` REGEN cleanup, and the test-suite items: `FC_CHARGE_ALLOWED` is a plain
@@ -979,7 +966,7 @@ which WQ-023 HIL Tooling Housekeeping owns. The fifth, `test_hil_ems_comparison`
   the stdlib command in `.claude/skills/orchestrated-feature/PROJECT.md` collects without errors.
 - Triage the fw28 greedy-point equivalence failure: decide whether the firmware moved (fw v29-v38 changed the share
   span and the selector) or the port is stale, and fix the side that is wrong. Do not loosen the tolerance. If the
-  firmware moved by design, update `tools/governor_model.py` only within what WQ-029 Share Span Tools Mirror does not
+  firmware moved by design, update `tools/governor_model.py` only within what I-16 Share Span Tools Mirror does not
   own, and record the overlap.
 - Move the overwrite refusal in `tools/sdp_ems_solver.py` ahead of the solve, mirroring `tools/gen_dp_ems_table.py`
   `main()` (WQ-028), with a tripwire test.
@@ -992,432 +979,6 @@ which WQ-023 HIL Tooling Housekeeping owns. The fifth, `test_hil_ems_comparison`
 - A refused `sdp_ems_solver.py` overwrite never starts the solve (test).
 
 **Verification.** Run the stdlib suite and the numpy suites named in `orchestrated-feature/PROJECT.md`; quote the counts.
-
----
-
-### WQ-029 Share Span Tools Mirror — Mirror the fw v29 command-following share span in governor_model
-
-- **Status:** blocked:user · **Priority:** P3 · **Size:** M · **Track:** tooling · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0h-ruling-2)
-- **Depends on:** — · **Blocks:** WQ-030
-
-**Context.** fw v29 (`a5d4cec`, 2026-09-16) made the Youla share controller's output span follow the command: an in-band
-command bounds the output to [DROOP_R_MIN, DROOP_R_MAX] with back-calculation anti-windup at the rail; a deferred cut
-keeps [0, 1]. It closed the FC minority chatter (71-78 r-based `FC_BUS` falls per 90 s on `ems-ftp75-sdp`, campaigns I
-and II). The board has run the change since fw v35. Not done: the tools mirror (`tools/governor_model.py` `_youla_step`
-has no span bounds, grep 2026-11-23) and the board validation (`ems-ftp75-sdp`, expected 0 r-based `FC_BUS` falls). Both
-were queued behind the campaign hold.
-
-**Owner decision needed.** Q-01 HIL Campaign Hold: resume the EMS HIL program (this item runs as written), keep it held
-(the item stays blocked), or drop it (the item closes as wontdo).
-
-**Scope.**
-- Add the fw v29 span rule to `_youla_step` and to the fw v28 equivalence harness (`test/gov_fw27_harness.cpp`
-  lineage); add a case at a sustained 0.15 command.
-- Out of scope: suite band re-pins (WQ-034 Campaign II Suite Corrections); the walk re-close path (WQ-030 Walk Cut
-  Fidelity).
-
-**Acceptance.**
-- Agent-verifiable: the governor equivalence test passes with a maximum code delta of 0, including the new case.
-- Owner-verifiable: `ems-ftp75-sdp` on the rig shows 0 r-based `FC_BUS` falls.
-
-**Verification.** Run the numpy suite; run `hil-agent-analysis` for the rig leg.
-
----
-
-### WQ-030 Walk Cut Fidelity — Find why the walk cuts about 75x more often than the board
-
-- **Status:** blocked:user · **Priority:** P3 · **Size:** M · **Track:** ems · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0f-15; residual of 0f-1)
-- **Depends on:** WQ-029 · **Blocks:** —
-
-**Context.** After the real Youla share controller was ported into `tools/governor_model.py` (`849ff13`, `_youla_step`),
-the walk still cuts far more often than the board on low-rail legs: about 61 Hz against about 0.8 Hz on the greedy
-alpha leg, and 6871-6873 walked `FC_BUS` falls against 71 measured on `ems-ftp75-sdp` (campaign I). The ems-sdp in-band
-gap moved from +30 % to -14.6 %. Until this gap closes, every hydrogen band is provisional (overnight decision D-6, `OVERNIGHT_LOG.md`
-2026-09-09). First hypothesis: the firmware reseeds the share controller on the OPEN to CLOSED edge
-(`resetShareControllerCore(droopSlew_prev)` at `teensy_controller/teensy_controller.ino:14373`), so each re-close
-restarts the integrator near the delivered ratio, while the walk's re-close path has no reseed (`tools/governor_model.py`
-contains no reseed logic). Second hypothesis: the survivor-blanking and `SHARE_CUTOFF_HYST` re-entry conditions of the
-walk's re-close path. A third factor applies: fw v29 bounds the controller output for in-band commands, which removes the
-r-based cut path the board chattered on; this item builds on WQ-029 Share Span Tools Mirror. Validation data: campaign
-I's greedy CSV (codes pinned 8148/4814 for 26 s, FC off 0.41 %).
-
-**Owner decision needed.** Q-01 HIL Campaign Hold: resume (the item runs as written), hold (it stays blocked), or drop
-(it closes as wontdo).
-
-**Scope.**
-- Compare the firmware's re-close sequence (`teensy_controller.ino:14366-14376` and the setpoint-latch release) with the
-  walk's.
-- Add the reseed (and, if needed, the blanking and hysteresis conditions) to the walk's re-close path; extend the fw v28
-  equivalence harness case set so that the re-close is covered tick for tick.
-- Out of scope: band restatement beyond recording the new walked census; the in-band 0.85-rail ems-sdp plant gap.
-
-**Acceptance.** The walked `FC_BUS` falls on `ems-ftp75-sdp` are within a stated factor of the board's 71 (record the
-factor); the equivalence harness gives a maximum MDAC code delta of 0 on all cases; both Python suites pass.
-
-**Verification.** Run the equivalence harness (through its pytest wrapper) and both Python suites; record the walked cut
-census per leg against campaigns I and II.
-
----
-
-### WQ-031 MPC Release Preview — Make the MPC single-source release preview and HOLD state source-aware
-
-- **Status:** blocked:user · **Priority:** P3 · **Size:** M · **Track:** ems · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0f-2 and 0h-12)
-- **Depends on:** — · **Blocks:** —
-
-**Context.** The MPC planner's `Planner.delivery_table()` mispredicts the delivered share whenever the fw v28 source
-selector holds a single source. On campaign I (`hil_report_20260908_200836`) this was 100 % of the MPC prediction
-residual on ems-ftp75-mpc, ems-ftp75c-mpc and ems-mpc, and 60.75 s of unbilled battery-only time on ems-ftp75-mpc. A
-first fix (a persistent armed-HOLD state seeded by `re_arm_ok`) was implemented and measured in `f6c52a6` (2026-09-09)
-and not shipped: `re_arm_ok` is true at zero decisions on five of six MPC legs, and the in-band extension made
-ems-ftp75c-mpc's Gate-1 mean worse (2.972e-01 to 3.107e-01). The re-diagnosis (`d753237`, overnight decision D-8, lens 2) is that the arm is
-released at stage 0 of every mask because the single-source demand preview (`pre_bt_release` / `pre_fc_release`)
-forecasts a two-source-class total for a cut channel: on ems-ftp75-mpc 188 of 188 masks, preview 0.2426-0.3157 A against
-the 0.2500 A gate, while the shadow's measured filtered total is 0.0908 A. Campaign II (`hil_report_20260909_095715`)
-moved the residual onto FC-selected arms (four FAILs), so the fix must cover both selections. Also open: the 171.4 s
-post-window residual on ftp75c-mpc (347 ms, 17 ms outside `exclude_hold_ms`). `exclude_hold_ms` 330 ms shipped;
-`pred_err_max` 0.30 was not widened.
-
-**Owner decision needed.** Q-01 HIL Campaign Hold: resume (the item runs as written), hold (it stays blocked), or drop
-(it closes as wontdo).
-
-**Scope.**
-- Read `tools/mpc_ems.py:2224` (the release-preview helper with `pre_bt_release`, `pre_fc_release` and `selector_fc`) and
-  `tools/mpc_ems.py:2356` (`delivery_table`).
-- Make the single-source demand preview forecast the survivor's own total for a cut channel, for both selections
-  (BT-only and FC-only), so that the modelled gate crossing matches the shadow's filtered total.
-- Replace `tools/test_mpc_ems.py:4569`
-  (`test_the_armed_hold_is_unreachable_because_the_release_preview_leads_it`), which pins the current defect, with a
-  test that the hold is reachable and released on the modelled gate.
-- Re-run the MPC walks of the six registered MPC legs and record the share-prediction residual before and after,
-  including the ftp75c-mpc post-window residual.
-- Out of scope: any band or `pred_err_max` change; the ladder endpoints (Q-10 MPC Ladder Endpoints); firmware.
-
-**Acceptance.**
-- Agent-verifiable: the numpy and stdlib suites pass; the new test fails on the old preview and passes on the new one;
-  the walked share-prediction residual on ems-ftp75-mpc falls with both selections exercised; no tolerance is widened.
-- Owner-verifiable: a later HIL campaign's MPC legs show the hold residual removed.
-
-**Verification.** Run both Python suites (memory `build-toolchain`); record the before/after residual table per leg in
-the completion entry.
-
----
-
-### WQ-032 Compressed-Cycle Walk Release — Model the F1-disarm release and rev 6 inhibit in the walk
-
-- **Status:** blocked:user · **Priority:** P3 · **Size:** M · **Track:** ems · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0f-3 and 0g-4)
-- **Depends on:** — · **Blocks:** —
-
-**Context.** On the compressed FTP-75 cycle (`ems-ftp75c-*` legs) the filtered total never reaches the 0.25 A gate
-(campaign I filtered peak 0.157-0.179 A), so on the board the selector's arm is released by the F1 charge-window disarm,
-not by the gate. The walk's re-walk rows for this family are about 39 % low, and the rev 6 re-arm inhibit moved
-ftp75c-sdp by -9.5 %. The 23-leg corrected-loop re-walk is done (`f6c52a6`, third column in `tools/run_hil_suite.py` near
-line 1291), but its own note leaves open the F1-disarm release, the rev 6 inhibit and the entry prose that asserts a
-gate release; the `ems-ftp75c-*` hydrogen bands were not restated on the H-20 axis. `tools/governor_model.py` already
-carries the mechanisms (`:42`, the F1 gate mapped to `charge_window_admits()`; `:530-547`, `selector_re_arm_inhibit`),
-so the gap is most likely that `tools/ems_walk.py` does not drive the charge-window intent that fires them; confirm this
-first. fw v31 and later set `FC_CHARGE_ALLOWED 0` (`teensy_controller/teensy_controller.ino:2639`), so the FC charge
-window modelled here exists only in the fw v28-v30 firmware line; which line the suite targets is part of Q-01.
-
-**Owner decision needed.** Q-01 HIL Campaign Hold: resume (the item runs as written), hold (it stays blocked), or drop
-(it closes as wontdo); a resume names the firmware line the suite targets.
-
-**Scope.**
-- Trace how `tools/ems_walk.py` (`walk()` at `:521`) feeds charge intent into `GovernorModel.step()`
-  (`tools/governor_model.py:1690`); make the F1 disarm and the inhibit fire on the ftp75c legs as on the board.
-- Re-walk the five `ems-ftp75c-*` legs, add their rows to the re-walk table, and correct the entry prose that asserts a
-  gate release on this family.
-- Restate the ftp75c hydrogen bands from the new walk only if the agreement with campaigns I and II is within the overnight D-6
-  provisional rule; otherwise record the gap.
-- Out of scope: firmware; the MPC preview (WQ-031 MPC Release Preview); the low-rail cut-rate gap (WQ-030 Walk Cut
-  Fidelity); the matched DP (WQ-033 Selector-Aware Matched DP).
-
-**Acceptance.** The walk's ftp75c legs show the arm released at the F1 disarm instant (campaign I: the 67.219-67.228 s
-family) and the inhibit keeping ftp75c-sdp two-source; the equivalence harness passes with a disarm case; both Python
-suites pass; no band is widened.
-
-**Verification.** Run both Python suites; record per-leg walked against board (campaigns I and II) hydrogen and release
-instants in the completion entry.
-
----
-
-### WQ-033 Selector-Aware Matched DP — Re-solve the ftp75c matched DP under the source selector
-
-- **Status:** blocked:user · **Priority:** P3 · **Size:** L · **Track:** ems · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0h-15)
-- **Depends on:** — · **Blocks:** —
-
-**Context.** The ftp75c frontier's bound arm read 0.9693 on campaign II: the in-band DP never leaves the battery-only arm
-while the SDP rides FC-only, because the DP solve has no selector. The fresh H-20 matched-DP records were solved in
-`ecebe17` (2026-09-09, 27 records in `tools/dp_db`); the selector-aware solve was not.
-
-**Owner decision needed.** Q-15 Compressed-Cycle Bound Arm: re-solve under the selector (this item runs), or declare the
-bound arm structurally uninformative (this item closes as wontdo). Q-01 HIL Campaign Hold must also be resumed.
-
-**Scope.**
-- Add the selector state to the DP solve, re-solve the ftp75c rows, and commit the records to `tools/dp_db`.
-- Out of scope: other cycles' records.
-
-**Acceptance.** The new records are keyed with the selector flag; `test_dp_results_db.py` passes; the ftp75c vs_bound
-reading is restated.
-
-**Verification.** Run the numpy suite; record the solve commands and the wall time in the completion entry.
-
----
-
-### WQ-034 Campaign II Suite Corrections — Apply the campaign II suite re-pins, citation fixes and ledger notes
-
-- **Status:** blocked:user · **Priority:** P3 · **Size:** M · **Track:** hil · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0h-13, 0h-14, 0h-16, 0h-17, 0h-18, 0h-19, 0h-20)
-- **Depends on:** — · **Blocks:** —
-
-**Context.** Campaign II (`hil_report_20260909_095715`, fw v28 rev 6, the first H-20 campaign) left a batch of suite and
-ledger items, none applied since (no `tools/run_hil_suite.py` commit after `7afe6f7` other than the drive-ripple round
-`05a41fb`..`23af11c`). The items, by legacy number:
-- (13) ems-dp-replay: `signal_dp_fc_current_railed` floor 0.95 to approximately 0.85 A from the H-20 table's 0.625 rail
-  times the window total; `signal_dp_early_fc_rail` window [12, 20] to [5, 11] s, floor 0.80; the citation's retired
-  trajectory and "charge_goal is 0 for the ENTIRE run" (a 2.5 s window opens at 51.53 s); the one-sided h2 floor.
-- (14) ems-ftp75-dp / ftp75c citations off the retired trajectories (fc_carried 0.7677 / table max 0.8375; the 5050 table
-  cites 0.0020697 g); the A0 share in every provisional note (66-88 % on low-demand legs); register `charge_edges_safe`
-  on ems-ftp75c-socband; REPORT.md's stale "ftp75-dp bound PENDING" note.
-- (16) Plumbing-only hydrogen floors (ems-soc-band 1e-3 g and similar) score nothing; `h2_saturated_peak_w` prints bus
-  watts under a stack label; add a stack-referred saturation margin metric (ems-sdp 93.0 % of P_MAX; clamp-sweep
-  24.08 W).
-- (17) The ems-sdp policy citation names v3 (v6 was played); `signal_alpha_share_degenerate` quotes alpha 0.073936 (the
-  played index 2 is 0.065498); the `mpc_share_prediction` label against its prefix mask.
-- (18) `bt_bus_restored`: record the trigger class and score the two b00 shapes separately (b00-v3 7.99 ms against
-  1.0 ms).
-- (19) The sdp-v6 window-pinned checks carry 1-3 s of cross-campaign phase (sdp-cross flip 42.3 / 37.3 / 35.3 / 36.3 s).
-- (20) The local ledgers under `HIL Results/`: retire campaign I's ems-mpc-cross "frontier entry VOID" line, the b30-v3
-  fc_ceil "trend" and the exact-0.0 commit census baseline.
-
-**Owner decision needed.** Q-01 HIL Campaign Hold: resume (the item runs as written), hold (it stays blocked), or drop
-(it closes as wontdo).
-
-**Scope.**
-- Apply items (13) to (19) in `tools/run_hil_suite.py` and its tests, each re-derived from the named mechanism, never
-  widened.
-- Out of scope: lambda (Q-11 EMS Lambda Construction); the selector-aware DP (WQ-033 Selector-Aware Matched DP).
-
-**Acceptance.**
-- Agent-verifiable: the stdlib and numpy suites pass; each changed check cites campaign II's measured figure; a dry
-  re-score of `hil_report_20260909_095715` shows no new FAIL outside the pre-classified set.
-- Owner-verifiable: item (20) is applied to the local-only ledgers under `HIL Results/`.
-
-**Verification.** Run both Python suites and the dry re-score; list each item with its commit in the completion entry.
-
----
-
-### WQ-035 HIL Suite Review Nits — Close the fw v28 tooling review nits
-
-- **Status:** blocked:user · **Priority:** P3 · **Size:** S · **Track:** hil · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0e-22)
-- **Depends on:** — · **Blocks:** —
-
-**Context.** The fw v28 tools review (2026-09-08) left nits that no later commit touched (no commit to
-`tools/run_hil_suite.py`, `tools/governor_model.py` or `tools/hil_plant_sim.py` between 2026-09-09 and the 2026-11-04
-drive-ripple round). Verified open: `_selector_commands_a_rail()` (`tools/run_hil_suite.py:8249`) returns silently when
-the tag names no scenario instead of raising. The joint-leg MDAC band is WQ-036 Joint Leg MDAC Band, and the
-`--droop measured` intercept is WQ-015 Droop Block Measurement.
-
-**Owner decision needed.** Q-01 HIL Campaign Hold: resume (the item runs as written), hold (it stays blocked), or drop
-(it closes as wontdo).
-
-**Scope.**
-- Make `_selector_commands_a_rail()` raise on an unknown tag; add a test.
-- State the en_low margin as a rule derived from the handoff thresholds instead of a literal in the suite.
-- Add the raw-current-escape fidelity note to `governor_model`'s boundaries list.
-- Check that every FW28-era expectation that depends on `SHARE_SELECTOR_DWELL_MS` names it (the constant is at
-  `tools/governor_model.py:344`).
-- Explain or remove the port's one-tick `refused_blank` lead after about 460 blank refusals.
-- Out of scope: the joint-leg MDAC band (WQ-036 Joint Leg MDAC Band); the `--droop measured` intercept (WQ-015 Droop
-  Block Measurement).
-
-**Acceptance.** Each nit is closed or recorded with a reason; both Python suites pass; no band is widened.
-
-**Verification.** Run both Python suites; list each nit with its fix commit in the completion entry.
-
----
-
-### WQ-036 Joint Leg MDAC Band — Tighten the fw26-clamp-joint MDAC tolerance from the campaign readings
-
-- **Status:** blocked:user · **Priority:** P3 · **Size:** S · **Track:** hil · **Env:** hil-rig
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0c-10 and the joint-band part of 0d-b2)
-- **Depends on:** — · **Blocks:** —
-
-**Context.** The 2026-09-03 rulings round (`88f8e2d`) built the `fw26-clamp-joint` leg with an 8 % MDAC-code band and
-recorded the follow-up to tighten it to the sweep's 2 % after its first campaign. The leg has since run on campaigns G,
-H, I and II (joint peaks 1.3243 / 1.2699 / 1.2835 / 1.2772 A, CLAUDE.md addenda). The band is unchanged:
-`tools/run_hil_suite.py:9598` reads `_FW26_JOINT_MDAC_TOL = 0.08`, with pins `((4865, 7040), (4823, 7875))` at `:9599`,
-while the cruise and sweep legs use `_FW26_SWEEP_MDAC_TOL` 0.02 (`tools/run_hil_suite.py:8512`). The ledgers are in the
-local-only `HIL Results/` folder, so the item needs the rig host.
-
-**Owner decision needed.** Q-01 HIL Campaign Hold: resume (the item runs as written), hold (it stays blocked), or drop
-(it closes as wontdo).
-
-**Scope.**
-- Read the joint leg's settled MDAC codes (present and absent arms) from the campaign G, H, I and II report folders
-  under `HIL Results/`.
-- If every settled reading lies within 2 % of the pins, set `_FW26_JOINT_MDAC_TOL` to 0.02 (or to the measured spread
-  plus margin, with the reasoning in the comment block above `:9598`); otherwise record why the leg needs the wider band.
-- Update the matching test in `tools/test_run_hil_suite.py`.
-- Out of scope: the current bounds and the 1.3345 A structural bound of the leg.
-
-**Acceptance.** `_FW26_JOINT_MDAC_TOL` is set from the measured readings, which the comment quotes; the stdlib and numpy
-suites pass.
-
-**Verification.** Run both Python suite sets (memory `build-toolchain`); quote the four campaign readings in the
-completion entry.
-
----
-
-### WQ-037 MPC Single-Source Deferral — Model the board's deferred cut in the MPC single-source surrogate
-
-- **Status:** blocked:user · **Priority:** P3 · **Size:** M · **Track:** ems · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 7b-b9 finding F2)
-- **Depends on:** — · **Blocks:** —
-
-**Context.** Campaign F (2026-09-03) finding F2: the MPC single-source surrogate credits a 0/1 stage at its command
-instant, but the board defers the cut by 24-45 ms on loaded commits (the cut fires at 0.44-0.50 A). Campaign I (fw v28)
-measured the same class: `ems-mpc-single`'s 18 exact-0.0 commits executed as fw v25 setpoint-latch cuts at 0.11-0.49 A
-with 9-39 ms deferral (CLAUDE.md addendum 2026-09-08/09). No commit models the deferral; `tools/mpc_ems.py` carries only
-the refusal tag `SS_REFUSE_DEFERRED = "deferred_cut"` (`:477`) and the `deferred()` predicate (`:3327`). Until it is
-modelled, the leg's hydrogen band stays informational.
-
-**Owner decision needed.** Q-01 HIL Campaign Hold: resume (the item runs as written), hold (it stays blocked), or drop
-(it closes as wontdo).
-
-**Scope.**
-- In the single-source block-0 column of `tools/mpc_ems.py` (and the matching path in `tools/ems_walk.py`), delay the
-  delivered 0/1 stage until the governor's load guard admits the cut, using the `GovernorModel` deferral already used
-  for admissibility.
-- Add a test that a loaded 0.0 commit delivers the two-source split until the guard admits.
-- Out of scope: the MPC release preview (WQ-031 MPC Release Preview); the eq-H2 lambda (Q-11 EMS Lambda Construction).
-
-**Acceptance.** A walk of `ems-mpc-single` shows the delivered share lagging the command on loaded commits by an amount
-within the board's 9-45 ms range; `tools/test_mpc_ems.py` and `tools/test_ems_walk.py` pass.
-
-**Verification.** Run the numpy suites; quote the walked deferral distribution beside the campaign I figures in the
-completion entry.
-
----
-
-### WQ-038 MPC Candidate Cost — Settle the CANDIDATE_COST_MS_NOMINAL rule from campaign data
-
-- **Status:** blocked:user · **Priority:** P3 · **Size:** S · **Track:** ems · **Env:** hil-rig
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 7b-b4 and 7b-b9 finding F5)
-- **Depends on:** — · **Blocks:** —
-
-**Context.** `CANDIDATE_COST_MS_NOMINAL` shipped as the two-campaign mean 0.0360 (`d941170`, 2026-09-03;
-`tools/mpc_ems.py:824`); the maximum plus 15 % would be 0.0427 and would coarsen the ladder harder. The rule was to read
-`mpc_budget_hit` and `candidate_cost_over_nominal` on the next campaign before settling the value. Campaign F (finding
-F5) saw 0.0268-0.0380 on two legs and proposed either a per-leg cost or no further re-tuning. Campaigns G, H, I and II
-have run since; the constant is unchanged. The sidecars are in the local-only `HIL Results/` folder.
-
-**Owner decision needed.** Q-01 HIL Campaign Hold: resume (the item runs as written), hold (it stays blocked), or drop
-(it closes as wontdo).
-
-**Scope.**
-- Tabulate `mpc_budget_hit` and `candidate_cost_over_nominal` per MPC leg over campaigns D to II from the report
-  sidecars.
-- Choose one rule (fixed constant, per-leg constant, or no further re-tuning) and write it in the comment above
-  `tools/mpc_ems.py:824`; change the value only if the data supports it.
-- Out of scope: the per-scenario MPC budget in milliseconds.
-
-**Acceptance.** The comment states the rule and quotes the per-campaign figures; the numpy suites pass.
-
-**Verification.** Run the numpy suites; put the table of readings in the completion entry.
-
----
-
-### WQ-039 Replay Suite Low Batch — Apply the campaign-B A5 suite-LOW fixes to the replay half
-
-- **Status:** blocked:user · **Priority:** P3 · **Size:** S · **Track:** hil · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0a-b25)
-- **Depends on:** — · **Blocks:** —
-
-**Context.** The campaign-B adversarial replay audit A5 (`HIL Results/hil_report_20260902_011926/HIL_FINDINGS.md`, section
-"A5", local-only) queued a SUITE-LOW batch: the `uv_bus_latched` wording, two non-existent check-name references in the
-TP0178 / TP0201 details, an `oc_margin` pin on YP0166 at 82.3 %, and a `no_fault` margin note on SY0001 at 3.6 %. The
-rest of the same legacy calibration batch shipped in `6c28dd2` (2026-09-02): the `regen-harvest-true` chopper floors
-(`tools/run_hil_suite.py:1920-1980`), the charge-regen approximately 0.48 J baseline (`:1771`), the charge-fault
-14.9-30.2 ms spread (`:2097`), the 0.5093 A FC_CHARGE `i_cut` ledger note (`:7100`), and the stale MPC section 2.5 claim
-(`docs/modeling/mpc_design_20260901.md:252-255`, `7026e3b`). The A5 items did not ship: the YP0166 entry
-(`tools/hil_replay_suite.py:1387`) has no `oc_margin` check.
-
-**Owner decision needed.** Q-01 HIL Campaign Hold: resume (the item runs as written), hold (it stays blocked), or drop
-(it closes as wontdo).
-
-**Scope.**
-- In `tools/hil_replay_suite.py`: add the YP0166 `oc_margin` pin from the measured margin; correct the `uv_bus_latched`
-  wording (`:1522`, `:1555`); correct the TP0178 (`:1212`) and TP0201 (`:1464`) detail text that names non-existent
-  checks; record the SY0001 (`:664`) `no_fault` margin.
-- Re-derive the YP0166 margin from the latest replay campaign that ran the entry, not from the 82.3 % figure alone, and
-  state the campaign in the comment.
-- Out of scope: any scenario-half (`tools/run_hil_suite.py`) band; the replay selector-coverage gap (I-12 Replay
-  Share-Guard Coverage).
-
-**Acceptance.** `tools/test_hil_replay_suite.py` passes under `.venv_hil`; the YP0166 entry carries an `oc_margin` check
-with a cited campaign; no check name in a detail string is absent from the suite's check list.
-
-**Verification.** Run `.venv_hil\Scripts\python.exe -m pytest tools/test_hil_replay_suite.py`; record the pin value and
-its source campaign in the completion entry.
-
----
-
-### WQ-040 Report Hydrogen Basis — Finish the report-stage hydrogen basis and pricing-lambda record
-
-- **Status:** blocked:user · **Priority:** P3 · **Size:** S · **Track:** tooling · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0h-11)
-- **Depends on:** — · **Blocks:** —
-
-**Context.** The report stage prices whole-run `h2_cum_g` while the suite scores Run-window `h2_run_g` (the plant bills
-A0 from State 0, so the two differ by A0 x t_entry). `7afe6f7` (2026-09-09) restated Table N.1's caption and added the
-lambda-free Figure N.3 in `tools/hil_ems_comparison.py`. Remaining: the ANALYSIS_SUMMARY matched-DP note (it still says
-"dynamic Gfc integrator vs Gfc DC gain"), the record of the pricing lambda beside the suite's, and the statement of the
-whole-run against Run-window basis.
-
-**Owner decision needed.** Q-01 HIL Campaign Hold: resume (the item runs as written), hold (it stays blocked), or drop
-(it closes as wontdo).
-
-**Scope.**
-- Edit the report stage so that it records the pricing lambda and states its basis; restate the matched-DP note on the
-  H-20 map.
-- Out of scope: changing lambda (Q-11 EMS Lambda Construction).
-
-**Acceptance.** The `hil_ems_comparison` tests pass with a new test for the recorded lambda and basis.
-
-**Verification.** Run the numpy suite; record the test count in the completion entry.
-
----
-
-### WQ-041 HIL Plant Battery Floor — Align the HIL plant pack and ftp75c legs with the 7.4 V UV_BATT floor
-
-- **Status:** blocked:user · **Priority:** P3 · **Size:** M · **Track:** hil · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0i-3)
-- **Depends on:** — · **Blocks:** —
-
-**Context.** fw v30 raised `LIMIT_V_BATT_MIN` from 6.2 V to 7.4 V on an armed leaky dwell, so a drained simulated pack now
-latches `ERR_UV_BATT`; campaign I's ftp75c legs drained the pack. `tools/hil_plant_sim.py:461` still documents the old
-limits ("LIMIT_V_BATT_MIN 6.2f ... LIMIT_V_FC_MIN 6.0f"). A scripted V_fc purge dip in the plant would also exercise the
-fw v30 purge logic; WQ-001 H-20 Purge Characterisation supplies its period, duration and floor when available.
-
-**Owner decision needed.** Q-01 HIL Campaign Hold: resume (the item runs as written), hold (it stays blocked), or drop
-(it closes as wontdo).
-
-**Scope.**
-- Re-read the plant's battery OCV floor and the ftp75c stimulus against 7.4 V; propose re-sizing the plant pack or
-  re-specifying the legs, with the walk evidence.
-- Add a scripted purge dip to the plant.
-- Out of scope: firmware limits.
-
-**Acceptance.** `test_hil_plant_sim.py` passes with new tests for the floor and the purge script; the plant comment cites
-the current firmware limits; `constants_hash` changes are stated.
-
-**Verification.** Run the stdlib and numpy Python suites; record the `constants_hash` change in the completion entry.
 
 ---
 

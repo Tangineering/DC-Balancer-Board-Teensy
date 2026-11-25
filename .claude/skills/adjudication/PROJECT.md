@@ -4,7 +4,7 @@
 briefs/ are the kit's generic files and are refreshed by the kit installer. Filled 2026-11-23: the
 operator ruled that the overnight session's "decision pairs" are replaced by this skill
 (docs/work_queue_migration_plan_2026-11-23.md section 4.4). The overnight decision types in
-section 3 are PROPOSED until Ricky confirms them in the first owner-review session. -->
+section 3 were confirmed by Ricky on 2026-11-24 (D-117 Adjudication Decision Types). -->
 
 ## 1. Owner
 
@@ -25,10 +25,10 @@ section 3 are PROPOSED until Ricky confirms them in the first owner-review sessi
 | Borderline scope reading inside an item (whether a change that the item implies but does not name is part of it) | The item's Scope and Out-of-scope lines; `work-queue-run` section 4 | The verbatim item text | The narrower reading; the remainder becomes a proposed follow-up item | The commit is reverted, or the follow-up item is run |
 | Whether an agent's deviation stays inside the item's scope | The item's Scope line; `BRIEF_RULES.md` | The verbatim item text and the agent's report block | Outside scope: the deviation is reverted or raised as a follow-up item | The deviation is re-applied, or the follow-up item is run |
 | Whether the agent-verifiable half of an item's acceptance is met | The item's Acceptance list; `work-queue-run` section 4 | The verbatim item text | Not met: the item stays open | The item is re-dispatched or archived at review |
-| Classification of a HIL FAIL as board defect, sim artefact or scoring-side (PROPOSED) | `.claude/skills/hil-agent-analysis/references/hil-conventions.md` | The FAIL's ledger entry, the run artefacts it cites, and the scenario spec | Board defect (unclassified) | The ledger line is re-classified at review |
-| Stop, continue or re-run a campaign within the authorised budget (PROPOSED) | The overnight mandate in `OVERNIGHT_LOG.md`; `overnight-autonomous-session` | The mandate text, the budget used, the last campaign's headline | Stop | The campaign is run in a later session |
-| A tooling or scoring design choice inside an approved fix item (PROPOSED) | The item's Scope | The verbatim item text and the measured numbers | The narrower change; the remainder becomes a follow-up item | The commit is reverted |
-| Calibration of a provisional band from a campaign measurement (PROPOSED) | `overnight-autonomous-session`, "Scenario/check design rules" | The band, its `provisional_note`, the campaign measurement | Keep the band provisional | The pin commit is reverted |
+| Classification of a HIL FAIL as board defect, sim artefact or scoring-side (accepted 2026-11-24, D-117) | `.claude/skills/hil-agent-analysis/references/hil-conventions.md` | The FAIL's ledger entry, the run artefacts it cites, and the scenario spec | Board defect (unclassified) | The ledger line is re-classified at review |
+| Stop, continue or re-run a campaign within the authorised budget (accepted 2026-11-24, D-117) | The overnight mandate in `OVERNIGHT_LOG.md`; `overnight-autonomous-session` | The mandate text, the budget used, the last campaign's headline | Stop | The campaign is run in a later session |
+| A tooling or scoring design choice inside an approved fix item (accepted 2026-11-24, D-117) | The item's Scope | The verbatim item text and the measured numbers | The narrower change; the remainder becomes a follow-up item | The commit is reverted |
+| Calibration of a provisional band from a campaign measurement (accepted 2026-11-24, D-117) | `overnight-autonomous-session`, "Scenario/check design rules" | The band, its `provisional_note`, the campaign measurement | Keep the band provisional | The pin commit is reverted |
 
 Practices kept from the overnight decision-pair protocol (2026-08-31 to 2026-11-04):
 
