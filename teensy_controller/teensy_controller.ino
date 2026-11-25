@@ -4305,7 +4305,7 @@ void encDirCommitTick() {
 #define FW_VERSION 38
 
 #ifndef BENCH_TEST
-#define BENCH_TEST 1
+#define BENCH_TEST 0
 #endif
 
 // ── HIL (hardware-in-the-loop) simulation build ──────────────────────────────
@@ -4336,7 +4336,7 @@ void encDirCommitTick() {
 // symptom is the once-per-second "State 0: waiting for HIL injection stream..." line rather
 // than any fault. See docs/HIL_USER_MANUAL.md §2.4.
 #ifndef HIL_SIM
-#define HIL_SIM 0
+#define HIL_SIM 1
 #endif
 
 // ── Network config ────────────────────────────────────────────────────────────
@@ -4346,7 +4346,7 @@ void encDirCommitTick() {
 // the networkUp guard below must gate every UDP access.
 // Overridable via -DUSE_ETHERNET=1 (same pattern as BENCH_TEST).
 #ifndef USE_ETHERNET
-#define USE_ETHERNET 0
+#define USE_ETHERNET 1
 #endif
 
 // ── Power-share controller selection ─────────────────────────────────────────
