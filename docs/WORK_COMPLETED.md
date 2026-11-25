@@ -35,6 +35,24 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-051 Drive Law Mass Resynthesis — Apply the R-001 drive-law re-synthesis at the as-built mass
+
+- **Closed:** 2026-11-25 · **Outcome:** done-with-deviations
+- **Executed by:** execution agent on Opus; integration, adjudication and final checks by the orchestration session on Opus · **Round:** round-20261125-1
+- **Commits / PR:** db449ef (re-synthesize the C-04 drive law at the as-built mass), d010a36 (pin the EMS demand-force mass to the 3.5 kg table era), merge e3c7f31
+
+**What was done.** `M_EFF` moved to 3.54873559723 kg in `controller_design_MIMO/plant_mimo.py` and `tools/hil_plant_sim.py`; `synthesize_drive_siso.py` divides `Wu` by `S_U = 1.029510814`. The synthesis regenerated `teensy_controller/drive_controller_coeffs.h`, `drive_siso_coeffs.h`, `drive_siso_metrics.txt` and the step/replay CSVs; `tools/gen_drive_replay_header.py` regenerated `drive_replay_vectors.h`. `DRIVE_FF_M_EFF` is `3.54873559723f` (feedforward still off); the encoder harness mass mirror and `docs/encoder_defect_harness.md` follow. The three D-610 scripts ran and their logs are committed under `controller_design_MIMO/figures/`. Ledger row 38 carries the revision, the header hashes and the simulator pin `f898813` (the last `hil_plant_sim.py` at 3.5 kg).
+
+**Why.** The thesis model runs the law re-synthesized at the as-built mass (R-001, thesis `bc4a299`); Ricky folded it into fw v38 before its first flash (thesis D-552) and asked for the D-610 reruns.
+
+**Deviations.** (1) The item's question to Ricky (has the thesis HIL procedure run?) could not be asked by the agent; the simulator pin `f898813` was recorded unconditionally and the question is Q-28 Thesis HIL Procedure Pin. (2) The new plant mass broke eight EMS/DP tests (the archived tables' byte-for-byte regeneration and pinned demand figures). The orchestrator ruled the conservative fix: `EMS_DEMAND_M_EFF_KG = 3.5` in `tools/hil_plant_sim.py` drives the EMS demand force (`derive_regen_windows()`, `gen_dp_ems_table.build_demand()`, `mpc_ems`), so the tables and the HIL hydrogen bands stay on the 3.5 kg era while `Plant.step()` runs at the new mass; three test reference models were pointed at the era constant with unchanged expectations. The `scaled-air-matched` `K_AIR_MATCHED` still follows the plant mass (0.0133300 to 0.0135156). Re-solving is WQ-056 EMS Tooling Mass Resolve, waiting on Q-27 EMS Mass Era. (3) `synthesize_mimo_controller.py` aborts at both masses, so the MIMO artifacts did not change (WQ-057 MIMO Synthesis Gamma Abort). (4) `validate_mimo_model.py` reports the same two FAILs at both masses. (5) Two `tools/test_hil_plant_sim.py` tests were re-pinned: the drag constants at the new mass (R-001 Table 4: 4.4250 / 0.0135156), and the 53.6 s endpoint test now asserts the firmware regen threshold instead of zero (the force there reads -0.0013 N, -0.0018 A). (6) `HinfBisectionTest` (thesis D-592) is not in this repository; its re-pin is thesis-side.
+
+**Verification.** Agent: `synthesize_drive_siso.py` "ALL GATES PASSED" (42/42), gamma_opt 0.8147 / gamma used 0.8555, 3 + 1 states, kI 51.095080, R(0) 139.42, Dd 0.2159368 (= R-001 Table 7 row 1), worst-corner ||S|| 1.4967. Orchestrator: `validate_drive_siso.py` "SUMMARY: 17/17 checks passed, 0 failed" on the merged tree; header `DRIVE_CTRL_KI = 5.109508027e+01f`; combined tree with WQ-055: `run_tests` 5415, `run_tests_bench` 325, `run_tests_hil` 5712, `run_tests_encoder` 51, all 0 failed, 0 warnings. Full tools pytest on the merged tree: "6 failed, 3430 passed, 1 skipped, 2 xfailed" (miniforge, `--ignore=tools/test_figures.py --ignore=tools/pcb`); the failures are the three that also fail before this round (`test_dp_results_db` reachability, `test_governor_fw28_equivalence` greedy trajectory, `test_sdp_alpha_sweep` header) and `tools/rail_spectral` (AttributeError on module attributes such as `VOLT_CH`; that package is untouched by this round), none in a file this item touched. Not run: the R-001 section 5.2 C(z) gate (thesis WQ-107 Rotor Law Mirror), a Teensy compile, the HIL rig, the bench.
+
+**Follow-ups.** WQ-056 EMS Tooling Mass Resolve (blocked on Q-27 EMS Mass Era); WQ-057 MIMO Synthesis Gamma Abort; Q-28 Thesis HIL Procedure Pin; parking lot "Charger Sim Mass Literal" (`hardware/charger_evm_r8/sim/regen_nocut/run.py` keeps 3.5 kg); thesis-side `HinfBisectionTest` re-pin (thesis D-592) relayed to the thesis session. Owner review suggested for the 53.6 s test re-statement (`tools/test_hil_plant_sim.py`, `test_the_endpoint_only_rule_would_have_opened_a_window_at_53_6_s`).
+
+---
+
 ### WQ-055 Loop Period Tracking — Track the loop period for BLG v10 and the telemetry-update period for telemetry v5
 
 - **Closed:** 2026-11-25 · **Outcome:** done

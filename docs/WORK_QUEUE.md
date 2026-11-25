@@ -29,7 +29,7 @@ How to use it:
   owner. Rules in `work-queue-add`, "Field rules".
 
 ```yaml
-next_id: WQ-056
+next_id: WQ-058
 updated: 2026-11-25
 ```
 
@@ -41,14 +41,13 @@ updated: 2026-11-25
 | WQ-002 | Minority Share Bench Gates | Run the fw v28 share ladder and the CAL-6 dropout sweep on the bench | P1 | M | blocked:owner-machine | — | bench |
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
-| WQ-051 | Drive Law Mass Resynthesis | Apply the R-001 drive-law re-synthesis at the as-built mass | P1 | M | claimed:round-20261125-1 | — | firmware |
 | WQ-004 | Delayed Reference Check | Verify the feedforward delayed reference against the real velocity estimator | P1 | M | queued | — | firmware |
 | WQ-047 | Feedforward Model Reconciliation | Reconcile the feedforward with the thesis modeling repository | P1 | M | blocked:owner-review | — | firmware |
-| WQ-007 | Feedforward Constant Generation | Generate the feedforward constants into drive_controller_coeffs.h | P1 | M | queued | WQ-047, WQ-051 | tooling |
+| WQ-007 | Feedforward Constant Generation | Generate the feedforward constants into drive_controller_coeffs.h | P1 | M | queued | WQ-047 | tooling |
 | WQ-052 | Look-Ahead Command Packet | Parse the 33-byte look-ahead command packet beside the 22-byte packet | P1 | M | queued | — | firmware |
 | WQ-053 | Pi Look-Ahead Change Request | Write the Pi change request for the 50 Hz look-ahead chain and smoothed cycle | P1 | M | queued | WQ-012 | pi |
 | WQ-050 | Exact Drive Tick | Make the drive-law and shaper tick exactly 2 ms on hardware | P1 | L | queued | — | firmware |
-| WQ-008 | Drive Feedforward Firmware | Ship the FFL-18 look-ahead feedforward as fw v39 | P1 | L | blocked:thesis-WQ-143 | WQ-004, WQ-007, WQ-047, WQ-051, WQ-052, WQ-053, WQ-050 | firmware |
+| WQ-008 | Drive Feedforward Firmware | Ship the FFL-18 look-ahead feedforward as fw v39 | P1 | L | blocked:thesis-WQ-143 | WQ-004, WQ-007, WQ-047, WQ-052, WQ-053, WQ-050 | firmware |
 | WQ-005 | BLG Version 10 | Define and ship the interim BLG v10 record in fw v39 | P1 | L | queued | WQ-008 | firmware |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | WQ-008 | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | WQ-008, WQ-050, WQ-005 | bench |
@@ -61,6 +60,7 @@ updated: 2026-11-25
 | WQ-014 | Regen Node Diagnostics | Run the V_rgn node lab plan to locate the 0.85x sink | P2 | S | blocked:owner-machine | — | bench |
 | WQ-015 | Droop Block Measurement | Measure the AD5443/OPA197 droop block with a DMM | P2 | S | blocked:owner-machine | — | bench |
 | WQ-045 | HIL Purge Scenarios | Add HIL scenarios that cover purge behaviour combinations | P2 | M | queued | WQ-044 | hil |
+| WQ-056 | EMS Tooling Mass Resolve | Re-solve the EMS tables and HIL hydrogen bands at the as-built mass | P2 | M | blocked:user | — | tooling |
 | WQ-016 | Survivor Blanking Onset | Measure RT1987 conduction onset against the 30 ms survivor blanking | P3 | S | blocked:owner-machine | — | bench |
 | WQ-017 | Share Cut Latency Bench | Measure the share-staircase FC cut latency from a bench log | P3 | S | blocked:owner-machine | — | bench |
 | WQ-018 | Asymmetry Share Sweep | Run the open-loop share sweep above 0.60 A and re-test the +8.1 % residual | P3 | M | blocked:owner-machine | — | bench |
@@ -74,6 +74,7 @@ updated: 2026-11-25
 | WQ-026 | H-20 Design Note Corrections | Fold the phase-B corrections into the hydrogen-map documents | P3 | S | queued | — | docs |
 | WQ-027 | HIL Doc Line Citations | Replace stale file:line citations in three HIL documents | P3 | M | queued | — | docs |
 | WQ-042 | Stdlib Suite Repairs | Repair the pre-existing stdlib suite failures and collection errors | P3 | M | queued | — | tooling |
+| WQ-057 | MIMO Synthesis Gamma Abort | Make synthesize_mimo_controller.py complete again | P3 | M | queued | — | tooling |
 
 Status values: `queued` · `claimed:<session or round>` · `blocked:<what>` ·
 `blocked:user` (needs a decision only the owner can make — the item says which)
@@ -318,44 +319,6 @@ Share Noise Firmware Actions) touches the same scheduling code.
 
 ---
 
-### WQ-051 Drive Law Mass Resynthesis — Apply the R-001 drive-law re-synthesis at the as-built mass
-
-- **Status:** claimed:round-20261125-1 · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-25 by orchestration session (thesis hand-off intake; thesis D-552 Firmware Version Plan, D-610 Bench Script Mass Rerun, FW-1) · **Updated:** 2026-11-25 by orchestration session (D-129 Loop Measurement On Fw39: no longer waits for WQ-050)
-- **Depends on:** — · **Blocks:** WQ-007, WQ-008
-
-**Context.** The thesis model runs a drive law re-synthesized on the as-built mass 3.54873559723 kg (flywheel 3.5 kg
-plus the reflected rotor term) with the control-weight scale sU 1.029510814; the bench law lags it until this item
-lands (`C:\Life Ops\School\Thesis\Thesis\modeling\docs\R001_FIRMWARE_HANDOFF.md`, thesis `bc4a299`). The current
-values are `M_EFF = 3.5` (`controller_design_MIMO/plant_mimo.py:104`, `tools/hil_plant_sim.py:331`) and
-`DRIVE_FF_M_EFF = 3.5f` (`teensy_controller/teensy_controller.ino:15274`). Ricky folded this law into fw v38 before its
-first flash (thesis D-552 Firmware Version Plan). The thesis plan ordered it after the exact drive tick, but Ricky moved
-the loop measurement to fw v39 (D-129 Loop Measurement On Fw39), so this item no longer waits for WQ-050 Exact Drive
-Tick. He also ruled that `synthesize_mimo_controller.py`,
-`drive_ff_study.py` and `validate_mimo_model.py` run again at the new mass (thesis D-610 Bench Script Mass Rerun).
-
-**Scope.**
-- Before editing `tools/hil_plant_sim.py`: ask Ricky whether the thesis HIL procedure
-  (`modeling/docs/HIL_POWER_SHARE_PROCEDURE.md`, fw v37) has run; if not, record the simulator commit it must pin
-  (`FIRMWARE_HANDOFF_PLAN.md` section 4 step 1), because this item moves the replay currents.
-- Follow `R001_FIRMWARE_HANDOFF.md` section 3 steps 1-16 (Tables 2-4: `plant_mimo.py`, `synthesize_drive_siso.py`
-  sU, `hil_plant_sim.py`, `DRIVE_FF_M_EFF`), check the section 4 expected values and section 5 gates, and stop at
-  step 11 if gamma_opt reads 0.8140.
-- Run `synthesize_mimo_controller.py`, `drive_ff_study.py` and `validate_mimo_model.py` at the new mass and commit their
-  outputs (thesis D-610).
-- Never hand-edit `drive_controller_coeffs.h`; `controller_design_MIMO/synthesize_drive_siso.py` generates it.
-- Out of scope: the feedforward constants other than the mass (WQ-047 Feedforward Model Reconciliation, WQ-007
-  Feedforward Constant Generation); the feedforward default (WQ-008 Drive Feedforward Firmware).
-
-**Acceptance.**
-- Agent-verifiable: the synthesis prints `ALL GATES PASSED` with gamma_opt 0.8147 / gamma used 0.8555; the header
-  matches R001 Table 5; `validate_drive_siso.py` passes; the four test targets pass with 0 warnings; the three D-610
-  scripts ran; the fw v38 ledger row records the law change, still PENDING FLASH.
-
-**Verification.** Run the `test` and `self-review` skills; record the header hashes, gamma values and test counts.
-
----
-
 ### WQ-004 Delayed Reference Check — Verify the feedforward delayed reference against the real velocity estimator
 
 - **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
@@ -526,7 +489,7 @@ in the modeling repository, and Ricky approves the reconciliation.
 
 - **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** tooling · **Env:** any
 - **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-5) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: mass from `plant_mimo.py`, depends on WQ-051)
-- **Depends on:** WQ-047, WQ-051 · **Blocks:** WQ-008
+- **Depends on:** WQ-047 · **Blocks:** WQ-008
 
 **Context.** The feedforward constants are hand literals in the `.ino` (`teensy_controller/teensy_controller.ino:15273`
 for `DRIVE_FF_K_F`). `drive_controller_coeffs.h` is generated by `controller_design_MIMO/synthesize_drive_siso.py` and
@@ -623,7 +586,7 @@ request for the PhD student. Which bridge is deployed is not verified (WQ-012 De
 
 - **Status:** blocked:thesis-WQ-143 · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
 - **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-6) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: D-127; the reconciled model is FFL-18; title changed from "Ship the drive reference feedforward as fw v39"; blocked on thesis WQ-143 Look-Ahead Phase Clock)
-- **Depends on:** WQ-004, WQ-007, WQ-047, WQ-051, WQ-052, WQ-050, WQ-053 (flash only) · **Blocks:** WQ-003, WQ-005, WQ-043, WQ-049
+- **Depends on:** WQ-004, WQ-007, WQ-047, WQ-052, WQ-050, WQ-053 (flash only) · **Blocks:** WQ-003, WQ-005, WQ-043, WQ-049
 
 **Context.** The prototype (`adc47c1`) is compiled in but OFF (`teensy_controller/teensy_controller.ino:4390`
 `#define USE_DRIVE_FEEDFORWARD 0`). fw v38 (`b73983f`, the C-04 drive law, `FW_VERSION 38` at
@@ -1364,11 +1327,80 @@ which WQ-023 HIL Tooling Housekeeping owns. The fifth, `test_hil_ems_comparison`
 
 ---
 
+### WQ-056 EMS Tooling Mass Resolve — Re-solve the EMS tables and HIL hydrogen bands at the as-built mass
+
+- **Status:** blocked:user · **Priority:** P2 · **Size:** M · **Track:** tooling · **Env:** any
+- **Added:** 2026-11-25 by orchestration session (round-20261125-1, WQ-051 Drive Law Mass Resynthesis follow-up)
+- **Depends on:** — · **Blocks:** —
+
+**Context.** WQ-051 moved the plant mass `M_EFF` to 3.54873559723 kg (`tools/hil_plant_sim.py:335`,
+`controller_design_MIMO/plant_mimo.py`). At that mass eight EMS/DP tests failed, because `gen_dp_ems_table`,
+`ems_walk` and `mpc_ems` drew the demand force from `hil_plant_sim.M_EFF` (for example a regen-charge figure 1.18734
+against the pinned 1.1729, the ftp75c demand 4.292 against 4.276, and the byte-for-byte regeneration of the archived
+tables). The orchestrator pinned the EMS demand force to an era constant instead: `EMS_DEMAND_M_EFF_KG = 3.5`
+(`tools/hil_plant_sim.py:345`), read by `derive_regen_windows()` (`:3640`), `gen_dp_ems_table.build_demand()`
+(`tools/gen_dp_ems_table.py:1007-1009`) and the `mpc_ems` stage demand (`tools/mpc_ems.py:1089`, `:1097`). The
+plant's `Plant.step()` runs at the new mass. The three tables in `tools/dp_tables/`, the SDP policies and the HIL
+hydrogen bands therefore stay on the 3.5 kg era while the simulated plant does not. One residual is not pinned: the
+`scaled-air-matched` drag mode's `K_AIR_MATCHED` (`tools/hil_plant_sim.py:437`, comment still "0.0133300") derives
+from the plant mass and moved to 0.0135156. The EMS rework and the HIL suite are on hold (CLAUDE.md addendum
+2026-09-16).
+
+**Owner decision needed.** Q-27 EMS Mass Era: (a) keep the 3.5 kg EMS era until the EMS rework resumes (this item
+waits); (b) re-solve now: retire `EMS_DEMAND_M_EFF_KG`, regenerate `tools/dp_tables/` and the SDP policies at the new
+mass, re-pin the eight tests and re-derive the suite's hydrogen bands; (c) pin the HIL plant itself back to 3.5 kg for
+EMS campaigns. Each choice is reversible; (b) moves every hydrogen band.
+
+**Scope.** (After the ruling, for option (b).)
+- Retire `EMS_DEMAND_M_EFF_KG` and its readers (one commit); include the `K_AIR_MATCHED` dependence and correct its
+  comment.
+- Regenerate `tools/dp_tables/` with `gen_dp_ems_table.py` (era-fingerprint the new tables as the repo does for the
+  H-20 era), re-solve the SDP policies the frontier uses, re-pin the eight tests from measurement (never by widening a
+  tolerance), and re-derive the suite bands in `tools/run_hil_suite.py` from the new walks.
+- Out of scope: the drive law (WQ-051, archived); a HIL campaign (owner-machine, after this item).
+
+**Acceptance.** The full tools pytest (miniforge, `--ignore=tools/test_figures.py`) shows no new failure against the
+three pre-existing ones; no reader of the 3.5 kg era constant remains; the regenerated tables carry a mass fingerprint.
+
+**Verification.** Record the pytest counts, the table fingerprints and every re-pinned value with its old and new
+figure.
+
+---
+
+### WQ-057 MIMO Synthesis Gamma Abort — Make synthesize_mimo_controller.py complete again
+
+- **Status:** queued · **Priority:** P3 · **Size:** M · **Track:** tooling · **Env:** any
+- **Added:** 2026-11-25 by orchestration session (round-20261125-1, WQ-051 Drive Law Mass Resynthesis follow-up)
+- **Depends on:** — · **Blocks:** —
+
+**Context.** Thesis D-610 Bench Script Mass Rerun asked for `controller_design_MIMO/synthesize_mimo_controller.py` to
+run at the as-built mass. It aborts at both masses before it writes any output, so `mimo_controller_coeffs.h` and the
+MIMO metrics are stale: at 3.5 kg `siso_gamma()` finds no feasible gamma for the drive channel; at 3.54873559723 kg
+the share channel fails the DGKF a-posteriori gate (`hinf_mimo.py:516`, "central controller failed the a-posteriori
+gate — formula/conditioning issue", from `synthesize_mimo_controller.py:300` via `synth_refined()` `:268`). The log
+is `controller_design_MIMO/figures/synthesize_mimo_controller_output.txt`. The WQ-051 agent reports the abort dates
+from the thesis D-350 `hinf_mimo` patch. The MIMO controller is not flashed; its role is the decentralization verdict
+(memory note "MIMO controller sub-project").
+
+**Scope.**
+- Find which change made `siso_gamma()` / `hinfsyn_dgkf()` fail (bisect `controller_design_MIMO/hinf_mimo.py` and the
+  script across commits) and fix the conditioning or the bisection bracket so the script completes at the as-built mass.
+- Re-run the script and commit its outputs; state whether the decentralization verdict still holds.
+- Out of scope: the drive SISO law (`synthesize_drive_siso.py`, WQ-051 archived); any firmware header.
+
+**Acceptance.** `synthesize_mimo_controller.py` completes at `M_EFF` 3.54873559723 kg with its gates printed; the
+outputs are committed; the cause is stated with the commit that introduced it.
+
+**Verification.** Record the gate lines, gamma values and the bisect result.
+
+---
+
 ## Parking lot
 
 Ideas noted but not yet turned into items (an exploratory session may
 promote one with `work-queue-add`):
 
+- **Charger Sim Mass Literal** (2026-11-25, from WQ-051): `hardware/charger_evm_r8/sim/regen_nocut/run.py` hard-codes `M_EFF = 3.5`; align it with the as-built 3.54873559723 kg or record it as an era value when the charger sim is next run.
 - FW-6 HIL PiCommander Frame Send (2026-11-25, thesis hand-off intake): `tools/hil_plant_sim.py` `PiCommander` must send
   one 33-byte look-ahead frame per 20 ms for WQ-003 Feedforward HIL Legs (`FIRMWARE_HANDOFF_PLAN.md` Table 2, FW-6).
   Promote when thesis WQ-144 HIL PiCommander Frame Send writes the procedure. The HIL campaign hold (D-115 HIL Campaign
