@@ -134,7 +134,8 @@ D6. SOC DYNAMICS ARE THE SIMULATOR'S, NOT THE MATLAB'S LOSSLESS MODEL.
 D7. DEMAND IS DERIVED FROM THE SCENARIO, READ FROM hil_plant_sim.py.
     Nothing about the profile or the drain load is hand-copied: the scenario
     entry, `SOC_BAND_DRAIN_*`, `SOC_LOAD_RAMP_S`, `I_AUX_A`, `ETA_BOOST`,
-    `M_EFF`/`K_F`/`F_COULOMB`/`B_EFF` and the droop constants are all IMPORTED
+    `EMS_DEMAND_M_EFF_KG` (the 3.5 kg table-era mass; the plant's own `M_EFF` moved to
+    3.54873559723 kg in WQ-051)/`K_F`/`F_COULOMB`/`B_EFF` and the droop constants are all IMPORTED
     at generation time.  If the scenario is retuned, regenerating the table
     picks the change up and the fingerprint (D9) changes with it.
 
@@ -921,7 +922,7 @@ def build_demand(scenario, meta, times, dt, aux_preload_a=None, loss_map=None,
 
     MECHANICS (Plant.step's model, without the stiction deadband — the profile
     never dwells inside V_STICTION while commanding force):
-        F      = M_EFF*a + F_COULOMB*sgn(v) + B_EFF*v
+        F      = EMS_DEMAND_M_EFF_KG*a + F_COULOMB*sgn(v) + B_EFF*v   (3.5 kg era, WQ-051)
         p_mech = max(0, F*v)            one-signed, matching Plant.step's floor
                                         (regen is a torque clip on this rig, not
                                         a dump path — CLAUDE.md 2026-08-17b)
@@ -1003,9 +1004,9 @@ def build_demand(scenario, meta, times, dt, aux_preload_a=None, loss_map=None,
     if k_air == 0.0:
         f_coul = np.where(v > sim.V_STICTION, sim.F_COULOMB,
                           np.where(v < -sim.V_STICTION, -sim.F_COULOMB, 0.0))
-        force = sim.M_EFF * a + f_coul + sim.B_EFF * v
+        force = sim.EMS_DEMAND_M_EFF_KG * a + f_coul + sim.B_EFF * v
     else:
-        force = sim.M_EFF * a + k_air * v * np.abs(v)
+        force = sim.EMS_DEMAND_M_EFF_KG * a + k_air * v * np.abs(v)
     p_mech = np.maximum(0.0, force * v)
 
     # ── THE BRAKING CREDIT (2026-09-02) ─────────────────────────────────────

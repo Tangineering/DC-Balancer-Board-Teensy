@@ -59,7 +59,7 @@ against the harness's own level law.
 
 ### 2.2 Constants
 
-The four mechanical constants have one source, `tools/hil_plant_sim.py`: `M_EFF` 3.5 kg, `K_F`
+The four mechanical constants have one source, `tools/hil_plant_sim.py`: `M_EFF` 3.54873559723 kg (3.5 kg until 2026-11-25; WQ-051 added the reflected rotor term), `K_F`
 0.7538 N/A, `F_COULOMB` 2.00 N, `B_EFF` 0.534 N s/m. The generator imports them. C++ cannot
 import them, so `test/encoder_defect_harness.cpp` mirrors them in one labelled block; a divergence
 changes the true trajectory only and never the firmware path under test.

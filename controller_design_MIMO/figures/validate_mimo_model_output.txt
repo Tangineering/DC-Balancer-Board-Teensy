@@ -1,0 +1,83 @@
+G1.0  copied full-order model vs controller_design/tps61288_full_model.py
+  [PASS] copied full_plant() reproduces the baseline model exactly  (max rel err 0.00e+00, definitions-only exec (no side effects))
+
+nominal design plant: 10 states, 2x2, K = 1.000000, b_eff = 0.53400 N*s/m
+
+G1.1  G11 block == shipped SISO design plant
+  [PASS] G11 identical to the SISO plant at the OP-evaluated K (all OPs x 5 corners)  (max rel err 8.354e-16)
+     feasible (OP, dV0) pairs: 26/30 (4 clamped -- see op_feasible())
+     K envelope, shipped domain (I_tot >= 2 A, r in [0.3,0.7]): [0.733, 1.267]
+     K envelope, FULL feasible OP set: [0.533 @ (I=2.0, r=0.85, dV0=+0.4), 2.067 @ (I=0.5, r=0.3, dV0=+0.4)]
+  [PASS] K envelope covered by the shipped [0.55, 1.45] set ON ITS STATED DOMAIN (I_tot >= 2 A, r in [0.3, 0.7])  ([0.733, 1.267])
+     FINDING: outside that domain the OP-implied K leaves [0.55, 1.45] --
+     the FC-charge-cruise OP (2 A, r0 = 0.85) gives K in [0.533, 1.467],
+     and the light-load 0.5 A OPs reach K = 2.07.  The shipped SISO
+     controller was never gated at those points; they are stability-only
+     corners here (mimo_system_model.md §7.3).
+
+G1.2  G22 DC gain vs K_enc*k_t*eta_dt*phi/(r_t*b_eff)
+  [PASS] G22(0) == hand formula over all OPs x 24 drive corners  (max rel err 4.719e-16)
+     nominal G22(0) = 1.4116 (m/s)/A, drive pole = -0.1505 rad/s
+
+G1.3  G12 DC coupling vs finite-difference of alpha(r, I_tot)
+  [PASS] G12(0)/(dI_bus/di_cmd) == d(alpha)/d(I_tot) finite difference  (max rel err 5.264e-10)
+     nominal d(alpha)/d(I_tot) = -4.166667e-02 share/A; G12(0) = -2.173395e-02 share/A_cmd
+
+G1.3b full-order model's DC d(alpha_hat)/d(I_load) vs the analytic formula
+  [PASS] truth model reproduces -dV0 r0(1-r0)/(k_d I_tot^2) endogenously (odd-in-dV0 part, <1.5%)  (max rel err 0.032% at (I_tot,r0,dV0,Cbus)=(5.0, 0.5, 0.4, 0.0005))
+  [PASS] residual dV0-independent coupling offset negligible (<3e-3 share/A)  (max |offset| = 2.41e-03 share/A at (I_tot,r0,Cbus)=(0.5, 0.3, 0.0005))
+
+G1.4  G21 (dr -> dv) of the full truth model, in band (w <= 100 rad/s)
+  [PASS] scaled ||G21||/||G22|| < 1% in band (full truth model)  (max ratio = 0.000e+00)
+     NOTE: this ratio is EXACTLY zero, and structurally so -- see
+     mimo_system_model.md §4.3.  The VESC runs a current loop, so at a
+     fixed i_cmd the delivered motor torque is independent of v_bus until
+     the duty rail is hit; dr moves v_bus by <= k_d*I_tot ~ 0.6 V about a
+     15.9 V bus, nowhere near that rail.  The gate therefore CONFIRMS the
+     modelling assumption rather than measuring a small residual.
+     informational: |dv_bus/dr|(DC) = 0.2002 V per unit r (0.441% of bus over the +-0.35 r span)
+
+G1.5  design plant vs full truth model, per channel, w <= 200 rad/s
+     G11 share       max in-band deviation =  0.934 %
+     G12 coupling    max in-band deviation =  0.713 %
+     G22 drive       max in-band deviation = 77.656 %
+  [FAIL] nominal per-channel deviation < 15%  (G11 share=0.93%, G12 coupling=0.71%, G22 drive=77.66%)
+  [FAIL] envelope over OP grid x dV0 x Cbus < 15%  (worst 77.66% on G22 at (I_tot,r0,dV0,Cbus)=(0.5, 0.3, 0.0, 3e-05))
+
+G1.6  Tier-1 corner sweep (10 OPs x 24 share x 24 drive = 5760)
+  [PASS] all Tier-1 corners well-posed and open-loop stable (Re(p) < 1e-6)  (4992/4992 feasible OK (768 clamped, skipped), worst Re(p) = -7.5238e-02 at (I_tot,r0,dV0,tauf,pole_f)=(0.5, 0.3, 0.0, 0.0008, 0.5))
+     runtime 0.8 s (0.16 ms/corner); 768 of 5760 skipped as clamped operating points
+
+RGA  relative gain array and coupling metrics
+  [PASS] RGA(0) = I exactly at dV0 = 0 corners  (max |RGA - I| = 0.00e+00)
+     max |RGA(0) - I| over dV0 = +-0.4 corners: 0.00e+00 at None
+     -> RGA is IDENTICALLY I for every corner: the design plant is
+        upper-triangular, and RGA(T) = I for ANY triangular T regardless
+        of the off-diagonal magnitude.  RGA is therefore BLIND to this
+        coupling and must not be used as the coupling metric here
+        (mimo_system_model.md §5).  The informative metrics are:
+        I_tot  r0    dV0    max|Gs12|/|Gs11|   max cond(Gs)
+          0.5  0.70  -0.4            16.1204      2.087e+04
+          0.5  0.30  +0.4            16.1204      2.087e+04
+          2.0  0.30  -0.4             2.8394      8.730e+02
+          2.0  0.70  +0.4             2.8394      8.730e+02
+          2.0  0.50  -0.4             2.4788      1.123e+03
+        ... 16 (OP, dV0) pairs; worst scaled coupling ratio 16.1204
+
+==============================================================================
+GATE                                                          RESULT
+------------------------------------------------------------------------------
+copied full_plant() reproduces the baseline model exactly     PASS
+G11 identical to the SISO plant at the OP-evaluated K (all O  PASS
+K envelope covered by the shipped [0.55, 1.45] set ON ITS ST  PASS
+G22(0) == hand formula over all OPs x 24 drive corners        PASS
+G12(0)/(dI_bus/di_cmd) == d(alpha)/d(I_tot) finite differenc  PASS
+truth model reproduces -dV0 r0(1-r0)/(k_d I_tot^2) endogenou  PASS
+residual dV0-independent coupling offset negligible (<3e-3 s  PASS
+scaled ||G21||/||G22|| < 1% in band (full truth model)        PASS
+nominal per-channel deviation < 15%                           FAIL
+envelope over OP grid x dV0 x Cbus < 15%                      FAIL
+all Tier-1 corners well-posed and open-loop stable (Re(p) <   PASS
+RGA(0) = I exactly at dV0 = 0 corners                         PASS
+==============================================================================
+FAILURES: nominal per-channel deviation < 15%; envelope over OP grid x dV0 x Cbus < 15%

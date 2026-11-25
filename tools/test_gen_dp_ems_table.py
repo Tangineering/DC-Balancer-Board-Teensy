@@ -1182,7 +1182,7 @@ def test_loss_map_free_demand_is_byte_identical_to_the_pre_round_model():
     i_aux = np.array([gen.scenario_drain_a(_LM_SCEN, t, 0.0) for t in times])
     f_coul = np.where(v > hil.V_STICTION, hil.F_COULOMB,
                       np.where(v < -hil.V_STICTION, -hil.F_COULOMB, 0.0))
-    p_mech = np.maximum(0.0, (hil.M_EFF * a + f_coul + hil.B_EFF * v) * v)
+    p_mech = np.maximum(0.0, (hil.EMS_DEMAND_M_EFF_KG * a + f_coul + hil.B_EFF * v) * v)
     vb = np.full(len(times), hil.V_BUS_DROOP_V0)
     for _ in range(4):
         it = p_mech / (hil.ETA_BOOST * vb) + i_aux
@@ -1204,7 +1204,7 @@ def test_the_loss_map_demand_satisfies_its_own_fixed_point_at_every_stage():
     i_aux = np.array([gen.scenario_drain_a(_LM_SCEN, t, 0.0) for t in times])
     f_coul = np.where(v > hil.V_STICTION, hil.F_COULOMB,
                       np.where(v < -hil.V_STICTION, -hil.F_COULOMB, 0.0))
-    p_mech = np.maximum(0.0, (hil.M_EFF * a + f_coul + hil.B_EFF * v) * v)
+    p_mech = np.maximum(0.0, (hil.EMS_DEMAND_M_EFF_KG * a + f_coul + hil.B_EFF * v) * v)
     g_oth = lm["g_node_other"]
     i_motor = p_mech / (hil.ETA_BOOST * v_bus)
     v_mot = ((v_bus - lm["rt_v_fwd"] - lm["rt_r_on"] * i_motor)
@@ -1462,9 +1462,9 @@ def test_the_compensated_road_load_mirrors_the_plants_own_two_arm_branch():
         if k_air == 0.0:
             f_c = np.where(v > hil.V_STICTION, hil.F_COULOMB,
                            np.where(v < -hil.V_STICTION, -hil.F_COULOMB, 0.0))
-            want = hil.M_EFF * a + f_c + hil.B_EFF * v
+            want = hil.EMS_DEMAND_M_EFF_KG * a + f_c + hil.B_EFF * v
         else:
-            want = hil.M_EFF * a + k_air * v * np.abs(v)
+            want = hil.EMS_DEMAND_M_EFF_KG * a + k_air * v * np.abs(v)
         # The force is not returned, so it is checked through the quantity that
         # is: the positive-power branch that becomes the bus draw.
         got_pos = np.maximum(0.0, want * v)

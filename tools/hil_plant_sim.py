@@ -327,8 +327,22 @@ MDAC_RES = 4095
 # Mechanical: from the fw v14 K_F force-axis correction — see
 # controller_design_MIMO/calibration/motor_id_20260815.md and CLAUDE.md's
 # fw v14 addendum.  m_eff was confirmed at 3.5 kg by that same round.
+# WQ-051 (2026-11-25): M_EFF adds the reflected motor-rotor term 0.048736 kg
+# (thesis R-001 hand-off, a scaling-rule stand-in) so the simulator runs the plant
+# the fw v38 drive law was designed on.  The last commit of this file at 3.5 kg is
+# f898813; the worked examples further down that quote 3.5 kg are left as written.
 # ─────────────────────────────────────────────────────────────────────────────
-M_EFF = 3.5          # kg      effective translational mass at the flywheel rim
+M_EFF = 3.54873559723 # kg    flywheel 3.5 kg plus the reflected rotor term (thesis VD-20, D-414)
+# Mass era of the archived DP/SDP tables and the HIL hydrogen bands (pre-R-001).
+# The plant simulator moved to 3.54873559723 kg in WQ-051; re-solving the EMS
+# tooling at the new mass is a separate queue item. Do not change without
+# regenerating tools/dp_tables/ and re-deriving the suite bands.
+# (WQ-051 orchestrator ruling, 2026-11-25.)  The ONE home of this constant: the
+# EMS demand-force models read it - derive_regen_windows() here,
+# gen_dp_ems_table.build_demand() and mpc_ems's stage demand - while Plant.step()
+# integrates M_EFF.  It lives in this module because derive_regen_windows() does
+# and gen_dp_ems_table / mpc_ems already import this module.
+EMS_DEMAND_M_EFF_KG = 3.5
 K_F = 0.7538         # N/A     motor current -> tractive force (PHI 6.86, r_tire 0.033 m)
 F_COULOMB = 2.00     # N       thermal Coulomb friction (2.00 +/- 0.42 N)
 B_EFF = 0.534        # N*s/m   viscous drag
@@ -3623,7 +3637,7 @@ def derive_regen_windows(profile, drag_mode=None,
     f_level = -float(i_margin) * float(i_active_a) * K_F
 
     def force_at(t0, v0, a, t):
-        return M_EFF * a + f_road(v0 + a * (t - t0))
+        return EMS_DEMAND_M_EFF_KG * a + f_road(v0 + a * (t - t0))
 
     def cross(t0, v0, a, t_in, t_out):
         """The time between `t_in` (force < f_level) and `t_out` (force >=

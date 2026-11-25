@@ -101,8 +101,11 @@ R_FLY   = 0.0762        # m      flywheel ROLLING radius (3.00 in, MEASURED 2026
                         #        own radius is the rolling radius (coupling resolved
                         #        2026-08-16 as surface/roller), so v is flywheel SURFACE
                         #        speed.  ENCODER PITCH / INERTIA chain only.
-M_EFF   = 3.5           # kg     equivalent linear inertia of the flywheel assembly
+M_EFF   = 3.54873559723 # kg     flywheel 3.5 kg plus the reflected rotor term 0.048736 kg (thesis VD-20, D-414)
                         #        (MEASURED: J = 0.0203 kg*m^2 at R_FLY; J/R_FLY^2 = 3.50 kg).
+                        #        ROTOR TERM (WQ-051, 2026-11-25): + eta*J_rotor*(g_r/R_w)^2 = 0.048736 kg,
+                        #        the thesis scaling-rule stand-in (D-414), not a measurement; full
+                        #        precision of bench_identified_plant().m_eff (thesis D-466).
                         #        CONFIRMED 2026-08-16c: the 1.6-2.4 kg inferences were F/a
                         #        fits made through the understated force axis; the x1.669
                         #        correction moves them back onto ~3.5 kg.

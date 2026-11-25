@@ -1,0 +1,44 @@
+
+==============================================================================
+1. SCALED DESIGN PLANT
+==============================================================================
+physical plant : 10 states, 2x2
+De = diag[0.05 0.5 ]   Du = diag[ 0.35 20.  ]
+G_phys(0) =
+ [[ 1.      -0.02173]
+ [ 0.       1.41159]]
+Gs(0)     =
+ [[ 7.      -8.69358]
+ [ 0.      56.46362]]
+RGA(Gs(0)) =
+ [[ 1. -0.]
+ [ 0.  1.]]
+  [info] plant DC condition number (scaled)   (cond = 8.260)
+  [PASS] scaled plant is strictly proper
+  [PASS] scaled plant DC gains are O(1)   (|diag| = [ 7.      56.46362], max|G| = 56.464)
+  [PASS] coupling present at the design OP (dV0 = +0.2 V)   (Gs(0)[0,1] = -8.69358)
+  [PASS] G21 = 0 structurally   (0.00e+00)
+
+==============================================================================
+2. BLOCK-DIAGONAL MIXED-SENSITIVITY WEIGHTS
+==============================================================================
+Wp: 2 states  (share lf 1e4@40.0, drive lf 1e4@24.0)
+Wd: 2 states   Wu: 2 states
+  [PASS] Wu.D full rank (D12 rank condition)   (rank = 2, D = diag[20. 20.])
+  [PASS] Wp strictly proper (D11 = 0)
+
+==============================================================================
+3. DGKF TWO-RICCATI H-INF SYNTHESIS
+==============================================================================
+Traceback (most recent call last):
+  File "controller_design_MIMO\synthesize_mimo_controller.py", line 300, in <module>
+    g_share = siso_gamma(G11s, Wp_share1, makeweight(*SHARE_W['wd']), makeweight(*SHARE_W['wu']))
+  File "controller_design_MIMO\synthesize_mimo_controller.py", line 289, in siso_gamma
+    _, g_ach, _, _, _ = synth_refined(P1, iters=10)
+                        ~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "controller_design_MIMO\synthesize_mimo_controller.py", line 268, in synth_refined
+    K0, gu0, go0, nz0, info0 = hinfsyn_dgkf(P)
+                               ~~~~~~~~~~~~^^^
+  File "controller_design_MIMO\hinf_mimo.py", line 516, in hinfsyn_dgkf
+    raise RuntimeError("central controller failed the a-posteriori gate — formula/conditioning issue")
+RuntimeError: central controller failed the a-posteriori gate — formula/conditioning issue
