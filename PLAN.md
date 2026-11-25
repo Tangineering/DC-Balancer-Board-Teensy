@@ -1895,3 +1895,15 @@ the following issues, all fixed (user-approved where they touched "What NOT to c
   `-DBENCH_TEST=1` build). Caution: invoking `mingw32-make` from PowerShell can silently reuse
   stale binaries (the recipe's `PATH=` prefix doesn't resolve there) — build from an MSYS2 shell,
   or run g++ directly and check the executables' timestamps.
+
+## WQ-055 Loop Period Tracking (2026-11-25, fw v38 revision)
+
+This block amends the §9b `S` row. The State-98 `S` status dump (`printTestStatus()`) now prints a
+"Loop timing" section after the ADC lines: `loopLast` (`loopPeriodLast_us`, the last completed
+`loop()` period), `loopMax` (`loopPeriodMaxSinceRecord_us`, the maximum since the window was last taken; the
+boot maximum until BLG v10 takes the window), `loopSeq`, `driveTickLast` (`driveTickLast_us`, the
+interval between the last two drive-law executions, beside the nominal `MOTOR_CTRL_PERIOD_US`) and
+`telemAvg` (`telemSendAvg_us`, the 50-interval boxcar mean of the telemetry send interval, with the
+number of intervals in the window). The dump reads these values without consuming the BLG maximum
+window. The dump is a long blocking print, so its own print time enters the next loop period. Field definitions and the BLG v10 / telemetry v5 placement hand-off:
+`docs/loop_period_tracking.md`.

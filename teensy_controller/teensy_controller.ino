@@ -11,6 +11,11 @@
  *   the default 0 the build is fw v38 bit-for-bit (FW_VERSION 38). A flashed build with 1 needs
  *   its own FW_VERSION. Record: docs/drive_ff_prototype.md, controller_design_MIMO/drive_ff_study.py.
  *
+ * fw v38 REV (WQ-055, 2026-11-25; FW_VERSION stays 38, D-131) - LOOP-PERIOD AND TELEMETRY-INTERVAL
+ *   TRACKING (D-130). Instrumentation only: loopStatsOnLoopStart() first in loop(), driveTickOnExecute()
+ *   at each drive-law execution, telemAvgOnSend() before each send, a 'S' dump "Loop timing" section.
+ *   No gate, control output, wire (v4 / 58 B), BLG (v9) or HIL-frame change. docs/loop_period_tracking.md.
+ *
  * fw v38 (2026-11-20, PENDING FLASH) - THE C-04 DRIVE LAW (thesis decision D-353 Final Drive Law).
  *   The only change is the generated drive_controller_coeffs.h; no Run-path code, pin, wire, BLG
  *   or frame change. controller_design_MIMO/synthesize_drive_siso.py now uses the normalized
@@ -3763,9 +3768,10 @@ static_assert(ENC_VEL_CORROB_MIN_MPS <= ENC_ADAPT_ARM_MPS,
 // last commanded value — which is the correct zero-order-hold behaviour for all three.
 //
 // TODO(calibrate): these are first-cut values chosen to sit clear of the UART floor and to leave
-// detectFaults() headroom, NOT measured. Profile the real loop period on hardware (no loop-period
-// instrumentation exists yet) and revisit. Raising MOTOR_CTRL_PERIOD_US below ~800 µs re-introduces
-// the UART backpressure described above.
+// detectFaults() headroom, NOT measured. Profile the real loop period on hardware (WQ-055 added the
+// instrument: the "Loop-period and drive-tick tracking" block below, read by the State-98 'S' dump
+// and, from BLG v10 / telemetry v5, by the logs; docs/loop_period_tracking.md) and revisit.
+// Raising MOTOR_CTRL_PERIOD_US below ~800 µs re-introduces the UART backpressure described above.
 #define MOTOR_CTRL_PERIOD_US    2000u   // 500 Hz — well clear of the ~781 µs UART frame floor
 #define CHARGING_CTRL_PERIOD_US 20000u  //  50 Hz — matches the Ag105 I2C poll cadence
 #define POWER_BAL_PERIOD_US     1000u   //  1 kHz — the rate youlaController_Power() is designed for
@@ -3800,6 +3806,115 @@ void resetControlRateLimiters() {
     // sample — otherwise the run's opening transient (the most interesting part of a step test)
     // could fall in a leftover window of up to one full period.
     rl_log_last      = now - POWER_BAL_PERIOD_US;
+}
+
+// ── Loop-period and drive-tick tracking (WQ-055, D-130 Loop Period Tracking) ──────────────────
+// Instrumentation only: nothing in the control, fault, sequencing or wire path reads these values,
+// so no gate period, control output, telemetry byte or BLG byte changes with this block. Field
+// definitions, units, saturation and reset semantics: docs/loop_period_tracking.md. The record and
+// packet placement belong to WQ-005 BLG Version 10 and WQ-011 Telemetry Protocol V5.
+//
+// Every update is O(1): no blocking call, no Serial print, no card I/O. The update functions take
+// the micros() value as a parameter so the host tests can script the timebase; the call sites pass
+// micros() read at the event itself (the actual execution time, never a scheduled deadline). All interval
+// arithmetic is unsigned 32-bit subtraction, so a micros() wrap (every ~71.6 min) is harmless.
+// Every u16 period SATURATES at 65535 us (it never wraps), so a stall reads as "at least 65.5 ms"
+// rather than as a short period.
+#define LOOP_STAT_U16_MAX   65535u
+#define TELEM_AVG_WINDOW    50u     // send intervals in the telemetry boxcar (about 1.05 s)
+
+static inline uint16_t loopStatSatU16(uint32_t v) {
+    return (v > LOOP_STAT_U16_MAX) ? (uint16_t)LOOP_STAT_U16_MAX : (uint16_t)v;
+}
+
+// Loop period: the micros() interval between two successive loop() starts, i.e. the full duration
+// of the PREVIOUS iteration. Published at the start of the iteration that follows it.
+uint16_t loopPeriodLast_us          = 0;     // last completed loop period; 0 until two loop starts
+uint16_t loopPeriodMaxSinceRecord_us = 0;    // max completed period since the last take (below)
+uint8_t  loopSeq                    = 0;     // +1 at every loop() start, wraps 255 -> 0
+uint32_t loopStartPrev_us           = 0;     // micros() at the previous loop() start
+bool     loopStartHavePrev          = false; // false until the first loop() start (no bogus period)
+
+// Drive tick: the micros() interval between two successive drive-law executions, i.e. two
+// successive passes of the motorControlGated() gate into motorControl() (the only caller of
+// motorControl()). The manual-current writers that share rl_motor_last ('A', 'T', 'W' and the
+// Idle/bring-up 0 A flushes) are NOT drive-law executions and are not counted. A pause in the
+// drive law (Idle, a profile stop) is not special-cased: the first execution after it reports the
+// pause, saturated at 65535 us.
+uint16_t driveTickLast_us           = 0;     // last drive-law interval; 0 until two executions
+uint32_t driveTickPrev_us           = 0;
+bool     driveTickHavePrev          = false;
+
+// Telemetry interval: boxcar mean of the micros() intervals between the last TELEM_AVG_WINDOW
+// successive sendTelemetry() calls from loop(). Held as a ring of the last TELEM_AVG_WINDOW + 1
+// send timestamps, so the mean is (newest - oldest) / (stored - 1): exact, O(1), no running-sum
+// drift. Before the ring fills it is the mean over the sends so far; 0 before two sends.
+uint32_t telemSendTs_us[TELEM_AVG_WINDOW + 1] = {0};
+static_assert(TELEM_AVG_WINDOW + 1u <= 255u, "telemSendTsHead/telemSendTsCount are u8");
+uint8_t  telemSendTsHead            = 0;     // index the NEXT timestamp is written to
+uint8_t  telemSendTsCount           = 0;     // stored timestamps, 0 .. TELEM_AVG_WINDOW + 1
+uint16_t telemSendAvg_us            = 0;     // the telemetry v5 field (WQ-011 places it)
+
+// Called first in loop(). Publishes the period of the iteration that has just ended.
+void loopStatsOnLoopStart(uint32_t now_us) {
+    if (loopStartHavePrev) {
+        uint16_t p = loopStatSatU16(now_us - loopStartPrev_us);
+        loopPeriodLast_us = p;
+        if (p > loopPeriodMaxSinceRecord_us) loopPeriodMaxSinceRecord_us = p;
+    }
+    loopStartPrev_us  = now_us;
+    loopStartHavePrev = true;
+    loopSeq++;   // u8, wraps by design; consumers difference it modulo 256
+}
+
+// Returns the maximum completed loop period since the previous call and restarts the window.
+// WQ-005 BLG Version 10 calls this once per record, from the sampler, at record time. It is not
+// wired into any record yet. Readers that must not consume the window (the 'S' dump) read
+// loopPeriodMaxSinceRecord_us directly.
+uint16_t loopStatsTakeMaxForRecord() {
+    uint16_t m = loopPeriodMaxSinceRecord_us;
+    loopPeriodMaxSinceRecord_us = 0;
+    return m;
+}
+
+// Called at each drive-law execution, before motorControl() runs.
+void driveTickOnExecute(uint32_t now_us) {
+    if (driveTickHavePrev) driveTickLast_us = loopStatSatU16(now_us - driveTickPrev_us);
+    driveTickPrev_us  = now_us;
+    driveTickHavePrev = true;
+}
+
+// Called immediately before each sendTelemetry() in loop().
+void telemAvgOnSend(uint32_t now_us) {
+    telemSendTs_us[telemSendTsHead] = now_us;
+    telemSendTsHead = (uint8_t)((telemSendTsHead + 1u) % (TELEM_AVG_WINDOW + 1u));
+    if (telemSendTsCount < TELEM_AVG_WINDOW + 1u) telemSendTsCount++;
+    if (telemSendTsCount < 2u) { telemSendAvg_us = 0; return; }
+    // Oldest stored timestamp: when the ring is full it sits at the head (the slot overwritten
+    // next); before that, the ring has been filled from index 0 with no wrap.
+    uint8_t  oldestIdx = (telemSendTsCount == TELEM_AVG_WINDOW + 1u) ? telemSendTsHead : 0u;
+    uint32_t span      = now_us - telemSendTs_us[oldestIdx];
+    uint32_t n         = (uint32_t)telemSendTsCount - 1u;
+    // Rounded to the nearest us; 64-bit so a span near 2^32 cannot wrap in the rounding add.
+    uint64_t avg       = ((uint64_t)span + n / 2u) / n;
+    telemSendAvg_us    = (avg > LOOP_STAT_U16_MAX) ? (uint16_t)LOOP_STAT_U16_MAX : (uint16_t)avg;
+}
+
+// Boot state of every field above. The firmware relies on static initialisation and never calls
+// this; it is the reset seam for the host tests (reset_test_state()).
+void resetLoopPeriodStats() {
+    loopPeriodLast_us           = 0;
+    loopPeriodMaxSinceRecord_us = 0;
+    loopSeq                     = 0;
+    loopStartPrev_us            = 0;
+    loopStartHavePrev           = false;
+    driveTickLast_us            = 0;
+    driveTickPrev_us            = 0;
+    driveTickHavePrev           = false;
+    for (uint32_t i = 0; i < TELEM_AVG_WINDOW + 1u; i++) telemSendTs_us[i] = 0;
+    telemSendTsHead             = 0;
+    telemSendTsCount            = 0;
+    telemSendAvg_us             = 0;
 }
 
 // (The rate-gated wrappers motorControlGated()/chargingControlGated()/powerBalanceGated() are
@@ -6811,6 +6926,10 @@ void setup() {
 // MAIN LOOP
 // ═════════════════════════════════════════════════════════════════════════════
 void loop() {
+    // WQ-055: loop-period instrumentation. FIRST, so the measured interval spans one whole
+    // iteration (sensors through the telemetry gate). O(1), no I/O; it publishes the period of
+    // the iteration that has just ended and advances loopSeq.
+    loopStatsOnLoopStart(micros());
     updateSensors();
     computeDerivedSignals();
     detectFaults();
@@ -6856,6 +6975,9 @@ void loop() {
     static uint32_t lastSend = 0;
     if (millis() - lastSend > 20) {
         pollAg105();        // refresh I_charge and ag105_status_raw from I2C
+        // WQ-055: stamped AFTER the I2C poll and immediately before the send, so the boxcar
+        // measures send-to-send intervals (pollAg105()'s variable I2C time does not enter it).
+        telemAvgOnSend(micros());
         sendTelemetry();
         //printToTerminal();
         lastSend = millis();
@@ -12331,6 +12453,22 @@ void printTestStatus() {
     Serial.print("I_fc=");   Serial.print(I_fc,   3); Serial.print("A  ");
     Serial.print("I_batt="); Serial.println(I_batt, 3);
     Serial.print("I_charge="); Serial.print(I_charge, 3); Serial.println("A (Ag105 I2C)");
+    // ── Loop timing (WQ-055, docs/loop_period_tracking.md) ────────────────────────────────────
+    // Read-only peek: the dump does NOT call loopStatsTakeMaxForRecord(), so it never steals the
+    // BLG sampler's window. Until BLG v10 takes the window, nothing resets it, so loopMax is the
+    // boot maximum. This dump is itself a long blocking print, so its own print time enters the
+    // NEXT loop period (and loopMax); read loopLast from a dump, not the iteration after one.
+    Serial.println("--- Loop timing ---");
+    Serial.print("loopLast=");     Serial.print(loopPeriodLast_us);
+    Serial.print("us  loopMax=");  Serial.print(loopPeriodMaxSinceRecord_us);
+    Serial.print("us (boot max until BLG v10 takes the window; this dump enters the next period)  loopSeq=");
+    Serial.println((unsigned)loopSeq);
+    Serial.print("driveTickLast="); Serial.print(driveTickLast_us);
+    Serial.print("us (nominal ");  Serial.print((unsigned)MOTOR_CTRL_PERIOD_US);
+    Serial.print("us)  telemAvg="); Serial.print(telemSendAvg_us);
+    Serial.print("us over ");      Serial.print((unsigned)(telemSendTsCount ? telemSendTsCount - 1u : 0u));
+    Serial.print("/");             Serial.print((unsigned)TELEM_AVG_WINDOW);
+    Serial.println(" sends");
     // ── Encoder (fw v8) ───────────────────────────────────────────────────────────────────────
     // Added because `v_actual` was the ONLY encoder observable and it collapses three distinct
     // failures into one 0.000. The sensors are hardwired to power (2026-08-16 bodge), so the
@@ -13230,7 +13368,17 @@ void motorControl() {
 // Rate-gated wrappers — see the "Control-loop rate limiting" block for the periods and rationale.
 // A skipped call is a zero-order hold: the VESC latches the last setCurrent(), the MDACs hold their
 // last written codes, and the PI integrators keep their own sampleTime gating, so nothing decays.
-void motorControlGated()    { if (rateLimitDue(rl_motor_last,    MOTOR_CTRL_PERIOD_US))    motorControl(); }
+// WQ-055: driveTickOnExecute() is stamped with its OWN micros() read, the actual execution time.
+// It must never be fed a scheduled deadline such as rl_motor_last: WQ-050 Exact Drive Tick may move
+// rl_motor_last to a deadline schedule or an IntervalTimer, and the interval would then always read
+// 2000 us and hide the jitter this instrument exists to measure. If the drive law moves into an
+// ISR, driveTickOnExecute() moves with it. Instrumentation only: the gate and the law are unchanged.
+void motorControlGated()    {
+    if (rateLimitDue(rl_motor_last, MOTOR_CTRL_PERIOD_US)) {
+        driveTickOnExecute(micros());
+        motorControl();
+    }
+}
 void chargingControlGated() { if (rateLimitDue(rl_charging_last, CHARGING_CTRL_PERIOD_US)) chargingControl(); }
 void powerBalanceGated()    { if (rateLimitDue(rl_power_last,    POWER_BAL_PERIOD_US))     powerBalance(); }
 

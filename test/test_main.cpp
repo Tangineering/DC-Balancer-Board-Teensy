@@ -531,6 +531,8 @@ static void reset_test_state() {
     rl_log_last       = 0;   // resetControlRateLimiters() above already back-dated it; explicit
                              // here so the group documents every logger global it owns
     resetControlRateLimiters();
+    // WQ-055: loop-period / drive-tick / telemetry-interval instrumentation back to boot values.
+    resetLoopPeriodStats();
 }
 
 // ── Encoder-defect harness, REGRESSION mode (WORK_QUEUE 7d item 2a) ──────────────────────────
@@ -28089,6 +28091,347 @@ static void test_j_hil_link_gating() {
 }
 #endif
 
+// ═══════════════════════════════════════════════════════════════════════════════════════════
+// WQ-055 Loop Period Tracking: loop-period statistics, loop sequence counter, drive tick and the
+// telemetry-interval boxcar. Instrumentation only; these tests pin the arithmetic and the call
+// sites. Compiled in every build and run from both the bench and the production/HIL lists.
+// ═══════════════════════════════════════════════════════════════════════════════════════════
+
+// (1) Steady 1136 us loop, including across a micros() wrap.
+static void test_wq055_loop_period_steady() {
+    test_group("WQ-055: steady 1136 us loop - last, max and sequence (incl. micros() wrap)");
+    reset_test_state();
+    check(loopPeriodLast_us == 0 && loopPeriodMaxSinceRecord_us == 0 && loopSeq == 0 &&
+          !loopStartHavePrev, "(1) boot values after reset: all zero, no previous start");
+
+    uint32_t t = 100000u;
+    loopStatsOnLoopStart(t);
+    for (int i = 1; i <= 10; i++) {
+        t += 1136u;
+        loopStatsOnLoopStart(t);
+        check(loopPeriodLast_us == 1136u, "(1) last == 1136 us");
+        check(loopPeriodMaxSinceRecord_us == 1136u, "(1) max == 1136 us");
+        check(loopSeq == (uint8_t)(i + 1), "(1) loopSeq counts one per call");
+    }
+
+    // Across the 32-bit wrap: start 2000 us before 0xFFFFFFFF, step through the wrap.
+    reset_test_state();
+    t = 0xFFFFFFFFu - 2000u;
+    loopStatsOnLoopStart(t);
+    bool allOk = true;
+    for (int i = 0; i < 6; i++) {
+        t += 1136u;                        // unsigned: wraps through zero on the 2nd step
+        loopStatsOnLoopStart(t);
+        if (loopPeriodLast_us != 1136u || loopPeriodMaxSinceRecord_us != 1136u) allOk = false;
+    }
+    check(allOk, "(1) period stays exactly 1136 us on every step across the micros() wrap");
+    check(t < 10000u, "(1) (setup) the timebase did wrap through zero");
+}
+
+// (2) Jittered sequence.
+static void test_wq055_loop_period_jitter() {
+    test_group("WQ-055: jittered loop periods - last and running max after each step");
+    reset_test_state();
+    const uint32_t gaps[]   = {1100u, 1180u, 1136u, 1500u, 1120u, 900u};
+    const uint16_t maxes[]  = {1100u, 1180u, 1180u, 1500u, 1500u, 1500u};
+    uint32_t t = 5000u;
+    loopStatsOnLoopStart(t);
+    for (int i = 0; i < 6; i++) {
+        t += gaps[i];
+        loopStatsOnLoopStart(t);
+        check(loopPeriodLast_us == (uint16_t)gaps[i], "(2) last equals the step just completed");
+        check(loopPeriodMaxSinceRecord_us == maxes[i], "(2) max is the running maximum");
+    }
+    check(loopSeq == 7, "(2) seven loop starts counted");
+    check(loopStatsTakeMaxForRecord() == 1500u, "(2) take returns the window maximum");
+    check(loopPeriodLast_us == 900u, "(2) take does not disturb the last period");
+}
+
+// (3) One long loop saturates and the take resets the window.
+static void test_wq055_loop_period_long_loop_and_take() {
+    test_group("WQ-055: one long loop saturates at 65535 us; take returns it and restarts the window");
+    reset_test_state();
+    uint32_t t = 1000u;
+    loopStatsOnLoopStart(t);
+    t += 1136u;  loopStatsOnLoopStart(t);
+    t += 70000u; loopStatsOnLoopStart(t);                 // 70 ms stall
+    check(loopPeriodLast_us == 65535u, "(3) a 70000 us loop reads 65535 (saturated, not wrapped)");
+    check(loopPeriodMaxSinceRecord_us == 65535u, "(3) max holds the saturated value");
+    t += 65536u; loopStatsOnLoopStart(t);                 // exactly one past the u16 range
+    check(loopPeriodLast_us == 65535u, "(3) 65536 us saturates (would wrap to 0 if truncated)");
+    t += 65535u; loopStatsOnLoopStart(t);
+    check(loopPeriodLast_us == 65535u, "(3) 65535 us reads 65535");
+    t += 5000000u; loopStatsOnLoopStart(t);
+    check(loopPeriodLast_us == 65535u, "(3) a 5 s stall still reads 65535");
+
+    check(loopStatsTakeMaxForRecord() == 65535u, "(3) take returns the saturated maximum");
+    check(loopPeriodMaxSinceRecord_us == 0, "(3) take resets the window");
+    check(loopStatsTakeMaxForRecord() == 0, "(3) a second take with no loops in between returns 0");
+    t += 1200u; loopStatsOnLoopStart(t);
+    t += 1136u; loopStatsOnLoopStart(t);
+    check(loopStatsTakeMaxForRecord() == 1200u, "(3) next take covers only the later loops");
+}
+
+// (4) + (5) First-loop rule and sequence wrap.
+static void test_wq055_first_loop_and_seq_wrap() {
+    test_group("WQ-055: first loop() start records no period; loopSeq wraps 255 -> 0");
+    reset_test_state();
+    loopStatsOnLoopStart(123456u);
+    check(loopPeriodLast_us == 0 && loopPeriodMaxSinceRecord_us == 0,
+          "(4) first call records no period (no bogus interval from the zero-initialised prev)");
+    check(loopSeq == 1, "(4) but loopSeq still increments");
+    check(loopStartHavePrev && loopStartPrev_us == 123456u, "(4) and the start is remembered");
+
+    // A first call at a large timestamp must not read as a huge period either.
+    reset_test_state();
+    loopStatsOnLoopStart(0xFFFFFF00u);
+    check(loopPeriodLast_us == 0 && loopPeriodMaxSinceRecord_us == 0,
+          "(4) first call at a timestamp near the wrap records nothing");
+
+    reset_test_state();
+    uint32_t t = 0;
+    bool seqOk = true;
+    for (int i = 1; i <= 300; i++) {
+        loopStatsOnLoopStart(t);
+        t += 1136u;
+        if (loopSeq != (uint8_t)(i & 0xFF)) seqOk = false;
+        if (i == 255 && loopSeq != 255) seqOk = false;
+        if (i == 256 && loopSeq != 0)   seqOk = false;
+        if (i == 257 && loopSeq != 1)   seqOk = false;
+    }
+    check(seqOk, "(5) loopSeq == call count mod 256 over 300 calls (255 -> 0 at the 256th)");
+}
+
+// (6) Drive tick.
+static void test_wq055_drive_tick() {
+    test_group("WQ-055: drive tick - zero until second execution, saturation, changes only at the gate");
+    reset_test_state();
+    driveTickOnExecute(1000u);
+    check(driveTickLast_us == 0 && driveTickHavePrev, "(6) first execution: still 0");
+    driveTickOnExecute(3000u);
+    check(driveTickLast_us == 2000u, "(6) second execution: the interval");
+    driveTickOnExecute(3000u + 150000u);
+    check(driveTickLast_us == 65535u, "(6) a 150 ms pause saturates at 65535");
+    driveTickOnExecute(0xFFFFFFFFu - 500u);
+    driveTickOnExecute(1500u);   // wrapped
+    check(driveTickLast_us == 2001u, "(6) interval is wrap-safe (2001 us across the wrap)");
+
+    // Through motorControlGated(): changes only when the gate fires.
+    reset_test_state();
+    mainState = 1;
+    g_mock_micros = 50000u;
+    rl_motor_last = g_mock_micros - MOTOR_CTRL_PERIOD_US;     // gate open
+    motorControlGated();
+    check(rl_motor_last == 50000u && driveTickHavePrev && driveTickPrev_us == 50000u &&
+          driveTickLast_us == 0, "(6) gate fired (first): prev stamped with rl_motor_last, last still 0");
+    g_mock_micros = 50000u + MOTOR_CTRL_PERIOD_US - 1u;       // gate closed
+    motorControlGated();
+    check(driveTickPrev_us == 50000u && driveTickLast_us == 0 && rl_motor_last == 50000u,
+          "(6) gate did NOT fire (period - 1 us): drive tick untouched");
+    g_mock_micros = 50000u + MOTOR_CTRL_PERIOD_US;            // gate fires at exactly one period
+    motorControlGated();
+    check(driveTickLast_us == MOTOR_CTRL_PERIOD_US && driveTickPrev_us == 52000u,
+          "(6) gate fired at exactly one period: last == MOTOR_CTRL_PERIOD_US");
+    g_mock_micros += 2500u;                                    // late gate: jittered tick
+    motorControlGated();
+    check(driveTickLast_us == 2500u, "(6) a late gate reports the real interval (2500 us)");
+    g_mock_micros += 100u;
+    motorControlGated();
+    check(driveTickLast_us == 2500u, "(6) closed gate leaves it at 2500 us");
+    g_mock_micros += 200000u;
+    motorControlGated();
+    check(driveTickLast_us == 65535u, "(6) a 200 ms gap saturates through the real gate");
+}
+
+// (6b) Negative: a State-1 zero-current flush moves rl_motor_last but is not a drive-law execution.
+static void test_wq055_drive_tick_ignores_state1_flush() {
+    test_group("WQ-055: the State-1 0 A flush shares rl_motor_last but does not stamp the drive tick");
+    reset_test_state();
+    mainState = 1;
+    g_mock_millis = 7000000u;
+    g_mock_micros = 7000000u * 1000u;
+    rl_motor_last = g_mock_micros - 10u * MOTOR_CTRL_PERIOD_US;
+    const uint32_t before = rl_motor_last;
+    loop();                                     // State 1: rateLimitDue(rl_motor_last) + setCurrent(0)
+    check(rl_motor_last != before, "(6b) (setup) the State-1 flush gate fired and moved rl_motor_last");
+    check(!driveTickHavePrev && driveTickLast_us == 0 && driveTickPrev_us == 0,
+          "(6b) drive tick untouched by the State-1 flush");
+    g_mock_micros += 3u * MOTOR_CTRL_PERIOD_US;
+    loop();
+    check(!driveTickHavePrev && driveTickLast_us == 0, "(6b) still untouched on a second flush");
+}
+
+// (6c) The drive tick reads its own micros() at the gate, independent of rl_motor_last.
+static void test_wq055_drive_tick_uses_micros_delta() {
+    test_group("WQ-055: drive tick records the micros() delta between gate fires");
+    reset_test_state();
+    mainState = 1;
+    g_mock_micros = 400000u;
+    rl_motor_last = g_mock_micros - MOTOR_CTRL_PERIOD_US;
+    motorControlGated();                                       // first fire at 400000
+    rl_motor_last = g_mock_micros - 5u * MOTOR_CTRL_PERIOD_US; // rewrite the gate stamp
+    g_mock_micros += 3000u;
+    motorControlGated();                                       // fires at 403000
+    check(driveTickLast_us == 3000u, "(6c) interval is the mock-micros delta between fires (3000 us)");
+    check(driveTickPrev_us == 403000u, "(6c) prev holds the micros() of the latest fire");
+}
+
+// (10) resetLoopPeriodStats() completeness.
+static void test_wq055_reset_completeness() {
+    test_group("WQ-055: resetLoopPeriodStats() restores every field to its boot value");
+    reset_test_state();
+    loopPeriodLast_us = 11; loopPeriodMaxSinceRecord_us = 12; loopSeq = 13;
+    loopStartPrev_us = 14; loopStartHavePrev = true;
+    driveTickLast_us = 15; driveTickPrev_us = 16; driveTickHavePrev = true;
+    for (uint32_t i = 0; i < TELEM_AVG_WINDOW + 1u; i++) telemSendTs_us[i] = 100u + i;
+    telemSendTsHead = 7; telemSendTsCount = 9; telemSendAvg_us = 21;
+    resetLoopPeriodStats();
+    bool ringZero = true;
+    for (uint32_t i = 0; i < TELEM_AVG_WINDOW + 1u; i++) if (telemSendTs_us[i] != 0) ringZero = false;
+    check(loopPeriodLast_us == 0 && loopPeriodMaxSinceRecord_us == 0 && loopSeq == 0 &&
+          loopStartPrev_us == 0 && !loopStartHavePrev, "(10) loop-period fields at boot values");
+    check(driveTickLast_us == 0 && driveTickPrev_us == 0 && !driveTickHavePrev,
+          "(10) drive-tick fields at boot values");
+    check(ringZero && telemSendTsHead == 0 && telemSendTsCount == 0 && telemSendAvg_us == 0,
+          "(10) telemetry ring, head, count and average at boot values");
+}
+
+// (7) Telemetry-interval boxcar.
+static void test_wq055_telemetry_average() {
+    test_group("WQ-055: telemetry send-interval average - warm-up, rounding, saturation, boxcar");
+    reset_test_state();
+    telemAvgOnSend(1000u);
+    check(telemSendAvg_us == 0 && telemSendTsCount == 1, "(7) 0 with a single send");
+    telemAvgOnSend(1021u);
+    check(telemSendAvg_us == 21u, "(7) two sends: the one interval");
+    telemAvgOnSend(1021u + 23u);
+    check(telemSendAvg_us == 22u, "(7) three sends: mean of 21 and 23 = 22 (partial window)");
+    telemAvgOnSend(1021u + 23u + 20u);
+    check(telemSendAvg_us == 21u && telemSendTsCount == 4, "(7) four sends: (21+23+20)/3 = 21.33 -> 21");
+
+    // Rounding (nearest, half up): span 5 over 2 intervals = 2.5 -> 3; 7/3 = 2.33 -> 2; 8/3 = 2.67 -> 3.
+    reset_test_state(); telemAvgOnSend(0); telemAvgOnSend(2); telemAvgOnSend(5);
+    check(telemSendAvg_us == 3u, "(7) rounding: 5/2 = 2.5 -> 3");
+    reset_test_state(); telemAvgOnSend(0); telemAvgOnSend(3); telemAvgOnSend(5); telemAvgOnSend(7);
+    check(telemSendAvg_us == 2u, "(7) rounding: 7/3 = 2.33 -> 2");
+    reset_test_state(); telemAvgOnSend(0); telemAvgOnSend(3); telemAvgOnSend(5); telemAvgOnSend(8);
+    check(telemSendAvg_us == 3u, "(7) rounding: 8/3 = 2.67 -> 3");
+
+    // Saturation.
+    reset_test_state(); telemAvgOnSend(0); telemAvgOnSend(100000u);
+    check(telemSendAvg_us == 65535u, "(7) a 100 ms interval saturates at 65535");
+    reset_test_state(); telemAvgOnSend(0); telemAvgOnSend(0x80000000u);
+    check(telemSendAvg_us == 65535u, "(7) a ~2^31 us span saturates (64-bit rounding add, no wrap)");
+    reset_test_state(); telemAvgOnSend(0); telemAvgOnSend(65535u);
+    check(telemSendAvg_us == 65535u, "(7) exactly 65535 reads 65535");
+    reset_test_state(); telemAvgOnSend(0); telemAvgOnSend(65536u);
+    check(telemSendAvg_us == 65535u, "(7) an exact 65536 us average saturates to 65535 (not wrapped to 0)");
+    reset_test_state(); telemAvgOnSend(0); telemAvgOnSend(0x7FFFFFFFu); telemAvgOnSend(0xFFFFFFFEu);
+    check(telemSendAvg_us == 65535u,
+          "(7) n=2 with a span of 0xFFFFFFFE saturates (a 32-bit rounding add would wrap)");
+
+    // Full-window boxcar: 51 timestamps at 20000 us, then 50 more at 10000 us.
+    reset_test_state();
+    uint32_t t = 0xFFFFF000u;        // also crosses the micros() wrap
+    telemAvgOnSend(t);
+    for (int i = 0; i < 50; i++) { t += 20000u; telemAvgOnSend(t); }
+    check(telemSendTsCount == TELEM_AVG_WINDOW + 1u, "(7) ring full after 51 sends");
+    check(telemSendAvg_us == 20000u, "(7) full window of 20000 us intervals averages 20000");
+    t += 20000u; telemAvgOnSend(t);
+    check(telemSendAvg_us == 20000u && telemSendTsCount == TELEM_AVG_WINDOW + 1u,
+          "(7) 52nd send: still 20000, count capped at 51");
+    bool boxOk = true;
+    for (int k = 1; k <= 50; k++) {
+        t += 10000u; telemAvgOnSend(t);
+        const uint32_t expect = (uint32_t)(((50 - k) * 20000 + k * 10000) / 50);
+        if (telemSendAvg_us != (uint16_t)expect) boxOk = false;
+        if (k == 25) check(telemSendAvg_us == 15000u, "(7) half the window replaced: 15000");
+    }
+    check(boxOk, "(7) each new 10000 us interval displaces exactly one old 20000 us interval");
+    check(telemSendAvg_us == 10000u, "(7) after 50 more sends no old interval remains in the window");
+    t += 10000u; telemAvgOnSend(t);
+    check(telemSendAvg_us == 10000u, "(7) and it stays 10000");
+}
+
+// (8) Through loop(): the sequence advances by exactly one per call; the telemetry stamp is in the 20 ms gate.
+static void test_wq055_through_loop() {
+    test_group("WQ-055: through the real loop() - loopSeq +1 per call, periods from micros(), telemetry stamp at the gate");
+    reset_test_state();
+    mainState = 1;
+    g_mock_millis = 8000000u;
+    g_mock_micros = 8000000u * 1000u;
+    const uint8_t seq0 = loopSeq;
+    bool stepOk = true;
+    uint8_t prev = seq0;
+    for (int i = 0; i < 10; i++) {
+        g_mock_micros += 1136u;
+        loop();
+        if ((uint8_t)(loopSeq - prev) != 1u) stepOk = false;
+        prev = loopSeq;
+    }
+    check(stepOk && loopSeq == (uint8_t)(seq0 + 10), "(8) ten loop() calls advance loopSeq by exactly ten, one each");
+    check(loopPeriodLast_us == 1136u && loopPeriodMaxSinceRecord_us == 1136u,
+          "(8) loop() publishes the scripted 1136 us period");
+    g_mock_micros += 9000u;
+    loop();
+    check(loopPeriodLast_us == 9000u && loopPeriodMaxSinceRecord_us == 9000u,
+          "(8) a long iteration shows in last and max on the next loop() start");
+
+    // loopSeq wraps through loop() as well.
+    reset_test_state();
+    mainState = 1;
+    g_mock_millis = 8100000u; g_mock_micros = 100000u;
+    for (int i = 0; i < 256; i++) { g_mock_micros += 1136u; loop(); }
+    check(loopSeq == 0, "(8) 256 loop() calls wrap loopSeq to 0");
+
+    // Telemetry: stamps are taken only when the 20 ms gate fires.
+    // ORDER DEPENDENCE: loop() holds a function-static lastSend that reset_test_state() cannot
+    // reach. These tests use g_mock_millis bases (>= 7 000 000) far past earlier values, and the
+    // unsigned (millis() - lastSend) wrap keeps the gate open for a later, smaller base, so the
+    // first loop() of each case fires the gate regardless of test order.
+    reset_test_state();
+    mainState = 1;
+    g_mock_millis = 9000000u;  g_mock_micros = 200000u;
+    loop();                                        // millis far past lastSend: gate fires
+    const uint8_t sends1 = telemSendTsCount;
+    check(sends1 >= 1, "(8) (setup) the first loop() fires the telemetry gate");
+    for (int i = 0; i < 5; i++) { g_mock_micros += 1136u; g_mock_millis += 1; loop(); }
+    check(telemSendTsCount == sends1, "(8) loop() calls inside the 20 ms window add no telemetry stamps");
+    g_mock_millis += 30;
+    g_mock_micros += 30000u;
+    loop();
+    check(telemSendTsCount == sends1 + 1, "(8) the call after 20 ms adds exactly one stamp");
+    g_mock_millis += 21; g_mock_micros += 21000u; loop();
+    g_mock_millis += 21; g_mock_micros += 21000u; loop();
+    check(telemSendTsCount == 4 && telemSendAvg_us == 25893u,
+          "(8) stamps at 200000, 235680, 256680, 277680 us: mean interval 77680/3 = 25893 us");
+}
+
+// (9) The 'S' dump peeks at the max; it never consumes it.
+static void test_wq055_status_dump_peeks() {
+    test_group("WQ-055: the 'S' dump prints loop timing without consuming the BLG max window");
+    reset_test_state();
+    uint32_t t = 10000u;
+    loopStatsOnLoopStart(t);
+    t += 1136u; loopStatsOnLoopStart(t);
+    t += 1500u; loopStatsOnLoopStart(t);
+    t += 1136u; loopStatsOnLoopStart(t);
+    driveTickOnExecute(100u); driveTickOnExecute(2100u);
+    telemAvgOnSend(0); telemAvgOnSend(21000u);
+    Serial.tx_clear();
+    printTestStatus();
+    check(Serial.tx_contains("--- Loop timing ---"), "(9) the dump has a Loop timing section");
+    check(Serial.tx_contains("loopLast=1136us") && Serial.tx_contains("loopMax=1500us"),
+          "(9) it reports last 1136 us and max 1500 us");
+    check(Serial.tx_contains("driveTickLast=2000us") && Serial.tx_contains("telemAvg=21000us"),
+          "(9) it reports the drive tick and telemetry average");
+    check(Serial.tx_contains("loopSeq=4"), "(9) it reports loopSeq=4 (four loop starts)");
+    check(Serial.tx_contains("nominal 2000us"), "(9) it reports the nominal drive tick 2000us");
+    check(Serial.tx_contains("over 1/50 sends"), "(9) it reports 1/50 sends (two stamps = one interval)");
+    check(loopPeriodMaxSinceRecord_us == 1500u, "(9) the dump left the max window untouched");
+    printTestStatus();
+    check(loopStatsTakeMaxForRecord() == 1500u, "(9) a take after two dumps still returns 1500");
+}
 
 int main() {
     printf("teensy_controller.ino — unit tests\n");
@@ -28703,6 +29046,21 @@ int main() {
     test_j_hil_link_gating();
 #endif
 #endif
+
+    // WQ-055 loop-period tracking: runs in every build (bench, production, HIL), after the
+    // existing tests so earlier loop() calls cannot be disturbed (see the lastSend note in
+    // test_wq055_through_loop()).
+    test_wq055_loop_period_steady();
+    test_wq055_loop_period_jitter();
+    test_wq055_loop_period_long_loop_and_take();
+    test_wq055_first_loop_and_seq_wrap();
+    test_wq055_drive_tick();
+    test_wq055_drive_tick_ignores_state1_flush();
+    test_wq055_drive_tick_uses_micros_delta();
+    test_wq055_telemetry_average();
+    test_wq055_through_loop();
+    test_wq055_status_dump_peeks();
+    test_wq055_reset_completeness();
 
     printf("\n===================================\n");
     printf("Results: %d passed, %d failed\n", g_tests_passed, g_tests_failed);
