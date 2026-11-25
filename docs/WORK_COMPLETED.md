@@ -35,6 +35,24 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-054 Charger Handoff Refresh — Bring the charger firmware hand-off up to revision r9-30
+
+- **Closed:** 2026-11-25 · **Outcome:** done
+- **Executed by:** the "EVM design updates" session (local_5715d977) at Ricky's request; acceptance checked by the orchestration session on Opus · **Round:** round-20261125-1
+- **Commits / PR:** a311fd8 (charger r8 README: bring section 7 firmware hand-off up to r9-30 and D-125)
+
+**What was done.** `hardware/charger_evm_r8/README.md` section 7 was amended to design revision r9-30: a 7.1 amendment note; the 7.2 key correction (fw v37 key `'4'` toggles `REGEN_ENABLE`; pin 5 is `J` sub-command 4) and the D-121 purge-gate line; Table 7.2 gained an FR-46 row marked safety-carrying, the FR-47(a) OVN removal, an "FR-48 under D-125" row and the FR-20 content/layout split; Table 7.3 gained seven r9-30 rows (FR-07 raise budget and I2C engine, FR-14(a) window thresholds, FR-41(iii), FR-41(vii), REG05 regen image, T-D-12 re-raise); section 7.5 lists both pending IO CSV edits (rows 19 and 22).
+
+**Why.** WQ-043 BQ25798 Charger Firmware implements README section 7, which stopped at r9-26 and omitted the r9-30 rulings of 2026-11-16 (D-96), the FR-46 safety status and one of the two pending CSV edits.
+
+**Deviations.** The edit was made by another session before the item was dispatched, not by an execution agent of this round. It also carries the D-125 FR-48 status row, which is WQ-048 D-BT-SQ Bridge Records territory; that row only points at D-125 and does not rewrite FR-48, so WQ-048 keeps the FR-48 text.
+
+**Verification.** `grep -n "r9-30\|FR-46\|FR-20" hardware/charger_evm_r8/README.md` returns lines 37, 231, 373, 400, 402, 433, 460, 463, 464, 469, 475-479, 493-499, 502, 522, 831, 838; the FR-46 row is line 463, the FR-20 split line 469, the CSV edits lines 519-523. `git show --stat a311fd8` touches only the README. The r9-30 G.2 line citations were not re-read against the design document in this check.
+
+**Follow-ups.** none
+
+---
+
 ### WQ-006 Feedforward Bench Calibration — Calibrate the DRIVE_FF constants on the bench against fw v38
 
 - **Closed:** 2026-11-24 · **Outcome:** superseded-by WQ-047

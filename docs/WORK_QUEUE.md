@@ -40,7 +40,6 @@ updated: 2026-11-25
 | WQ-001 | H-20 Purge Characterisation | Measure the H-20 purge at 1 kHz and re-derive the UV_FC constants | P1 | M | blocked:owner-machine | — | bench |
 | WQ-002 | Minority Share Bench Gates | Run the fw v28 share ladder and the CAL-6 dropout sweep on the bench | P1 | M | blocked:owner-machine | — | bench |
 | WQ-048 | D-BT-SQ Bridge Records | Update the charger records for D-BT-SQ removed and bridged with a fused link | P1 | S | queued | — | charger-pcb |
-| WQ-054 | Charger Handoff Refresh | Bring the charger firmware hand-off up to revision r9-30 | P1 | S | queued | — | charger-pcb |
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-051 | Drive Law Mass Resynthesis | Apply the R-001 drive-law re-synthesis at the as-built mass | P1 | M | queued | — | firmware |
@@ -51,7 +50,7 @@ updated: 2026-11-25
 | WQ-052 | Look-Ahead Command Packet | Parse the 33-byte look-ahead command packet beside the 22-byte packet | P1 | M | queued | — | firmware |
 | WQ-053 | Pi Look-Ahead Change Request | Write the Pi change request for the 50 Hz look-ahead chain and smoothed cycle | P1 | M | queued | WQ-012 | pi |
 | WQ-008 | Drive Feedforward Firmware | Ship the FFL-18 look-ahead feedforward as fw v39 | P1 | L | blocked:thesis-WQ-143 | WQ-004, WQ-007, WQ-047, WQ-051, WQ-052, WQ-053 | firmware |
-| WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | WQ-048, WQ-054, WQ-008 | firmware |
+| WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | WQ-048, WQ-008 | firmware |
 | WQ-005 | BLG Version 10 | Define and ship one BLG v10 record for the feedforward and diagnostic fields | P1 | L | queued | WQ-043, WQ-008, WQ-055 | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | WQ-008, WQ-005, WQ-055 | bench |
 | WQ-050 | Exact Drive Tick | Make the drive-law and shaper tick exactly 2 ms on hardware | P1 | L | queued | WQ-049 | firmware |
@@ -217,47 +216,6 @@ D6 re-check states its verdict with the reverse-current path; the bodge-record d
 
 **Verification.** `grep -n "D-BT-SQ" docs/charger_*.md hardware/charger_evm_r8/README.md` shows no text that assumes a fitted
 diode or a keep-alive; record the grep output.
-
----
-
-### WQ-054 Charger Handoff Refresh — Bring the charger firmware hand-off up to revision r9-30
-
-- **Status:** queued · **Priority:** P1 · **Size:** S · **Track:** charger-pcb · **Env:** any
-- **Added:** 2026-11-25 by orchestration session (charger hand-off review by the "EVM design updates" session, local_5715d977-f614-4d80-acef-08440851bd11) · **Updated:** 2026-11-25 by orchestration session: the "EVM design updates" session made the README section 7 edit at Ricky's request (working tree, uncommitted: 7.1 amendment note, 7.2 key correction and D-121 purge-gate line, Table 7.2 FR-46 / FR-47(a) / "FR-48 under D-125" / FR-20 split rows, seven r9-30 rows in Table 7.3, both CSV rows in 7.5). On inspection the acceptance holds; the item is ready for `work-queue-run` to archive once that edit is committed. The IO CSV edits stay with WQ-043.
-- **Depends on:** — · **Blocks:** WQ-043
-
-**Context.** WQ-043 BQ25798 Charger Firmware implements `hardware/charger_evm_r8/README.md` section 7 (lines 389-497),
-which is the firmware hand-off of the r8 charger. Design-document section G.2
-(`docs/charger_bq25798_wiring_design_2026-11-05.md`) governs where they differ (README 7.1). A review on 2026-11-25
-found section 7 stale against G.2:
-- Section 7 stops at r9-26 and omits the r9-30 rulings of 2026-11-16 (design doc `:448`; D-96 in
-  `hardware/charger_evm_r8/LAYOUT_DECISIONS.md:2697-2743`): the FR-07 raise budget (`:3365`; pin-34 rising edge to the
-  REG03-05 write complete within 3.5 ms, a byte-boundary read abort in place of the per-transaction cap, writes of at
-  most 3 data bytes, pin-34 NVIC priority at or above the FR-45 timer, interrupt-driven LPI2C at 100 kHz with
-  SETHOLD >= 4.75 us); the FR-14(a) / FR-41(iii) FC window thresholds (`:3377`; open at G >= 0.50 A, close below
-  0.40 A); REG05 regen-image VINDPM stays 19.0 V; T-D-12 re-raise <= 2.5 ms nominal.
-- Table 7.2 has no FR-46 row, although pack OV is firmware-only since 2026-11-12 (OV_BATT 8.5 V plus the FR-46
-  limit read-back; README `:231`), so FR-46 could be read as non-safety.
-- Section 7.5 lists one IO CSV amendment, but two are pending: row 22 (TCKE1401NM IMON text) and row 19, which still
-  reads "MB RSDA/RSCL 2.7 kOhm" although PM9 is withdrawn and the design case is 10 kOhm at 100 kHz.
-- Section 7.2 says that fw v37 State-98 key `'4'` toggles pin 5; in fw v37 and v38 `'4'` toggles `REGEN_ENABLE`
-  (`teensy_controller/teensy_controller.ino:8734`), and pin 5 (`MPPT_DISABLE`) is toggled by `J` sub-command 4.
-- FR-20 (README `:456`, telemetry protocol v5) overlaps WQ-011 Telemetry Protocol V5, which owns the layout (D-116 Ag105
-  Item Retirement, D-118 BLG Version 10 Content).
-
-**Scope.**
-- Amend README section 7 to r9-30: add the r9-30 criteria to Table 7.3 with their G.2 sources; add an FR-46 row to
-  Table 7.2 marked as the pack-OV safety rule; list both pending CSV edits (rows 19 and 22) in section 7.5; correct the
-  section 7.2 key statement; restate FR-20 as "WQ-043 defines the `charger_status` content; WQ-011 owns the layout and
-  the version bump".
-- Cite G.2 line numbers you have just read; do not change G.2 itself.
-- Out of scope: the IO CSV edits themselves (WQ-043); FR-48 and D-BT-SQ text (WQ-048 D-BT-SQ Bridge Records); board
-  files.
-
-**Acceptance.** README section 7 names every r9-30 criterion with its G.2 line, has an FR-46 row, lists two CSV edits,
-and states the FR-20 split; `git diff` touches only `hardware/charger_evm_r8/README.md`.
-
-**Verification.** `grep -n "r9-30\|FR-46\|FR-20" hardware/charger_evm_r8/README.md`; record the output.
 
 ---
 
@@ -513,7 +471,7 @@ delay without the bench.
 
 - **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
 - **Added:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8; D-118 BLG Version 10 Content, D-116 Ag105 Item Retirement) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 1/1: D-125) · **Updated:** 2026-11-25 by orchestration session (charger hand-off review and thesis hand-off intake: r9-30 via WQ-054, FR-20 split, CSV rows 19 and 22, couplings with WQ-044 / WQ-046 / WQ-049 / WQ-050) · **Updated:** 2026-11-25 by orchestration session (D-131 Firmware Version Plan: runs after the drive-control updates, depends on WQ-008, fw v40 or later)
-- **Depends on:** WQ-048, WQ-054, WQ-008 · **Blocks:** WQ-005
+- **Depends on:** WQ-048, WQ-008 · **Blocks:** WQ-005
 
 **Context.** The Ag105 is replaced by a BQ25798 charger path (`docs/charger_replacement_evaluation_2026-11-05.md`; r8
 PCBs ordered in `d16745d`, 2026-11-17), and Ricky retired the Ag105 items (D-116 Ag105 Item Retirement). The `.ino` has
