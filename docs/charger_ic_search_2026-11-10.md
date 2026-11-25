@@ -1,5 +1,7 @@
 # Charger IC search for the custom charger board (2026-11-10)
 
+**Status note (2026-11-25, D-125 D-BT-SQ Bridged).** D-BT-SQ is removed and bridged with a fused link, so the pack is always connected to the charger output VCHG. Every statement below that places D-BT-SQ in series between VCHG and the pack, or that relies on it to isolate the pack, is superseded; `docs/charger_bq25798_wiring_design_2026-11-05.md` revision r9-31 and `docs/charger_bq25798_custom_board_2026-11-10.md` revision r6 hold the current configuration.
+
 ## 0. Scope, evidence base and status
 
 This document records a wide search for a charger IC to replace the Silvertel Ag105 MPPT charger (BOM `CHG`) on board rev

@@ -39,7 +39,6 @@ updated: 2026-11-25
 |----|------|-------|-----|------|--------|------------|-------|
 | WQ-001 | H-20 Purge Characterisation | Measure the H-20 purge at 1 kHz and re-derive the UV_FC constants | P1 | M | blocked:owner-machine | — | bench |
 | WQ-002 | Minority Share Bench Gates | Run the fw v28 share ladder and the CAL-6 dropout sweep on the bench | P1 | M | blocked:owner-machine | — | bench |
-| WQ-048 | D-BT-SQ Bridge Records | Update the charger records for D-BT-SQ removed and bridged with a fused link | P1 | S | claimed:round-20261125-1 | — | charger-pcb |
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-051 | Drive Law Mass Resynthesis | Apply the R-001 drive-law re-synthesis at the as-built mass | P1 | M | claimed:round-20261125-1 | — | firmware |
@@ -51,8 +50,8 @@ updated: 2026-11-25
 | WQ-053 | Pi Look-Ahead Change Request | Write the Pi change request for the 50 Hz look-ahead chain and smoothed cycle | P1 | M | queued | WQ-012 | pi |
 | WQ-050 | Exact Drive Tick | Make the drive-law and shaper tick exactly 2 ms on hardware | P1 | L | queued | — | firmware |
 | WQ-008 | Drive Feedforward Firmware | Ship the FFL-18 look-ahead feedforward as fw v39 | P1 | L | blocked:thesis-WQ-143 | WQ-004, WQ-007, WQ-047, WQ-051, WQ-052, WQ-053, WQ-050 | firmware |
-| WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | WQ-048, WQ-008 | firmware |
-| WQ-005 | BLG Version 10 | Define and ship one BLG v10 record for the feedforward and diagnostic fields | P1 | L | queued | WQ-043, WQ-008, WQ-055 | firmware |
+| WQ-005 | BLG Version 10 | Define and ship the interim BLG v10 record in fw v39 | P1 | L | queued | WQ-008, WQ-055 | firmware |
+| WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | WQ-008 | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | WQ-008, WQ-050, WQ-005, WQ-055 | bench |
 | WQ-003 | Feedforward HIL Legs | Run the HIL drive legs with the drive feedforward enabled | P1 | M | blocked:owner-machine | WQ-008 | hil |
 | WQ-009 | Share Noise Bench Capture | Capture the 1 kHz share-noise BLG that settles the open noise questions | P2 | M | blocked:owner-machine | — | bench |
@@ -175,47 +174,6 @@ these gates has run.
 
 **Verification.** Run the `test` skill on any override build; record the log names, the boundary table and the bus
 minimum in the completion entry.
-
----
-
-### WQ-048 D-BT-SQ Bridge Records — Update the charger records for D-BT-SQ removed and bridged with a fused link
-
-- **Status:** claimed:round-20261125-1 · **Priority:** P1 · **Size:** S · **Track:** charger-pcb · **Env:** any
-- **Added:** 2026-11-24 by orchestration session (owner-review intake, Review 1/1; D-125 D-BT-SQ Bridged) · **Updated:** 2026-11-25 by orchestration session (charger hand-off review: FR-48 / T-D-15 text added to scope)
-- **Depends on:** — · **Blocks:** WQ-043
-
-**Context.** Ricky ruled option (ii) for D-BT-SQ: the diode is removed and bridged, so the battery is always connected
-to the charger, with an inline fuse in the VBT-VCHG bridge link and no keep-alive (D-125 D-BT-SQ Bridged). He asked
-that the documentation and the firmware-round plans take this into account. Several records still describe a fitted
-or conditionally bridged D-BT-SQ, and one design argument rests on it. The fuse rating and part are not yet supplied;
-the review recommended a 5 A fast-acting MINI blade (ATM) fuse, 32 V DC, but that is not a ruling.
-
-**Scope.**
-- Update for "bridged and fused, battery always connected to the charger": the Table 2.8 rows for D-BT-SQ healthy,
-  D-BT-SQ shorted and R392 keep-alive fitted (`docs/charger_bq25798_custom_board_2026-11-10.md:1848-1850`); condition
-  4 (`docs/charger_replacement_evaluation_2026-11-05.md:165`, `:1034`) and the B.5 fallback text; the T-B-09 fail
-  branch (`hardware/charger_evm_r8/README.md:148`, `hardware/charger_evm_r8/LAYOUT_DECISIONS.md:442`).
-- Re-check the D6 rationale (`docs/charger_bq25798_custom_board_2026-11-10.md:1264`, "D-BT-SQ already isolates the pack
-  from VCHG in reverse"), which no longer holds; state whether the ship-FET omission and the reverse-path argument
-  survive, and propose a design item if not.
-- **Added 2026-11-25 (charger hand-off review by the "EVM design updates" session):** FR-48 "D-BT-SQ short check" now
-  latches on the normal state, and the R392 keep-alive no longer exists. Update the FR-48 text and its test in both
-  design documents: `docs/charger_bq25798_wiring_design_2026-11-05.md:3407` (FR-48), `:3682` (T-D-15), `:3977`
-  (item 40), the F.3 rows at `:2683` and `:2888`; `docs/charger_bq25798_custom_board_2026-11-10.md:3383` (FR-48),
-  `:3615`, `:3977` (T-D-15). Retire FR-48 as written; if a replacement check is needed (for example, detecting an open
-  bridge fuse, which disconnects the pack from the charger), propose it as a `Claude (proposed)` row in
-  `docs/DECISIONS.md` for Ricky and name it in the report. The review tables that record "FR-48 stays"
-  (custom-board doc `:4440`, `:4796`) are history: add a dated superseded note, do not rewrite them.
-- Draft, in the completion report, a never-rotated hardware bodge record for the MB rework (D-BT-SQ removed, fused
-  bridge fitted) for Ricky to add to `CLAUDE.md` (D-100 CLAUDE.md Edit Authority); record the fuse rating as
-  `TODO(verify: fuse datasheet)` until Ricky supplies it.
-- Out of scope: firmware (WQ-043 BQ25798 Charger Firmware); board files and generators.
-
-**Acceptance.** Every cited record states the bridged, fused configuration with D-125 D-BT-SQ Bridged as its basis; the
-D6 re-check states its verdict with the reverse-current path; the bodge-record draft is in the report.
-
-**Verification.** `grep -n "D-BT-SQ" docs/charger_*.md hardware/charger_evm_r8/README.md` shows no text that assumes a fitted
-diode or a keep-alive; record the grep output.
 
 ---
 
@@ -471,8 +429,8 @@ delay without the bench.
 ### WQ-043 BQ25798 Charger Firmware — Replace the Ag105 charger firmware with the BQ25798 charger path
 
 - **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8; D-118 BLG Version 10 Content, D-116 Ag105 Item Retirement) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 1/1: D-125) · **Updated:** 2026-11-25 by orchestration session (charger hand-off review and thesis hand-off intake: r9-30 via WQ-054, FR-20 split, CSV rows 19 and 22, couplings with WQ-044 / WQ-046 / WQ-049 / WQ-050) · **Updated:** 2026-11-25 by orchestration session (D-131 Firmware Version Plan: runs after the drive-control updates, depends on WQ-008, fw v40 or later)
-- **Depends on:** WQ-048, WQ-008 · **Blocks:** WQ-005
+- **Added:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8; D-118 BLG Version 10 Content, D-116 Ag105 Item Retirement) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 1/1: D-125) · **Updated:** 2026-11-25 by orchestration session (charger hand-off review and thesis hand-off intake: r9-30 via WQ-054, FR-20 split, CSV rows 19 and 22, couplings with WQ-044 / WQ-046 / WQ-049 / WQ-050) · **Updated:** 2026-11-25 by orchestration session (D-131 Firmware Version Plan: runs after the drive-control updates, depends on WQ-008, fw v40 or later) · **Updated:** 2026-11-25 by orchestration session (WQ-048 D-BT-SQ Bridge Records archived: FR-48 and T-D-15 are retired; their replacement is the proposed D-133 Bridge-Open Check (Idle ACK probe of 0x6B against V_batt, and the FR-51 open-path criteria in Run), which needs Ricky's ruling before this round implements it; `BT_SEQUENCE_ENABLE` (pin 32) now drives an EN trace with no part on it, so state its role in the firmware and in the IO CSV Notes column; the bridge fuse part is Q-26 Bridge Fuse Part) · **Updated:** 2026-11-25 by orchestration session (D-134 Interim BLG In Fw39: no longer blocks WQ-005; this round bumps the BLG version past the interim v10 for the BQ25798 fields that replace `ag105_status_raw` and the Ag105 charger flag byte, keeping every earlier version decodable)
+- **Depends on:** WQ-008 · **Blocks:** —
 
 **Context.** The Ag105 is replaced by a BQ25798 charger path (`docs/charger_replacement_evaluation_2026-11-05.md`; r8
 PCBs ordered in `d16745d`, 2026-11-17), and Ricky retired the Ag105 items (D-116 Ag105 Item Retirement). The `.ino` has
@@ -522,11 +480,11 @@ ruled that it defines the charger fields of BLG v10 (D-118 BLG Version 10 Conten
 
 ---
 
-### WQ-005 BLG Version 10 — Define and ship one BLG v10 record for the feedforward and diagnostic fields
+### WQ-005 BLG Version 10 — Define and ship the interim BLG v10 record in fw v39
 
 - **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-2 and the BLG v10 part of 0k-3) · **Updated:** 2026-11-24 by orchestration session (owner-review intake: D-116 Ag105 Item Retirement) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-118) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: D-128 adds four FFL-18 fields; depends on WQ-008) · **Updated:** 2026-11-25 by orchestration session (D-130 Loop Period Tracking: loop-period fields from WQ-055)
-- **Depends on:** WQ-043, WQ-008, WQ-055 · **Blocks:** WQ-049
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-2 and the BLG v10 part of 0k-3) · **Updated:** 2026-11-24 by orchestration session (owner-review intake: D-116 Ag105 Item Retirement) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-118) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: D-128 adds four FFL-18 fields; depends on WQ-008) · **Updated:** 2026-11-25 by orchestration session (D-130 Loop Period Tracking: loop-period fields from WQ-055) · **Updated:** 2026-11-25 by orchestration session (D-134 Interim BLG In Fw39: ships in fw v39 without the charger fields; no longer depends on WQ-043; title changed from "Define and ship one BLG v10 record for the feedforward and diagnostic fields")
+- **Depends on:** WQ-008, WQ-055 · **Blocks:** WQ-049
 
 **Context.** Two legacy entries planned a BLG bump, and one bump must carry both. The bench evaluation of the drive
 feedforward needs `driveFf_iFF` and the delayed reference `driveFf_vErrRef` to
@@ -546,10 +504,13 @@ Item Retirement).
   four are FFL-18 state from WQ-008 Drive Feedforward Firmware; `FF_RIPPLE_FIRMWARE_HANDOFF.md` section 4 in the thesis
   repo gives the 500 Hz logging intent), the loop-period and drive-tick fields of WQ-055 Loop Period Tracking (D-130
   Loop Period Tracking),
-  `switch_state`, the BQ25798 charger fields that WQ-043 BQ25798 Charger Firmware defines (in place of
-  `ag105_status_raw` and the Ag105 charger flag byte), and the encoder pitch-map fields; keep v1-v9 decoding byte-identical; update
+  `switch_state` and the encoder pitch-map fields; keep `ag105_status_raw` and the Ag105 charger flag byte as they are in
+  v9 (D-134 Interim BLG In Fw39: this interim v10 ships in fw v39, and the charger round WQ-043 bumps the version again
+  for the BQ25798 fields); keep v1-v9 decoding byte-identical; update
   `tools/decode_benchlog.py`, `tools/benchlog_analysis` and `make_test_blg`.
 - Use the `orchestrated-feature` skill (firmware change, `self-review`, all four test targets).
+- Integrate in the fw v39 build with WQ-008 Drive Feedforward Firmware (D-131 Firmware Version Plan); the loop-period
+  fields and the `loopStatsTakeMaxForRecord()` call are defined in `docs/loop_period_tracking.md` (WQ-055).
 - Out of scope: enabling the feedforward by default (WQ-008 Drive Feedforward Firmware); the analyzer executable
   rebuild (WQ-024 Benchlog Analyzer Executable, re-run after this item lands).
 
