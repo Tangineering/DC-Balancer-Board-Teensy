@@ -397,6 +397,10 @@ which follows the PCB design. The R5 watchdog firmware is built in that same rou
 lists the firmware criteria that revisions r9-25 and r9-26 add or change. Design-document section G.2 governs on any
 difference.
 
+**Amended 2026-11-25.** Table 7.3 now also lists the firmware criteria of revision r9-30 (operator rulings
+2026-11-16, D-96). Revisions r9-27 to r9-29 add no firmware criterion that this section lacks. Table 7.2 now carries
+FR-46 and the D-125 status of FR-48. Section 7 is current to design revision r9-30 and to `docs/DECISIONS.md` D-125.
+
 ### 7.2 Preconditions for charging
 
 The firmware records two build flags. The R5 build flag states that the R5 watchdog firmware exists and T-W-01a (forced
@@ -404,10 +408,17 @@ hangs without a purge) has passed. The full-T-W-01 build flag states that the fu
 purge-emulator cases, has passed.
 
 No charging of any kind (regen, qualification or FC windows), attended or not, runs before the R5 build flag is set. FC
-windows additionally need the full-T-W-01 build flag. Run with the charger disarmed needs neither flag.
+windows additionally need the full-T-W-01 build flag. Run with the charger disarmed needs neither flag. FC windows are
+also subject to the purge gate of D-121 (FC Purge Handling Goal): the purge prediction ends a charge request early
+enough for the battery to take the bus.
 
-The EVM must not be connected until the IO CSV is amended and firmware with the new pin map is flashed. The reason is
-that fw v37 State 98 key '4' toggles pin 5 directly.
+The EVM must not be connected until firmware with the 2026-11-12 IO CSV pin map is flashed. The reason is that every
+firmware up to and including fw v38 still defines pin 5 as `MPPT_DISABLE` with the Ag105 active-LOW meaning, which is
+the inverse of the CHG_ARM meaning ("HIGH = charging allowed"). In fw v38, State 98 'J' sub-command 4 toggles pin 5
+directly, and `chargingControl()` drives pin 5 HIGH when the Ag105 reads ready. A 'J' start is refused on a real-board
+build (`AG105_VBATN_ISOLATED` 0). (**Superseded 2026-11-25:** "until the IO CSV is amended and firmware with the new pin
+map is flashed. The reason is that fw v37 State 98 key '4' toggles pin 5 directly." The D.3 rows of the IO CSV were
+applied on 2026-11-12 (section 7.5), and key '4' toggles REGEN_ENABLE, pin 30.)
 
 ### 7.3 Pin map
 
@@ -446,23 +457,26 @@ Table 7.2. Principal firmware requirements.
 | Invariant I-9 | FC_CHARGE and BT_BUS are never HIGH together; both setters refuse |
 | FR-13 | FC_CHARGE + REGEN becomes legal; FC_CHARGE + BT_BUS stays a latched conflict |
 | FR-49 | Outside State 98, the FC_CHARGE setter refuses HIGH while REGEN is LOW; RT1987 EN pads are checked at boot and before every Run entry |
-| FR-07 | The pin-34 interrupt acts on both edges; the falling edge posts the F.5-T4 image restore at the queue head and re-reads H1 at service time |
+| FR-07 | The pin-34 interrupt acts on both edges; the falling edge posts the F.5-T4 image restore at the queue head and re-reads H1 at service time. The r9-30 raise budget and I2C rules are in Table 7.3 |
 | F.5-T3 gate | The raise of the charger image on a brake in an FC window requires REGEN read back HIGH |
 | FR-08(b) | With P5 LOW for >= 20 ms, a charging status or IBAT > 50 mA on two fresh reads latches a trip |
-| FR-47(a) CHG_PACK_OV | BT_VOLTAGE (pin 25) above 8.5 V on one sample drops P5 first; not yet implemented, so only OV_BATT acts today |
+| FR-46 | After every VINDPM, IINDPM or ICHG write, in the same transaction group, and before every P5, QUAL or EN_CHG rising edge, read back REG01:02 and the written field; a mismatch drops P5 first, then one rewrite and three good reads; a second mismatch in the same charger power cycle latches a trip. FR-46 is safety-carrying: pack-voltage protection is firmware-only (operator ruling 2026-11-12, D-38; no BQ29200 OUT tap) |
+| FR-47(a) CHG_PACK_OV | BT_VOLTAGE (pin 25) above 8.5 V on one sample drops P5 first; not yet implemented, so only OV_BATT acts today. The hardware OVN trigger is removed (r8-17, D-38), so FR-47(a), OV_BATT and the FR-46 read-back are the only pack-voltage protection |
+| FR-48 under D-125 | D-BT-SQ is removed and bridged with a fused link, so the pack is always on VCHG and there is no R392 keep-alive (D-125 D-BT-SQ Bridged). The FR-48 "D-BT-SQ shorted" check (design document G.2) and its test T-D-15 latch on what is now the normal state; the firmware round retires or re-specifies both and does not implement them as written |
 | FR-11 | CHG_IIN must agree with the I2C IBUS ADC; a sustained disagreement latches CHG_IIN_LEAD |
 | F.5-T10 proof (d) | The no-conversion proof (d) is used only after CHG_IIN and IBUS agree in the same charger power cycle (lead-alive rule); otherwise F.5-T10 falls back to proof (b) |
 | FR-18 | State 98 J becomes two stages: register commissioning, then a supervised FC-window charge |
-| FR-20 | Telemetry protocol v5, bumped in lockstep with the Pi bridge |
+| FR-20 | Telemetry protocol v5, bumped in lockstep with the Pi bridge. The charger firmware round defines the content of the charger fields (the `charger_status` byte at offset 51 and the charger flags); the layout, the byte count and the version bump belong to the telemetry round (D-116, D-118) |
 | FR-02 | The Ag105 driver is removed; `AG105_VBATN_ISOLATED` is renamed `CHG_RETURN_VERIFIED` |
 
 The lead-alive rule in Table 7.2 has a known gap. An open T17, or a T17r-T17 short, can make proof (d) pass falsely;
 the lead-alive agreement is the only guard against this case.
 
-Table 7.3 lists the firmware criteria of revisions r9-25 and r9-26 (design document G.1, G.2 and change rows r9-25 and
-r9-26).
+Table 7.3 lists the firmware criteria of revisions r9-25, r9-26 and r9-30 (design document G.1, G.2 and change rows
+r9-25, r9-26 and r9-30). (**Superseded 2026-11-25:** "revisions r9-25 and r9-26 (design document G.1, G.2 and change
+rows r9-25 and r9-26)".)
 
-Table 7.3. Firmware criteria added or changed in r9-25 and r9-26.
+Table 7.3. Firmware criteria added or changed in r9-25, r9-26 and r9-30.
 
 | Requirement | Content |
 |---|---|
@@ -476,9 +490,17 @@ Table 7.3. Firmware criteria added or changed in r9-25 and r9-26.
 | FR-28 (r9-26) | The RTWDOG feed sits in a `loop()` block entered once per FR-45 tick advance; the timer never feeds |
 | FR-50 `OV_CHG` (r9-26) | With REGEN held HIGH, the existing single-sample latch at 24.0 V latches State 99 mid-brake once V-MOT exceeds 24.15 V; the value, the response and the filter stay open for the firmware round on the as-fitted OVP bands (J.2 item 74 ruled 2026-11-15, D-93) (**Superseded 2026-11-15, D-93:** "wait for the J.2 item 74 ruling"), and the code stays unchanged meanwhile |
 | FR-51 (r9-26) | A latched U101 in Run (an FR-23 EX2 episode with V_chg inside 10.76-19.50 V) sets `CHG_EFUSE_LATCHED`; P5 and QUAL go LOW, REGEN stays, and State 99 is not entered; the recovery is an operator decision |
+| FR-07 raise budget (r9-30) | Pin-34 rising edge to REG03-05 write complete <= 3.5 ms (was 1.5 ms); the FR-46 read-back follows the two raising writes and is outside the budget. The pin-34 interrupt has NVIC priority at or above the FR-45 1 kHz timer, and its latency counts inside the budget (TODO(calibrate: T-C-06)) |
+| FR-07 I2C engine (r9-30) | One interrupt-driven LPI2C engine (single owner, no blocking `Wire`) at 100 kHz on the 10 kOhm MB pull-ups, with SETHOLD >= 4.75 us (the `Wire` default of 3.42 us is too short). The per-transaction length cap is withdrawn. Reads abort at a byte boundary on the T3 raise post, the FR-41(vii) hold-ACK post and the T4 post; writes never abort, and no write is longer than 3 data bytes. A pin-34 ISR raise or a 1 kHz timer-polled raise fits the budget; a blocking-`Wire` raise or a `loop()`-polled raise does not |
+| FR-14(a) window thresholds (r9-30) | An FC window opens at G >= 0.50 A and closes below G = 0.40 A (was open above 0.30 A + H_adm, close below 0.30 A). The 0.40 A floor is a close threshold, never a clamp |
+| FR-41(iii) (r9-30) | The IINDPM ramp takes one step per 2-3 FR-45 ticks at 100 kHz. With a step in flight, a raw I_fc above I_cap - m_ff writes IINDPM back to max(0.40 A, G), the one exception to the close-threshold rule (derived requirement, J.2 item 92, not ruled; its OC_FC exposure is TODO(calc)) |
+| FR-41(vii) (r9-30) | The reversal hold completes on the write ACK, with T_HOLD_ACK 1.5 ms at 100 kHz; 100 kHz is the design case and is no longer counted as a degraded mode |
+| REG05 regen image (r9-30) | The regen-image VINDPM stays 19.0 V (REG05 0xBE); 18.4 V was evaluated and deferred (J.2 item 91) |
+| T-D-12 re-raise (r9-30) | The false-restore re-raise keeps its own deadline, outside the 3.5 ms FR-07 budget: sim 7 requires <= 2.52 ms nominal and <= 1.59 ms stacked after the detect tick; the value is open (J.2 item 89) |
 
 Table 7.3 adds two operator decisions to the firmware round: the FR-50 threshold, response and filter, and the FR-51
-recovery (Table 11.4).
+recovery (Table 11.4). Revision r9-30 adds two more that are still open: J.2 item 89 (the T-D-12 re-raise deadline) and
+J.2 item 92 (the FR-41(iii) write-back as the one exception to the close-threshold rule).
 
 ### 7.5 IO CSV amendments
 
@@ -492,8 +514,16 @@ FREE_21 and FREE_23; row 10 notes the SPI CS0 default. Rows 28, 30 and 31 state 
 1.02 V nominal and 0.69-1.68 V over tolerance (H.24(b)), which can exceed the RT1987 VEN_R maximum of 1.4 V. Row 31 states
 the FR-49 rule: outside State 98, firmware raises FC_CHARGE_ENABLE only with REGEN_ENABLE HIGH. Row 7 is unchanged.
 Row 22 still names the TPS26630 IMON gain of 27.9 uA/A. Design-document D.3 proposes the TCKE1401NM text (27.9 uA/A
-typical; 17.58-38.22 uA/A at 0.6-1 A and unspecified below 0.6 A, TCKE1401NM DS Rev. 3.0 Table 10.2), and that one
-CSV edit is pending (REVIEW R2-FW-10).
+typical; 17.58-38.22 uA/A at 0.6-1 A and unspecified below 0.6 A, TCKE1401NM DS Rev. 3.0 Table 10.2).
+
+Two CSV edits are pending, and both are operator edits:
+
+- Row 22: the TCKE1401NM IMON text of design-document D.3 (REVIEW R2-FW-10).
+- Row 19: the note still names "MB RSDA/RSCL 2.7 kOhm". PM9 is withdrawn (D-96, r9-30), so the note must name the MB
+  RSDA/RSCL 10 kOhm as built and I2C at 100 kHz (design-document J.2 item 93).
+
+(**Superseded 2026-11-25:** "and that one CSV edit is pending (REVIEW R2-FW-10)".) Neither edit changes a pin
+assignment.
 
 ## 8. Physical implementation
 
