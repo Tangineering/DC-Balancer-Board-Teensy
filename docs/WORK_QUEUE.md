@@ -90,7 +90,7 @@ Tracks: `firmware`, `bench`, `hil`, `ems`, `pi`, `tooling`, `docs` (shipping ord
 ### WQ-001 H-20 Purge Characterisation — Measure the H-20 purge at 1 kHz and re-derive the UV_FC constants
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** bench · **Env:** bench
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0i-1) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-121)
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0i-1) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-121) · **Updated:** 2026-11-24 by orchestration session (LIMIT_I_FC_MAX residual of legacy 0i-2)
 - **Depends on:** — · **Blocks:** —
 
 **Context.** fw v30 (`767be0d`, `docs/fw30_fc_purge_uv.md`) set the purge-tolerant UV_FC limits from working figures:
@@ -112,6 +112,8 @@ Prediction Scheme, which does not wait for this capture.
 - Re-derive `LIMIT_V_FC_MIN`, `UV_FC_DWELL_LATCH_MS`, the leak (split out `UV_FC_DWELL_LEAK` if the interval is under
   4.2 s) and `UV_FC_PURGE_LOCKOUT_MS` in `docs/fw30_fc_purge_uv.md` section 7.
 - Close the purge-timing TODO in `docs/HIL_PLANT.md` and the 2026-09-15 datapoint in `docs/boost-bringup-debug.md`.
+- In the same session, verify `LIMIT_I_FC_MAX` 1.4 A against the cell (`teensy_controller/teensy_controller.ino:2110-2114`,
+  `TODO(verify)`; residual of legacy 0i-2).
 - Out of scope: changing the constants in firmware (a follow-up firmware item cites the re-derivation); the purge scheme
   (WQ-044 Purge Prediction Scheme).
 
@@ -623,20 +625,22 @@ changes the EMS economics and needs an EMS ruling (noise README section 6, Pi li
 ### WQ-014 Regen Node Diagnostics — Run the V_rgn node lab plan to locate the 0.85x sink
 
 - **Status:** blocked:owner-machine · **Priority:** P2 · **Size:** S · **Track:** bench · **Env:** bench
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0k-1, the V-MOT against pin 39 half) · **Updated:** 2026-11-24 by orchestration session (owner-review intake: D-116 Ag105 Item Retirement)
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0k-1, the V-MOT against pin 39 half) · **Updated:** 2026-11-24 by orchestration session (owner-review intake: D-116 Ag105 Item Retirement) · **Updated:** 2026-11-24 by orchestration session (D-123 Legacy Closure Acceptance: D-BT-SQ citation; V_rgn calibration kept)
 - **Depends on:** — · **Blocks:** —
 
 **Context.** Legacy bench gate B1 asked for an Ag105 commissioning check and two DMM checks. The Ag105 half is retired
 (D-116 Ag105 Item Retirement): the `J` commissioning session ran on 2026-11-04 and ended in the ML0227
 incident (`aa0f3df`), the Ag105 is being replaced by a BQ25798 charger path
 (`docs/charger_replacement_evaluation_2026-11-05.md`; r8 PCBs ordered in `d16745d`, 2026-11-17), and the D-BT-SQ
-disposition is ruled in that document. The V-MOT against pin 39 check stays live:
+disposition is still open (Q-23 D-BT-SQ Disposition). The V-MOT against pin 39 check stays live:
 `docs/vrgn_measurement_error_2026-11-05.md` shows that V_rgn reads approximately 0.85x true through a knee-type sink on
 the RGN-V node, most likely in the TL431 REF path (open cathode joint or open R-G) or a damaged pin-39 pad. The chopper
 may then trip at approximately 30 V or never, and logged regen peaks were probably at least 24-26 V true. Section 7.6
 (line 360 on) is the ordered lab plan, cheapest decisive step first.
 
 **Scope.**
+- The V_rgn calibration and `LIMIT_V_RGN_MAX` of legacy 0k-3 belong here: the 0.85x error is charger-independent, so
+  they were not retired with the Ag105 items. Once the sink is located, record the calibration that the firmware needs.
 - Owner: run the section 7.6 steps in order on the bench (powered DMM of the node at R2-SNT, U-SNT pin 1 and the VG side
   of R-G, the VESC-disconnected check, the 8-18 V V-MOT sweep), stopping at the first decisive result.
 - Agent: record each reading and the verdict in `docs/vrgn_measurement_error_2026-11-05.md` section 7, following the
