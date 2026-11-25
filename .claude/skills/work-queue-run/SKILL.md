@@ -78,6 +78,11 @@ regex edits (an unanchored `| WQ-005 |` once matched inside another row's
   section runs alone in its round, or last in the sequential tail.
   Outside the hub files, two items that edit the same file never run in
   parallel; when unsure, read each item's Scope anchors and compare.
+- **Firmware exception (this repo).** The `.ino` + `test/` pair is one file set, but firmware items
+  may run in parallel worktrees when they touch disjoint state; judge by shared globals and
+  guarded paths (selector, share setpoint, charge path), not by function. Parallel firmware branches
+  do not bump `FW_VERSION`. The orchestrator integrates them serially: merge, one `FW_VERSION` bump,
+  one `docs/firmware-versions.md` row, all four test targets, one `self-review` on the combined diff.
 - Claim: `python scripts/wq.py claim round-<YYYYMMDD>-<n> WQ-… WQ-…`,
   then `python scripts/wq.py check --allow-claimed` (plain `check` fails
   on purpose while claimed rows exist), commit `docs/WORK_QUEUE.md`

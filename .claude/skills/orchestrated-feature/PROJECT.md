@@ -10,8 +10,11 @@ generic procedure does not have; the skill reads them as part of this file. -->
 ## Code layout
 
 - `teensy_controller/teensy_controller.ino` — the whole Teensy 4.1 firmware (one file). It and
-  `test/` are ONE ownership unit: two firmware items never run in parallel, and each firmware
-  round bumps `FW_VERSION` exactly once and adds one row to `docs/firmware-versions.md`.
+  `test/` are ONE integration unit: two firmware items may be implemented in parallel worktrees only
+  when they touch disjoint state (the selector, the share setpoint and the charge path couple items
+  even across disjoint functions); a parallel branch does not bump `FW_VERSION`. Integration is
+  serial: one merge, then one `FW_VERSION` bump, one row in `docs/firmware-versions.md`, all four
+  test targets and one self-review on the combined diff.
 - `test/` — host-native C++ suite: `test_main.cpp` `#include`s the `.ino` against the mock headers
   (`mock_arduino.h`, `mock_wire.h`, `mock_spi.h`, `mock_vesc.h`, `mock_sd.h`), plus the harness
   targets (`encoder_defect_harness.cpp`, `gov_ceiling_harness.cpp`, `gov_fw28_harness.cpp`).

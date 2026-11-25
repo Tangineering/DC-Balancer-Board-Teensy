@@ -450,8 +450,11 @@ the queue — `work-queue-run` archives it. Queue edits are their own `queue:` c
   2026-11-23); the result is a `Claude (adjudicated)` row he ratifies later.
 - **Env.** Items carry `Env: any | bench | hil-rig | pi` — the vehicle Teensy/H-20/scope, the HIL
   Teensy + simulator host, and the Raspberry Pi are owner-machine environments.
-- **Ownership.** The `.ino` and `test/` are one unit: firmware items never run in parallel, and a
-  firmware round bumps `FW_VERSION` once. Agent-editable hub files (append-only, one block per item):
+- **Ownership.** The `.ino` and `test/` are one integration unit. Firmware items may be implemented
+  in parallel worktrees when they touch disjoint state (not merely disjoint functions: two items that
+  both touch the selector, the share setpoint or the charge path are coupled). Integration is serial:
+  one merge, one `FW_VERSION` bump, one ledger row, all four test targets and one self-review on the
+  combined diff before any flash. Parallel branches do not bump `FW_VERSION` themselves. Agent-editable hub files (append-only, one block per item):
   `README.md`, `PLAN.md`, `docs/firmware-versions.md`, `OVERNIGHT_LOG.md`, the registers.
   `CLAUDE.md` is not one: agents propose its text in their report.
 - **Legacy queue.** The pre-2026-11-23 queue is frozen at
