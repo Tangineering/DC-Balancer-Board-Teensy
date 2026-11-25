@@ -42,7 +42,6 @@ updated: 2026-11-25
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-051 | Drive Law Mass Resynthesis | Apply the R-001 drive-law re-synthesis at the as-built mass | P1 | M | claimed:round-20261125-1 | — | firmware |
-| WQ-055 | Loop Period Tracking | Track the loop period for BLG v10 and the telemetry-update period for telemetry v5 | P1 | M | claimed:round-20261125-1 | — | firmware |
 | WQ-004 | Delayed Reference Check | Verify the feedforward delayed reference against the real velocity estimator | P1 | M | queued | — | firmware |
 | WQ-047 | Feedforward Model Reconciliation | Reconcile the feedforward with the thesis modeling repository | P1 | M | blocked:owner-review | — | firmware |
 | WQ-007 | Feedforward Constant Generation | Generate the feedforward constants into drive_controller_coeffs.h | P1 | M | queued | WQ-047, WQ-051 | tooling |
@@ -50,13 +49,13 @@ updated: 2026-11-25
 | WQ-053 | Pi Look-Ahead Change Request | Write the Pi change request for the 50 Hz look-ahead chain and smoothed cycle | P1 | M | queued | WQ-012 | pi |
 | WQ-050 | Exact Drive Tick | Make the drive-law and shaper tick exactly 2 ms on hardware | P1 | L | queued | — | firmware |
 | WQ-008 | Drive Feedforward Firmware | Ship the FFL-18 look-ahead feedforward as fw v39 | P1 | L | blocked:thesis-WQ-143 | WQ-004, WQ-007, WQ-047, WQ-051, WQ-052, WQ-053, WQ-050 | firmware |
-| WQ-005 | BLG Version 10 | Define and ship the interim BLG v10 record in fw v39 | P1 | L | queued | WQ-008, WQ-055 | firmware |
+| WQ-005 | BLG Version 10 | Define and ship the interim BLG v10 record in fw v39 | P1 | L | queued | WQ-008 | firmware |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | WQ-008 | firmware |
-| WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | WQ-008, WQ-050, WQ-005, WQ-055 | bench |
+| WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | WQ-008, WQ-050, WQ-005 | bench |
 | WQ-003 | Feedforward HIL Legs | Run the HIL drive legs with the drive feedforward enabled | P1 | M | blocked:owner-machine | WQ-008 | hil |
 | WQ-009 | Share Noise Bench Capture | Capture the 1 kHz share-noise BLG that settles the open noise questions | P2 | M | blocked:owner-machine | — | bench |
 | WQ-010 | Share Noise Firmware Actions | Implement the fw v37 noise-review firmware actions F1, F3, F4 and F7 | P2 | L | queued | WQ-009 | firmware |
-| WQ-011 | Telemetry Protocol V5 | Add fw_version, loop-rate and boxcar fields as telemetry protocol v5 | P2 | L | queued | WQ-055 | firmware |
+| WQ-011 | Telemetry Protocol V5 | Add fw_version, loop-rate and boxcar fields as telemetry protocol v5 | P2 | L | queued | — | firmware |
 | WQ-012 | Deployed Pi Package | Commit the deployed Pi ROS 2 package and drive cycles to the repo | P2 | S | blocked:owner-machine | — | pi |
 | WQ-013 | Pi Bridge And SDP | Request the Pi bridge battery-model, SAFE-fallback and SDP regen-demand changes | P2 | M | blocked:owner-machine | WQ-012 | pi |
 | WQ-014 | Regen Node Diagnostics | Run the V_rgn node lab plan to locate the 0.85x sink | P2 | S | blocked:owner-machine | — | bench |
@@ -252,7 +251,7 @@ PENDING FLASH.
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** S · **Track:** bench · **Env:** bench, hil-rig
 - **Added:** 2026-11-25 by orchestration session (thesis hand-off intake, D-127 Feedforward Handoff Go-Ahead; thesis FW-0) · **Updated:** 2026-11-25 by orchestration session (D-129 Loop Measurement On Fw39: the measurement runs on fw v39 from the WQ-055 Loop Period Tracking BLG fields; the State-98 readout is dropped; title changed from "Measure the loop and drive-tick periods on bench and HIL builds") · **Updated:** 2026-11-25 by orchestration session (D-132 Exact Tick In Fw39: verifies the fw v39 tick; depends on WQ-050; Q-25 Tick Verification Build open)
-- **Depends on:** WQ-008, WQ-050, WQ-005, WQ-055 · **Blocks:** —
+- **Depends on:** WQ-008, WQ-050, WQ-005 · **Blocks:** —
 
 **Context.** The thesis hand-off plan (`C:\Life Ops\School\Thesis\Thesis\modeling\docs\FIRMWARE_HANDOFF_PLAN.md`
 section 2, thesis `bc4a299`) infers that the drive gate runs every approximately 2272 us on hardware, while every drive
@@ -357,47 +356,6 @@ Tick. He also ruled that `synthesize_mimo_controller.py`,
 
 ---
 
-### WQ-055 Loop Period Tracking — Track the loop period for BLG v10 and the telemetry-update period for telemetry v5
-
-- **Status:** claimed:round-20261125-1 · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-25 by orchestration session (Ricky, chat 2026-11-25; D-130 Loop Period Tracking)
-- **Depends on:** — · **Blocks:** WQ-005, WQ-011, WQ-049
-
-**Context.** The firmware has no loop-period instrumentation (`teensy_controller/teensy_controller.ino:3765-3768`). The
-loop period was inferred once from Pi bags at approximately 875-884 Hz (`docs/reviews/noise_fw37_2026-11-05/README.md`
-section 9.1), and the thesis hand-off rests its drive-tick analysis on that figure (thesis D-549 Exact Drive Tick).
-Ricky ruled that the period of each loop is logged in the SD-card BLG logs as part of the BLG v10 update, and that the
-average period between telemetry updates is added to the Pi bridge protocol (D-130 Loop Period Tracking). WQ-049 Loop
-Period Measurement reads these fields on fw v39 (D-129 Loop Measurement On Fw39). The BLG records at 1 kHz from the
-sampling path, faster than the loop, so one record does not map to one loop. The telemetry send schedule re-bases on
-`millis()` (noise review F1, cited in WQ-010 Share Noise Firmware Actions), so the measured update period differs from
-the nominal 20 ms.
-
-**Scope.**
-- Through `orchestrated-feature`: add loop-period tracking in `loop()` (the `micros()` interval between successive
-  loop starts) and drive-tick tracking (the interval between drive-law executions), with no blocking call and no
-  card I/O on the sampling path.
-- Define the BLG v10 fields so that the period of every loop is recoverable from the log or a dropped loop is
-  detectable: for example the last completed loop period (`u16` us), a loop sequence counter (`u8`, wraps) and the
-  maximum loop period since the previous record; add the last drive-tick interval. State the final field list and
-  sizes in the design note; WQ-005 BLG Version 10 places them in the record.
-- Define the telemetry v5 field: the average interval between telemetry sends (`u16` us) over a stated window; WQ-011
-  Telemetry Protocol V5 places it in the packet.
-- Expose both in the State-98 `S` status dump.
-- Add host-native tests with scripted loop periods (steady 1136 us, a jittered sequence, one long loop) for the loop
-  statistics, the sequence counter and the telemetry average.
-- Version (D-131 Firmware Version Plan): if this item lands before fw v39, keep `FW_VERSION` 38 and record it as a
-  revision in ledger row 38 (fw v38 is unflashed and ships inside fw v39); if after, bump `FW_VERSION` once.
-- Out of scope: the BLG record layout and decoder (WQ-005); the telemetry layout and bump (WQ-011); changing any gate
-  (WQ-050 Exact Drive Tick).
-
-**Acceptance.** The four test targets pass with 0 warnings; the new tests pass; the field definitions are written in
-`docs/loop_period_tracking.md` and cited by WQ-005 and WQ-011.
-
-**Verification.** Run the `test` and `self-review` skills; record the commit and test counts.
-
----
-
 ### WQ-004 Delayed Reference Check — Verify the feedforward delayed reference against the real velocity estimator
 
 - **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
@@ -484,7 +442,7 @@ ruled that it defines the charger fields of BLG v10 (D-118 BLG Version 10 Conten
 
 - **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
 - **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-2 and the BLG v10 part of 0k-3) · **Updated:** 2026-11-24 by orchestration session (owner-review intake: D-116 Ag105 Item Retirement) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-118) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: D-128 adds four FFL-18 fields; depends on WQ-008) · **Updated:** 2026-11-25 by orchestration session (D-130 Loop Period Tracking: loop-period fields from WQ-055) · **Updated:** 2026-11-25 by orchestration session (D-134 Interim BLG In Fw39: ships in fw v39 without the charger fields; no longer depends on WQ-043; title changed from "Define and ship one BLG v10 record for the feedforward and diagnostic fields")
-- **Depends on:** WQ-008, WQ-055 · **Blocks:** WQ-049
+- **Depends on:** WQ-008 · **Blocks:** WQ-049
 
 **Context.** Two legacy entries planned a BLG bump, and one bump must carry both. The bench evaluation of the drive
 feedforward needs `driveFf_iFF` and the delayed reference `driveFf_vErrRef` to
@@ -510,7 +468,13 @@ Item Retirement).
   `tools/decode_benchlog.py`, `tools/benchlog_analysis` and `make_test_blg`.
 - Use the `orchestrated-feature` skill (firmware change, `self-review`, all four test targets).
 - Integrate in the fw v39 build with WQ-008 Drive Feedforward Firmware (D-131 Firmware Version Plan); the loop-period
-  fields and the `loopStatsTakeMaxForRecord()` call are defined in `docs/loop_period_tracking.md` (WQ-055).
+  fields and the `loopStatsTakeMaxForRecord()` call are defined in `docs/loop_period_tracking.md` (WQ-055): place
+  the four fields of its section 3.1 (`loop_period_last_us` u16, `loop_seq` u8, `loop_period_max_us` u16,
+  `drive_tick_last_us` u16, 7 B); call `loopStatsTakeMaxForRecord()` once per STORED record, after the ring-full
+  drop check in `logSampleTick()`, and once at log open with the result discarded (section 2.2), so record 1 does
+  not carry the boot maximum; tell the decoder that the first record's `drive_tick_last_us` is inherited (section 3).
+  Decide whether a u8 drive-tick sequence counter is added (the drive law runs about every second loop, so equal
+  consecutive `drive_tick_last_us` values cannot be told from "no new execution" without it).
 - Out of scope: enabling the feedforward by default (WQ-008 Drive Feedforward Firmware); the analyzer executable
   rebuild (WQ-024 Benchlog Analyzer Executable, re-run after this item lands).
 
@@ -809,7 +773,7 @@ follow-up.
 
 - **Status:** queued · **Priority:** P2 · **Size:** L · **Track:** firmware · **Env:** any
 - **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0j-1 and 0l-3 F5) · **Updated:** 2026-11-24 by orchestration session (owner-review intake: D-116 Ag105 Item Retirement) · **Updated:** 2026-11-25 by orchestration session (D-130 Loop Period Tracking: telemetry-update period field; charger content from WQ-043 per FR-20)
-- **Depends on:** WQ-055 · **Blocks:** —
+- **Depends on:** — · **Blocks:** —
 
 **Context.** The v4 telemetry (58 B, checksum over bytes 1-56, PLAN.md section 6b) carries no firmware version, and the
 Pi talks to the Teensy only over UDP, so no rosbag records which firmware produced it (the 22 imported bags have no
@@ -827,7 +791,8 @@ Table 6 status) is redefined in v5 for the BQ25798 charger design (D-116 Ag105 I
 - Use the `protocol-bump` skill: field list, byte count, checksum span, `PROTOCOL_VERSION`, PLAN.md section 6b, tests,
   and a lockstep bridge change request for the Pi (D-102 Pi Files Reference-Only).
 - Include the average telemetry-update period field defined by WQ-055 Loop Period Tracking
-  (`docs/loop_period_tracking.md`), and the BQ25798 `charger_status` content defined by WQ-043.
+  (`docs/loop_period_tracking.md` section 4: `telem_send_avg_us` u16, `telemSendAvg_us`, a 50-interval boxcar
+  stamped whenever the telemetry gate fires), and the BQ25798 `charger_status` content defined by WQ-043.
 - Implement through `orchestrated-feature` (telemetry packing, the loop-period ring, the boxcar accumulators).
 - Out of scope: the F1 send-cadence fix (WQ-010 Share Noise Firmware Actions); command-packet changes.
 

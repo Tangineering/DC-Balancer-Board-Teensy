@@ -152,3 +152,5 @@ temp directories.
 | Fixture rot from a new guard precondition | 39 failures from the `boostEnabled` term (fw v4); four `chargingControl()` fixtures passed with FC_BUS never HIGH (fw v28) |
 | Stale-binary green run | `mingw32-make` from PowerShell; timestamps checked at Stages 3 and 5 |
 | Untested surface in a tooling round | the one tooling round that dropped the test-writer stage |
+| Instrument stamped with the scheduler's own timestamp | WQ-055: the drive-tick interval was stamped with `rl_motor_last`, which a deadline-scheduled exact tick (WQ-050) would make read 2000 us forever; caught by the Opus safety lens, fixed to a separate `micros()` read (2026-11-25) |
+| First-record window carry-over | WQ-055: the loop-period max window accumulates from boot, so BLG record 1 would carry setup and log-open stalls; caught by both lenses, fixed by a take-at-log-open rule for WQ-005 (2026-11-25) |

@@ -35,6 +35,24 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-055 Loop Period Tracking — Track the loop period for BLG v10 and the telemetry-update period for telemetry v5
+
+- **Closed:** 2026-11-25 · **Outcome:** done
+- **Executed by:** `orchestrated-feature` round: implementer on Opus, independent test writer on Sonnet, safety/sequencing reviewer on Opus, correctness/test-fidelity reviewer on Sonnet; adjudication and final review by the orchestration session on Opus · **Round:** round-20261125-1
+- **Commits / PR:** 1c306f6 (WQ-055: loop-period, drive-tick and telemetry-interval tracking), merge b02af63
+
+**What was done.** `teensy_controller/teensy_controller.ino` gained the block "Loop-period and drive-tick tracking": `loopStatsOnLoopStart(micros())` is the first statement of `loop()` (`loopPeriodLast_us` u16 saturating, `loopPeriodMaxSinceRecord_us` with `loopStatsTakeMaxForRecord()`, `loopSeq` u8); `motorControlGated()` calls `driveTickOnExecute(micros())` when its gate fires (`driveTickLast_us`); `telemAvgOnSend(micros())` in the 20 ms telemetry gate keeps a 51-timestamp ring and publishes `telemSendAvg_us`, the rounded 50-interval mean. The State-98 `S` dump prints a "Loop timing" section (peek only); a top-of-file changelog entry, ledger row "38 rev (WQ-055)" and a PLAN.md block were added. `docs/loop_period_tracking.md` defines the BLG v10 fields (7 B) and the telemetry v5 field. `test/test_main.cpp` adds eleven `test_wq055_*` tests and calls `resetLoopPeriodStats()` from `reset_test_state()`.
+
+**Why.** No loop-period instrumentation existed; the thesis drive-tick analysis rested on an inferred 875-884 Hz loop. Ricky ruled per-loop periods into BLG v10 and the average telemetry-update period into the Pi protocol (D-130 Loop Period Tracking); WQ-049 Loop Period Measurement now uses them to verify the fw v39 exact tick (D-132, D-134).
+
+**Deviations.** None against the item. Review findings accepted and fixed: the drive tick is stamped with its own `micros()` read instead of `rl_motor_last` (a deadline-scheduled exact tick would otherwise always read 2000 us); the design note requires WQ-005 to take and discard the max window at log open and marks record 1's drive tick as inherited; the `S` label says the max is the boot maximum until BLG v10 takes the window; the telemetry timing text was corrected (gate at the end of `loop()`, truncated `millis()`, stamped also when `sendTelemetry()` returns early without a network); a `static_assert` guards the u8 ring indices; tests de-vacuated (n >= 2 rounding case near 2^32, exact 65536 case, all `S` fields). Rejected: a 32-bit rewrite of the once-per-21-ms 64-bit divide (negligible cost). A drive-tick sequence counter was flagged as a scope extension and handed to WQ-005. `FW_VERSION` stays 38 (D-131).
+
+**Verification.** Orchestrator rebuild in a scratch folder with the Makefile flags: `run_tests` 5415 passed 0 failed, `run_tests_bench` 325/0, `run_tests_hil` 5712/0, `run_tests_encoder` 51/0, 0 warnings in all four (baseline before the round 5300 / 210 / 5597 / 51). No telemetry, BLG, HIL frame or gate byte changes (no new global is read by those paths; existing layout tests pass). Teensy compile and bench run not done (no hardware in this session).
+
+**Follow-ups.** WQ-005 BLG Version 10 and WQ-011 Telemetry Protocol V5 now cite `docs/loop_period_tracking.md` sections 3.1 and 4; WQ-005 carries the take-at-open rule and the drive-tick sequence-counter decision. Not tested: the `A`/`T`/`W` writers of `rl_motor_last` leaving the drive tick alone (code inspection only). Proposed CLAUDE.md status text for Ricky: "fw v38 rev (WQ-055, PENDING FLASH): loop-period, drive-tick and telemetry-interval tracking (D-130); State-98 S dump 'Loop timing'; fields for BLG v10 / telemetry v5 in docs/loop_period_tracking.md; tests 5415 / 325 / 5712 / 51."
+
+---
+
 ### WQ-048 D-BT-SQ Bridge Records — Update the charger records for D-BT-SQ removed and bridged with a fused link
 
 - **Closed:** 2026-11-25 · **Outcome:** done-with-deviations
