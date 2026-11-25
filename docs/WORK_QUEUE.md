@@ -45,7 +45,7 @@ updated: 2026-11-25
 | WQ-051 | Drive Law Mass Resynthesis | Apply the R-001 drive-law re-synthesis at the as-built mass | P1 | M | claimed:round-20261125-1 | — | firmware |
 | WQ-055 | Loop Period Tracking | Track the loop period for BLG v10 and the telemetry-update period for telemetry v5 | P1 | M | claimed:round-20261125-1 | — | firmware |
 | WQ-004 | Delayed Reference Check | Verify the feedforward delayed reference against the real velocity estimator | P1 | M | queued | — | firmware |
-| WQ-047 | Feedforward Model Reconciliation | Reconcile the feedforward with the thesis modeling repository | P1 | M | claimed:round-20261125-1 | — | firmware |
+| WQ-047 | Feedforward Model Reconciliation | Reconcile the feedforward with the thesis modeling repository | P1 | M | blocked:owner-review | — | firmware |
 | WQ-007 | Feedforward Constant Generation | Generate the feedforward constants into drive_controller_coeffs.h | P1 | M | queued | WQ-047, WQ-051 | tooling |
 | WQ-052 | Look-Ahead Command Packet | Parse the 33-byte look-ahead command packet beside the 22-byte packet | P1 | M | queued | — | firmware |
 | WQ-053 | Pi Look-Ahead Change Request | Write the Pi change request for the 50 Hz look-ahead chain and smoothed cycle | P1 | M | queued | WQ-012 | pi |
@@ -564,8 +564,8 @@ the record size in `docs/firmware-versions.md`.
 
 ### WQ-047 Feedforward Model Reconciliation — Reconcile the feedforward with the thesis modeling repository
 
-- **Status:** claimed:round-20261125-1 · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** owner-machine
-- **Added:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8; D-119 Feedforward Enable Policy) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: Q-21 answered by D-127 Feedforward Handoff Go-Ahead; unblocked)
+- **Status:** blocked:owner-review · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** owner-machine
+- **Added:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8; D-119 Feedforward Enable Policy) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: Q-21 answered by D-127 Feedforward Handoff Go-Ahead; unblocked) · **Updated:** 2026-11-25 by orchestration session (round-20261125-1, Opus agent: commit `6c9ef13` adds section 8 FFL-18 Reconciliation to `docs/drive_ff_prototype.md`, read at thesis `8ee1a96`; only `DRIVE_FF_M_EFF` changes (WQ-051), the new shaper constants are listed in Table 9. Owner review: section 8, lines 307-481, chiefly Table 8 (359-372), Table 9 (389-407), the open points (454-468) and the status note (8-11). Still open after approval: the FF section 6.4 re-read when thesis WQ-143 Look-Ahead Phase Clock lands, and the FF section 6.5/6.6 expected values when thesis WQ-153 Firmware Cutoff Default lands)
 - **Depends on:** — · **Blocks:** WQ-007, WQ-008
 
 **Context.** The thesis modeling repository (`C:\Life Ops\School\Thesis\Thesis`) has an adjusted feedforward model
