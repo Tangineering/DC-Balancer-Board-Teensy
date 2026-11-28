@@ -316,3 +316,31 @@ in them are superseded (REVIEW BOM-5, DOC-9):
   (R2-LOG-1). This BOM closes it on the U107 row: TI SCES487I (revised November 2024) Figure 4-1 and Table 4-1 give
   A 1, GND 2, B 3, Y 4, VCC 5, C 6 for DBV and DCK, which `gen/netlist.py` and the U107 pads carry.
 - The D107 SMAJ33A row still reads "candidate - T-A-05 datasheet check required"; it is the ordered part.
+
+## 9. Amendment 2026-11-27: backorder substitutions
+
+On 2026-11-27, the Digi-Key cart showed two capacitor lines on backorder. The operator asked for in-stock replacements,
+and Table 9 lists them. The edit was made by hand in `cr_bom.csv`, `eib_bom.csv` and `digikey_import.csv`; every other
+row and file is unchanged.
+
+Table 9. Backorder substitutions of 2026-11-27.
+
+| References | Was | Now | Basis |
+|---|---|---|---|
+| CR C102c, C110, C111, C114-C116, C119, C126, C130-C132; EIB C201, C202, C205 | Murata GRM188R72A104KA35D, Digi-Key 490-3285-1-ND (restock 11-Jan-2027) | Murata GRM188R72A104KA35J | The same part on a 330 mm reel, so the datasheet, the rating and the land pattern are identical. The Digi-Key Alternate Package note lists 146,912 available, cut tape from 1 piece (2026-11-27) |
+| CR C103 | Samsung CL21B105KBFNNNF, Digi-Key 1276-CL21B105KBFNNNFCT-ND (restock 24-May-2027) | Taiyo Yuden UMK212B7105KGHT (operator choice, 2026-11-27) | Same value, rating, dielectric and case (1.0 uF, 50 V, X7R, 0805). C103 is the U101 output capacitor on VCHGOUT (at most 23.6 V), so the 50 V rating carries over; no height limit applies (operator ruling 2026-11-10). (**Superseded 2026-11-27, operator choice:** "KEMET C0805C105K5RACTU, Digi-Key 399-1284-1-ND".) |
+
+Note that these points are not verified:
+
+- The Digi-Key part numbers of GRM188R72A104KA35J and UMK212B7105KGHT are left blank in `digikey_import.csv`, so
+  the upload matches both lines by MPN. TODO(verify: Digi-Key part numbers at upload.)
+- The C103 unit price in `digikey_import.csv` is still the CL21B105KBFNNNF price (0.14).
+
+The substitutions have the following consequences for the other records:
+
+- `gen/bom_split.py` is not changed. A re-run writes the replaced MPNs back, so the `SUBST` table must take both
+  substitutions before the next run.
+- The CR and EIB schematics and `gen/netlist.py` still carry GRM188R72A104KA35D and CL21B105KBFNNNF in the part
+  fields (BOM-11). The boards were ordered on 2026-11-17, so the fields change only in a later board revision.
+- The fab packages `fab/cr_2026-11-17/` and `fab/eib_2026-11-17/` and the package `export/2026-11-17/` are frozen
+  with the ordered boards and keep the old MPNs in their assembly BOMs.
