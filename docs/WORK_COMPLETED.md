@@ -35,6 +35,26 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-047 Feedforward Model Reconciliation — Reconcile the feedforward with the thesis modeling repository
+
+- **Closed:** 2026-11-30 · **Outcome:** done-with-deviations
+- **Executed by:** execution agent on Opus (round-20261125-1); owner review in Review 1/2 (local_5f90c651-9422-4110-aad5-cbaf464752ee) · **Round:** round-20261125-1, owner-review round 2026-11-30
+- **Commits / PR:** 6c9ef13 (section 8 FFL-18 Reconciliation in `docs/drive_ff_prototype.md`, read at thesis `8ee1a96`); register intake in the archive commit
+
+**What was done.** `docs/drive_ff_prototype.md` section 8 states the FFL-18 structure and every feedforward constant with its source in the thesis modeling repository (Table 8 structure, Table 9 constants, open points in section 8.5). Only `DRIVE_FF_M_EFF` changes value (WQ-051 Drive Law Mass Resynthesis); the new shaper constants are listed in Table 9.
+
+**Why.** D-119 Feedforward Enable Policy and D-127 Feedforward Handoff Go-Ahead: the firmware feedforward follows the modeling repository's FFL-18 design.
+
+**Deviations.** Section 8 was read before thesis WQ-143 Look-Ahead Phase Clock landed (modeling `525608d5`, D-620 to D-625), so it is stale in three places (Table 9 lacks the phase-clock constants and states; Table 8 row 6 and rows 2-3). Ricky approved with a change rather than line by line: "Implement the feedforward so that it matches what was used in the modeling repo, with any extensions necessary for firmware implementation. If any extensions are relevant to modeling, pass a message back" (Review 1/2, chat 2026-11-30; D-138 Feedforward Matches Modeling). The re-read to current thesis `main` moved into WQ-007 Feedforward Constant Generation as its first scope step, with the three stale points listed there; this reading (archive, re-read inside the implementation) is the review session's, recorded in D-138.
+
+**Verification.** Section 8 cites thesis `8ee1a96` and the hand-off documents `modeling/docs/FF_RIPPLE_FIRMWARE_HANDOFF.md`, `modeling/docs/R001_FIRMWARE_HANDOFF.md` and `modeling/docs/FIRMWARE_HANDOFF_PLAN.md`. Owner approval: Review 1/2, 2026-11-30.
+
+**Follow-ups.** The section 8 re-read and the phase-clock constants: WQ-007 scope. Open point 2 waits on thesis WQ-172 FF Table 5 Cutoff Refresh; open points 3-4 stay as tracking in section 8.5. Extensions relevant to the modeling are reported back from WQ-008 Drive Feedforward Firmware (D-138).
+
+---
+
+---
+
 ### WQ-051 Drive Law Mass Resynthesis — Apply the R-001 drive-law re-synthesis at the as-built mass
 
 - **Closed:** 2026-11-25 · **Outcome:** done-with-deviations

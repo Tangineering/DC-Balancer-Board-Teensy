@@ -30,7 +30,7 @@ How to use it:
 
 ```yaml
 next_id: WQ-058
-updated: 2026-11-25
+updated: 2026-11-30
 ```
 
 ## Index
@@ -42,12 +42,11 @@ updated: 2026-11-25
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-004 | Delayed Reference Check | Verify the feedforward delayed reference against the real velocity estimator | P1 | M | queued | — | firmware |
-| WQ-047 | Feedforward Model Reconciliation | Reconcile the feedforward with the thesis modeling repository | P1 | M | blocked:owner-review | — | firmware |
-| WQ-007 | Feedforward Constant Generation | Generate the feedforward constants into drive_controller_coeffs.h | P1 | M | queued | WQ-047 | tooling |
+| WQ-007 | Feedforward Constant Generation | Generate the feedforward constants into drive_controller_coeffs.h | P1 | M | queued | — | tooling |
 | WQ-052 | Look-Ahead Command Packet | Parse the 33-byte look-ahead command packet beside the 22-byte packet | P1 | M | queued | — | firmware |
 | WQ-053 | Pi Look-Ahead Change Request | Write the Pi change request for the 50 Hz look-ahead chain and smoothed cycle | P1 | M | queued | WQ-012 | pi |
 | WQ-050 | Exact Drive Tick | Make the drive-law and shaper tick exactly 2 ms on hardware | P1 | L | queued | — | firmware |
-| WQ-008 | Drive Feedforward Firmware | Ship the FFL-18 look-ahead feedforward as fw v39 | P1 | L | queued | WQ-004, WQ-007, WQ-047, WQ-052, WQ-053, WQ-050 | firmware |
+| WQ-008 | Drive Feedforward Firmware | Ship the FFL-18 look-ahead feedforward as fw v39 | P1 | L | queued | WQ-004, WQ-007, WQ-052, WQ-053, WQ-050 | firmware |
 | WQ-005 | BLG Version 10 | Define and ship the interim BLG v10 record in fw v39 | P1 | L | queued | WQ-008 | firmware |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | WQ-008 | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | WQ-008, WQ-050, WQ-005 | bench |
@@ -60,7 +59,7 @@ updated: 2026-11-25
 | WQ-014 | Regen Node Diagnostics | Run the V_rgn node lab plan to locate the 0.85x sink | P2 | S | blocked:owner-machine | — | bench |
 | WQ-015 | Droop Block Measurement | Measure the AD5443/OPA197 droop block with a DMM | P2 | S | blocked:owner-machine | — | bench |
 | WQ-045 | HIL Purge Scenarios | Add HIL scenarios that cover purge behaviour combinations | P2 | M | queued | WQ-044 | hil |
-| WQ-056 | EMS Tooling Mass Resolve | Re-solve the EMS tables and HIL hydrogen bands at the as-built mass | P2 | M | blocked:user | — | tooling |
+| WQ-056 | EMS Tooling Mass Resolve | Re-solve the EMS tables and HIL hydrogen bands at the as-built mass | P2 | M | queued | — | tooling |
 | WQ-016 | Survivor Blanking Onset | Measure RT1987 conduction onset against the 30 ms survivor blanking | P3 | S | blocked:owner-machine | — | bench |
 | WQ-017 | Share Cut Latency Bench | Measure the share-staircase FC cut latency from a bench log | P3 | S | blocked:owner-machine | — | bench |
 | WQ-018 | Asymmetry Share Sweep | Run the open-loop share sweep above 0.60 A and re-test the +8.1 % residual | P3 | M | blocked:owner-machine | — | bench |
@@ -450,46 +449,11 @@ the record size in `docs/firmware-versions.md`.
 
 ---
 
-### WQ-047 Feedforward Model Reconciliation — Reconcile the feedforward with the thesis modeling repository
-
-- **Status:** blocked:owner-review · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** owner-machine
-- **Added:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8; D-119 Feedforward Enable Policy) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: Q-21 answered by D-127 Feedforward Handoff Go-Ahead; unblocked) · **Updated:** 2026-11-25 by orchestration session (round-20261125-1, Opus agent: commit `6c9ef13` adds section 8 FFL-18 Reconciliation to `docs/drive_ff_prototype.md`, read at thesis `8ee1a96`; only `DRIVE_FF_M_EFF` changes (WQ-051), the new shaper constants are listed in Table 9. Owner review: section 8, lines 307-481, chiefly Table 8 (359-372), Table 9 (389-407), the open points (454-468) and the status note (8-11). Still open after approval: the FF section 6.4 re-read when thesis WQ-143 Look-Ahead Phase Clock lands, and the FF section 6.5/6.6 expected values when thesis WQ-153 Firmware Cutoff Default lands) · **Updated:** 2026-11-30 by orchestration session (thesis hand-off intake: thesis WQ-143 Look-Ahead Phase Clock merged on modeling main `525608d5`; D-620 to D-625 accepted by Ricky (thesis Review 1/3, 2026-11-29); the specification is `modeling/docs/FF_RIPPLE_FIRMWARE_HANDOFF.md` sections 6.3-6.6: the phase clock `driveFf_x` advanced by `DRIVE_FF_X_INC` = (Ts/t_sp)(1 + delta), correction delta = clamp(0.03 e, -0.05, 0.05) at each new frame (`DRIVE_FF_CLK_GAIN` 0.03, `DRIVE_FF_CLK_CAP` 0.05), five frames k-2..k+2 with x in [-1, `DRIVE_FF_X_HOLD` 2], the D-621 frame rules, logging of `driveFf_x`, `driveFf_xInc`, `driveFf_phErr`, and the D-623 bench criterion (phase error within +/- 0.5 frame at every new frame, replacing the D-533 spacing and dropped-frame checks; the D-533 host transcription criteria stand, D-625). Thesis WQ-173 FF Step 6 Spacing Check and WQ-171 Launch Event Values Refresh remain open on the modeling side)
-- **Depends on:** — · **Blocks:** WQ-007, WQ-008
-
-**Context.** The thesis modeling repository (`C:\Life Ops\School\Thesis\Thesis`) has an adjusted feedforward model
-that Ricky reports performs better than the prototype (`adc47c1`, `docs/drive_ff_prototype.md`). Ricky ruled that the
-firmware handoff document from that repository is checked before the feedforward is finalised, and that the effective
-mass (`teensy_controller/teensy_controller.ino:15274` `DRIVE_FF_M_EFF = 3.5f`, `TODO(calibrate)`) and the feedforward
-constants are resolved in this reconciliation, which supersedes WQ-006 Feedforward Bench Calibration (D-119
-Feedforward Enable Policy). The hand-off is final except FF section 6.4 (D-127 Feedforward Handoff Go-Ahead):
-`modeling/docs/FF_RIPPLE_FIRMWARE_HANDOFF.md` (the FFL-18 look-ahead design, constants in its Table 4),
-`modeling/docs/R001_FIRMWARE_HANDOFF.md` (the mass 3.54873559723 kg; section 6 states the other constants
-`DRIVE_FF_K_F` 0.7538, `DRIVE_FF_F_C` 2.00 and `DRIVE_FF_B_EFF` 0.534 agree with the model) and
-`modeling/docs/FIRMWARE_HANDOFF_PLAN.md` (order), all at thesis `bc4a299`. The mass literal itself is edited by
-WQ-051 Drive Law Mass Resynthesis. The repository is outside this one, so the item runs on the owner's machine.
-
-**Scope.**
-- Read the three hand-off documents and the modeling repository's feedforward implementation (read only; never edit
-  that repository). Record the thesis commit you read.
-- Compare the FFL-18 structure and constants with `docs/drive_ff_prototype.md` and the `DRIVE_FF_*` constants; write the
-  reconciled model, `DRIVE_FF_M_EFF` and each constant with its source into `docs/drive_ff_prototype.md` (a new section
-  for FFL-18; the prototype sections stay as the record of a build option that is never run, thesis D-612).
-- After thesis WQ-143 Look-Ahead Phase Clock lands, re-read FF section 6.4 and update the reconciliation.
-- Out of scope: generating the constants (WQ-007 Feedforward Constant Generation); the firmware change (WQ-008 Drive
-  Feedforward Firmware).
-
-**Acceptance.** `docs/drive_ff_prototype.md` states every feedforward constant and structural difference with its source
-in the modeling repository, and Ricky approves the reconciliation.
-
-**Verification.** Cite the handoff document path and revision in the completion entry.
-
----
-
 ### WQ-007 Feedforward Constant Generation — Generate the feedforward constants into drive_controller_coeffs.h
 
 - **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** tooling · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-5) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: mass from `plant_mimo.py`, depends on WQ-051)
-- **Depends on:** WQ-047 · **Blocks:** WQ-008
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-5) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: mass from `plant_mimo.py`, depends on WQ-051) · **Updated:** 2026-11-30 by orchestration session (owner-review intake, Review 1/2: D-138 Feedforward Matches Modeling; WQ-047 archived; the section 8 re-read to current thesis main is now this item's first scope step)
+- **Depends on:** — (WQ-047, archived) · **Blocks:** WQ-008
 
 **Context.** The feedforward constants are hand literals in the `.ino` (`teensy_controller/teensy_controller.ino:15273`
 for `DRIVE_FF_K_F`). `drive_controller_coeffs.h` is generated by `controller_design_MIMO/synthesize_drive_siso.py` and
@@ -498,6 +462,15 @@ is never hand-edited. `docs/drive_ff_prototype.md` section 7 item 3 asks that th
 Feedforward Model Reconciliation (D-119 Feedforward Enable Policy), which superseded the bench calibration.
 
 **Scope.**
+- First, reconcile `docs/drive_ff_prototype.md` section 8 (written by WQ-047 at thesis `8ee1a96`, commit `6c9ef13`) to
+  current thesis `main` (read only; record the commit read), under D-138 Feedforward Matches Modeling. Known stale
+  points, found by the owner-review session at thesis `e95a70a9`: Table 9 lacks `DRIVE_FF_X_INC` (Ts/t_sp),
+  `DRIVE_FF_CLK_GAIN` 0.03, `DRIVE_FF_CLK_CAP` 0.05, `DRIVE_FF_X_HOLD` 2.0 and the states `driveFf_x`, `driveFf_xInc`,
+  `driveFf_phErr` (FF Table 4); Table 8 row 6 holds a late frame at x = 1, D-621 holds at x = 2; Table 8 rows 2-3
+  say four frames k-1..k+2, the shaper now keeps five frames k-2..k+2 (`driveFf_wPast2`) with x in [-1, 2]. Open
+  point 1 of section 8.5 closes on thesis D-620 to D-623; open point 2 now waits on thesis WQ-172 FF Table 5 Cutoff
+  Refresh (not WQ-153); open points 3-4 stay as tracking. Rows 1, 5 and 7-10 of Table 8 and the plant constants of
+  Table 9 still hold.
 - Extend the generator to emit the `DRIVE_FF_*` constants from `plant_mimo.py` into `drive_controller_coeffs.h`, with
   the values reconciled by WQ-047 Feedforward Model Reconciliation. `DRIVE_FF_M_EFF` must come from `plant_mimo.py`
   `M_EFF` (3.54873559723 kg after WQ-051 Drive Law Mass Resynthesis), so the mass never needs a separate hand edit
@@ -585,8 +558,8 @@ request for the PhD student. Which bridge is deployed is not verified (WQ-012 De
 ### WQ-008 Drive Feedforward Firmware — Ship the FFL-18 look-ahead feedforward as fw v39
 
 - **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-6) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: D-127; the reconciled model is FFL-18; title changed from "Ship the drive reference feedforward as fw v39"; blocked on thesis WQ-143 Look-Ahead Phase Clock) · **Updated:** 2026-11-30 by orchestration session (thesis hand-off intake: thesis WQ-143 Look-Ahead Phase Clock merged on modeling main `525608d5`; D-620 to D-625 accepted by Ricky (thesis Review 1/3, 2026-11-29); the specification is `modeling/docs/FF_RIPPLE_FIRMWARE_HANDOFF.md` sections 6.3-6.6: the phase clock `driveFf_x` advanced by `DRIVE_FF_X_INC` = (Ts/t_sp)(1 + delta), correction delta = clamp(0.03 e, -0.05, 0.05) at each new frame (`DRIVE_FF_CLK_GAIN` 0.03, `DRIVE_FF_CLK_CAP` 0.05), five frames k-2..k+2 with x in [-1, `DRIVE_FF_X_HOLD` 2], the D-621 frame rules, logging of `driveFf_x`, `driveFf_xInc`, `driveFf_phErr`, and the D-623 bench criterion (phase error within +/- 0.5 frame at every new frame, replacing the D-533 spacing and dropped-frame checks; the D-533 host transcription criteria stand, D-625). Thesis WQ-173 FF Step 6 Spacing Check and WQ-171 Launch Event Values Refresh remain open on the modeling side)
-- **Depends on:** WQ-004, WQ-007, WQ-047, WQ-052, WQ-050, WQ-053 (flash only) · **Blocks:** WQ-003, WQ-005, WQ-043, WQ-049
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-6) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: D-127; the reconciled model is FFL-18; title changed from "Ship the drive reference feedforward as fw v39"; blocked on thesis WQ-143 Look-Ahead Phase Clock) · **Updated:** 2026-11-30 by orchestration session (thesis hand-off intake: thesis WQ-143 Look-Ahead Phase Clock merged on modeling main `525608d5`; D-620 to D-625 accepted by Ricky (thesis Review 1/3, 2026-11-29); the specification is `modeling/docs/FF_RIPPLE_FIRMWARE_HANDOFF.md` sections 6.3-6.6: the phase clock `driveFf_x` advanced by `DRIVE_FF_X_INC` = (Ts/t_sp)(1 + delta), correction delta = clamp(0.03 e, -0.05, 0.05) at each new frame (`DRIVE_FF_CLK_GAIN` 0.03, `DRIVE_FF_CLK_CAP` 0.05), five frames k-2..k+2 with x in [-1, `DRIVE_FF_X_HOLD` 2], the D-621 frame rules, logging of `driveFf_x`, `driveFf_xInc`, `driveFf_phErr`, and the D-623 bench criterion (phase error within +/- 0.5 frame at every new frame, replacing the D-533 spacing and dropped-frame checks; the D-533 host transcription criteria stand, D-625). Thesis WQ-173 FF Step 6 Spacing Check and WQ-171 Launch Event Values Refresh remain open on the modeling side) · **Updated:** 2026-11-30 by orchestration session (owner-review intake, Review 1/2: D-138 Feedforward Matches Modeling: implement the feedforward to match the thesis modeling repository's current main, with only the extensions a firmware build needs; report each extension relevant to the modeling back to the thesis modeling session and list them in the completion entry; WQ-047 archived)
+- **Depends on:** WQ-004, WQ-007, WQ-052, WQ-050, WQ-053 (flash only) · **Blocks:** WQ-003, WQ-005, WQ-043, WQ-049
 
 **Context.** The prototype (`adc47c1`) is compiled in but OFF (`teensy_controller/teensy_controller.ino:4390`
 `#define USE_DRIVE_FEEDFORWARD 0`). fw v38 (`b73983f`, the C-04 drive law, `FW_VERSION 38` at
@@ -1329,8 +1302,8 @@ which WQ-023 HIL Tooling Housekeeping owns. The fifth, `test_hil_ems_comparison`
 
 ### WQ-056 EMS Tooling Mass Resolve — Re-solve the EMS tables and HIL hydrogen bands at the as-built mass
 
-- **Status:** blocked:user · **Priority:** P2 · **Size:** M · **Track:** tooling · **Env:** any
-- **Added:** 2026-11-25 by orchestration session (round-20261125-1, WQ-051 Drive Law Mass Resynthesis follow-up)
+- **Status:** queued · **Priority:** P2 · **Size:** M · **Track:** tooling · **Env:** any
+- **Added:** 2026-11-25 by orchestration session (round-20261125-1, WQ-051 Drive Law Mass Resynthesis follow-up) · **Updated:** 2026-11-30 by orchestration session (owner-review intake, Review 1/2: Q-27 answered by D-135 EMS Mass Era, option (b); unblocked)
 - **Depends on:** — · **Blocks:** —
 
 **Context.** WQ-051 moved the plant mass `M_EFF` to 3.54873559723 kg (`tools/hil_plant_sim.py:335`,
@@ -1346,12 +1319,16 @@ hydrogen bands therefore stay on the 3.5 kg era while the simulated plant does n
 from the plant mass and moved to 0.0135156. The EMS rework and the HIL suite are on hold (CLAUDE.md addendum
 2026-09-16).
 
-**Owner decision needed.** Q-27 EMS Mass Era: (a) keep the 3.5 kg EMS era until the EMS rework resumes (this item
+**Decision.** D-135 EMS Mass Era (Ricky, 2026-11-30) answers Q-27 with option (b): "Use the reconciled effective mass
+everywhere". `K_AIR_MATCHED` follows the plant mass (thesis `modeling/docs/R001_FIRMWARE_HANDOFF.md` section 2: 0.0133300
+to 0.0135156 N/(m/s)^2); under thesis D-26 the air-drag term stays a selectable scenario option. D-115 HIL Campaign Hold
+Rule still holds the HIL suite itself; this item re-solves the tooling only. D-136 Test Re-pin Rule applies to the
+re-pinned tests. The options were: (a) keep the 3.5 kg EMS era until the EMS rework resumes (this item
 waits); (b) re-solve now: retire `EMS_DEMAND_M_EFF_KG`, regenerate `tools/dp_tables/` and the SDP policies at the new
 mass, re-pin the eight tests and re-derive the suite's hydrogen bands; (c) pin the HIL plant itself back to 3.5 kg for
 EMS campaigns. Each choice is reversible; (b) moves every hydrogen band.
 
-**Scope.** (After the ruling, for option (b).)
+**Scope.** (Option (b), ruled by D-135.)
 - Retire `EMS_DEMAND_M_EFF_KG` and its readers (one commit); include the `K_AIR_MATCHED` dependence and correct its
   comment.
 - Regenerate `tools/dp_tables/` with `gen_dp_ems_table.py` (era-fingerprint the new tables as the repo does for the
