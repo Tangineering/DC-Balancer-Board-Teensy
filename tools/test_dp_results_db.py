@@ -1654,13 +1654,23 @@ def test_every_stored_record_is_still_reachable_by_its_own_key():
     before this date IS orphaned by design: `db.make_key()` cannot even
     canonicalize a `key_fields` dict missing it and raises `KeyError`. That
     is the intended reading of "unreachable", not a regression this test
-    should catch."""
+    should catch.
+
+    WQ-023 (2026-11-30): the store holds BOTH eras since `ecebe17`
+    (2026-09-09, campaign II's matched-DP re-solve of the 26 EMS rows under
+    `h2_map` = h20-brochure-v1).  The old closing assertion
+    `orphaned_by_h2_map == seen` encoded "every record predates 2026-09-08"
+    and failed 75 == 101 from that commit on; neither the records nor
+    `make_key()` drifted (all 26 H-20 records reach their stored key, and
+    no record yet carries WQ-056's optional `m_eff_kg`).  The test now
+    requires each era to be present and checks each against its own rule."""
     import glob
     root = os.path.join(HERE, "dp_db")
     if not os.path.isdir(root):
         pytest.skip("dp_db store not present in this checkout")
     seen = 0
     orphaned_by_h2_map = 0
+    reachable = 0
     for path in glob.glob(os.path.join(root, "**", "*.json"), recursive=True):
         if os.path.basename(path) == "index.json":
             continue
@@ -1675,11 +1685,15 @@ def test_every_stored_record_is_still_reachable_by_its_own_key():
                 db.make_key(kf)
             continue
         assert db.make_key(kf) == rec["key"], path
+        reachable += 1
     assert seen >= 16, "expected the archived solves to be present"
-    # Every record in this checkout predates 2026-09-08 -- if this drops to
-    # 0 it means the store has been re-solved under the H-20 map and this
-    # test's h2_map branch is dead code that should be revisited.
-    assert orphaned_by_h2_map == seen
+    assert orphaned_by_h2_map + reachable == seen
+    # Both branches must stay exercised: the pre-2026-09-08 records are the
+    # by-design orphans (75 at WQ-023), the H-20 re-solve the reachable ones
+    # (26 at WQ-023).  If either drops to 0, a branch of this test is dead
+    # code and the store's eras should be revisited, not this bound relaxed.
+    assert orphaned_by_h2_map >= 1, "no pre-h2_map records left"
+    assert reachable >= 1, "no h2_map-era records present"
 
 
 def test_solve_and_store_recovers_the_map_from_a_stored_records_own_fields():
