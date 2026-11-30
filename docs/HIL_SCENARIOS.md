@@ -2121,3 +2121,12 @@ Legs whose subject is the velocity loop itself, not energy management. They borr
 The suite's replay half (27 curated BLG replays, including the synthetic SY0001
 entry) is documented in `docs/HIL_REPLAY_LOGS.md` and is deliberately not duplicated
 here.
+
+## 11. Look-ahead scenario keys (WQ-060)
+
+Two optional scenario keys select the command packet of a leg. WQ-060 HIL Look-Ahead Frame Send adds the keys and the mechanism only; no shipped scenario sets them. The legs and their expectations belong to WQ-061 Fw39 HIL Suite Readiness.
+
+- `pi_lookahead` (bool): the emulated Pi sends the 33-byte look-ahead command packet (command protocol 2) instead of the 22-byte packet. Absent means off. `--lookahead on|off` on `hil_plant_sim.py` or `run_hil_suite.py` overrides it.
+- `pi_lookahead_faults` (dict): fault hooks of the look-ahead stream, with the keys `fallback_from_s`, `fallback_until_s`, `drop_every`, `late_every` and `late_ms`. The key needs `pi_lookahead`. Any `--la-*` flag replaces it as a whole.
+
+`docs/HIL_USER_MANUAL.md` Section 8 gives the frame-index rule, the future-setpoint rule and the fault semantics. The CSV meta sidecar records the mode in `config.pi_lookahead` on every run.

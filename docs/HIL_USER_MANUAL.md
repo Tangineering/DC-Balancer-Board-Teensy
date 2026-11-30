@@ -2025,3 +2025,51 @@ Say this out loud in any report that uses Mode B:
   encoder front end. Those remain bench-only questions.
 * **A Mode B pass is not a vehicle-readiness statement.** It says the firmware and
   the Pi agree on the wire, against a simulated plant.
+
+## 8. The look-ahead command frame (WQ-060)
+
+### 8.1 Purpose and layout
+
+The fw v39 feedforward (FFL-18) reads the 33-byte look-ahead command packet of command protocol 2. The emulated Pi (`PiCommander` in `tools/hil_plant_sim.py`) can send this packet in place of the 22-byte packet. The option is off by default; with the option off, the command stream is byte-identical to the stream before WQ-060 (`tools/test_hil_lookahead.py` pins a captured digest).
+
+The 33-byte layout is the layout of PLAN.md block 6b-WQ-052 and of Packet C in `references/FCHEV_Signal_Table_2026-11-30A.xlsx`. Bytes 0 to 20 are identical to the 22-byte packet. Byte 21 is the look-ahead count N (2), bytes 22 to 23 are the frame index j (uint16, little-endian), bytes 24 and 28 are the float32 setpoints of frames j + 1 and j + 2, and byte 32 is the XOR of bytes 1 to 31. `pack_pi_command_la()` builds the packet.
+
+### 8.2 Frame and setpoint rules
+
+With the option on, each 50 Hz commander tick is one 20 ms frame and sends one 33-byte packet. The rules are as follows:
+
+- The frame index starts at 0 and increments by 1 per frame, modulo 65536. It is distinct from `pkt_counter_Pi` (offset 5), which counts datagrams.
+- A timeline scenario supplies the future setpoints from its own `pi_timeline`: the value that the timeline holds at t + 20 ms and t + 40 ms.
+- An EMS strategy supplies them from the scenario's `ems_v_profile` at the same two times, but only when the present setpoint of the frame equals the profile value at t.
+- In every other case (a strategy that generates its own speed, a strategy without a profile, `--replay-commands`), both slots hold the present setpoint. This is the "no look-ahead" rule of FF section 6.3.
+- Past the end of a profile or timeline, both slots hold the present setpoint, because `piecewise()` clamps at the last point and a timeline holds its last value.
+
+The Pi bridge sends 0.0 in both slots past the end of a drive cycle and while the held mode is SAFE (D-546, D-547). The simulator holds the present value instead. A HIL leg that depends on that difference must state it.
+
+`pi-silence` and `comm-loss` behave identically in both modes. A muted commander sends no packet, and its frame index does not advance. During a `comm-loss` window the commander is not ticked, so the frame index also stops; after the window it continues from the next value.
+
+### 8.3 Fault hooks
+
+Three fault hooks serve the `lookahead-fallback` leg of WQ-061 Fw39 HIL Suite Readiness. Each hook needs the look-ahead on.
+
+| Hook | Command line | Scenario key (`pi_lookahead_faults`) | Effect |
+|---|---|---|---|
+| Fallback | `--la-fallback-at T0[:T1]` | `fallback_from_s`, `fallback_until_s` | Frames due in [T0, T1) go out as 22-byte packets; T1 omitted means to the end of the run. The frame index keeps counting. |
+| Dropped frames | `--la-drop-every N` | `drop_every` | Frame k is not transmitted when (k + 1) mod N = 0. The datagram counter and the frame index still advance. N >= 2. |
+| Late frames | `--la-late-every N --la-late-ms X` | `late_every`, `late_ms` | Frame k goes out X ms after its due time when (k + 1) mod N = 0. It keeps its due-time timestamp. 0 < X < 20 ms, so a late frame arrives before the next frame. |
+
+A late frame whose release falls inside a `comm-loss` window is discarded as dropped, and a muted commander discards a pending late frame. Any `--la-*` flag replaces the scenario's `pi_lookahead_faults` as a whole.
+
+### 8.4 Procedure
+
+To run one leg with the look-ahead on:
+
+1. Start the HIL Teensy with a `HIL_SIM=1` build.
+2. Run `.venv_hil\Scripts\python.exe tools\hil_plant_sim.py --scenario <name> --lookahead on`.
+3. To add a fault, add the `--la-*` flags of Section 8.3.
+4. Read `config.pi_lookahead`, `config.pi_lookahead_source` and `config.pi_lookahead_faults` in the CSV meta sidecar.
+5. Read `results.pi_lookahead_counts` in the same sidecar for the frame, 33-byte, 22-byte, dropped and late counts.
+
+To run the suite with the look-ahead forced on or off, add `--lookahead on` or `--lookahead off` to `tools\run_hil_suite.py`. The default `--lookahead scenario` passes no flag, so each leg uses its own `pi_lookahead` key (absent means off). The replay half is never passed the flag.
+
+`--lookahead on` is refused with `--pi-live`, because the real Pi owns the command link. In `--replay` mode it needs `--replay-commands`.
