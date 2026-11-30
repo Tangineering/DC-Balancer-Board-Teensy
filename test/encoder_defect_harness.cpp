@@ -1170,7 +1170,7 @@ static int run_sweep(const char* out_dir, double duration_s) {
 //   history of driveFf_vRef.  dr is the standing error the delay mismatch hands the feedback.
 //
 //   Assumes the drive-law cadence of this tree: motorControlGated() at MOTOR_CTRL_PERIOD_US and
-//   the DriveFF gate at DRIVE_CTRL_TS_US (both 2000 us), on the harness's 1 kHz tick.
+//   the DriveFF once-per-tick token (driveTickSeq, WQ-050; 2000 us mean), on the harness's 1 kHz tick.
 //   Report-only; requires a -DUSE_DRIVE_FEEDFORWARD=1 build.
 // ─────────────────────────────────────────────────────────────────────────────
 static const double LAG_BINS[] = { 0.3, 0.5, 0.7, 1.0, 1.3, 1.6, 2.0, 2.3, 2.7 };

@@ -238,6 +238,8 @@ static void reset_test_state() {
     // controllers rather than being suppressed by a period left over from the previous case.
     // (test_control_rate_limiting exercises the gating itself.)
     resetControlRateLimiters();
+    rl_motor_lastFire = micros() - MOTOR_CTRL_PERIOD_US;   // WQ-050: explicit (also set by the call above); never inside the minimum gap
+    driveTickSeq      = 0;                                  // WQ-050: drive-tick counter, reset before the token is back-dated below
 
     // Velocity-chain interlock: default the runtime flag to CALIBRATED for the existing suite, so
     // the velocity-mode and drive-cycle tests keep exercising the control paths. The refusal path
@@ -340,7 +342,7 @@ static void reset_test_state() {
     shareHandoffPrevRatio = droopSlew_prev;
 
     // fw v10: Youla-H drive (velocity) controller state (drive_controller.h + wrapper). Zeroes
-    // the Hanus state vector (DRIVE_CTRL_NSTATES; 4 = 3 + 1 since the 2026-11-20 C-04 law, 5 before), the held output, and back-dates the Ts gate -- the same helper
+    // the Hanus state vector (DRIVE_CTRL_NSTATES; 4 = 3 + 1 since the 2026-11-20 C-04 law, 5 before), the held output, and back-dates the drive tick token (driveCtrl_lastSeq = driveTickSeq - 1, WQ-050) -- the same helper
     // resetDriveControlState() the firmware itself calls at every reset site (haltMotorOutput(),
     // setManualMotorVelocity() entry edge, Idle->Run).
     resetDriveControlState();
@@ -15323,8 +15325,8 @@ static void test_motor_zero_cutoff() {
     driveZeroCutActive = false;
     v_setpoint = 0.09f;
     v_actual   = 0.0f;
-    g_mock_micros = 10000;         // clear both builds' internal Ts gates (Youla 2ms / PI sampleTime)
-    driveCtrl_lastMicros = 0;
+    g_mock_micros = 10000;         // PI build: clear the sampleTime gate. Youla build: the post-reset tick token already lets this first call step
+    driveCtrl_lastMicros = 0;      // dead for the Youla build since WQ-050 (observability stamp only; the token gates); kept for the PI build
     pi_motor_lastMicros  = 0;
     vesc.reset();
     motorControl();
@@ -15343,7 +15345,7 @@ static void test_motor_zero_cutoff() {
     check(pi_motor_accum == 0.0f, "(c) re-entry: pi_motor_accum is likewise zeroed");
 
     v_setpoint = 0.09f;
-    g_mock_micros += 10000;        // clear the Ts gate again for the resumed run
+    g_mock_micros += 10000;        // (the Youla build gates on the tick token, not the clock; the zero-cut exit re-arms it)
     motorControl();
     check(driveZeroCutActive == false, "(c) exit: driveZeroCutActive clears on the 0.09 tick");
 
@@ -17635,7 +17637,7 @@ static void test_drive_controller_motor_control_youla() {
 
     v_setpoint = 1.0f;
     v_actual   = 0.0f;
-    g_mock_micros = 3000;   // past the Ts gate (state was reset at -2000 by reset_test_state)
+    g_mock_micros = 3000;   // the first call after reset_test_state() steps (back-dated tick token, WQ-050); the clock does not gate
     vesc.reset();
 
     motorControl();
@@ -20444,12 +20446,12 @@ static void test_sdlog_record_u_unsat_drive_x0_held_value() {
 
     // First 1 kHz sample, same controller tick.
     logSampleTick();
-    // Advance only 1 ms (< DRIVE_CTRL_TS_US == 2 ms), so the wrapper's Ts gate stays shut and no
+    // Advance 1 ms with NO new drive tick (driveTickSeq unchanged, WQ-050), so the tick token stays spent and no
     // further driveControllerStep() runs before the second sample.
     g_mock_micros += 1000;
-    youlaController_Drive(3.0f);   // gate closed: returns the held output, does not re-step
+    youlaController_Drive(3.0f);   // token spent: returns the held output, does not re-step
     check(driveCtrl_uUnsat == uUnsatAfterStep && (float)driveCtrl_x[0] == driveX0AfterStep,
-          "held-value precondition: the sub-Ts wrapper call left the capture unchanged");
+          "held-value precondition: the no-new-tick wrapper call left the capture unchanged");
     logSampleTick();
     logDrainTick();
 
@@ -21022,11 +21024,20 @@ static int fw28r2_seam_window(int n, float v0, float dv, float i_cmd) {
 // ff: run the drive loop through the feedforward prototype path (youlaController_DriveFF()).
 // The detection assertions are common; the two that encode the drive's response differ by path
 // and are branched below.
-static void test_fw28r2_inverted_wiring_flip_and_recovery(bool ff) {
-    test_group(ff ? "fw v28 rev 2 + drive FF: inverted encoder wiring flips once and the drive "
-                    "recovers (real ISRs, real updateWheelSpeed(), real motorControlGated())"
-                  : "fw v28 rev 2: inverted encoder wiring flips once and the drive recovers "
-                    "(real ISRs, real updateWheelSpeed(), real motorControlGated())");
+// flipOnFire (WQ-050): the 2 ms motor deadline grid runs on a 1 ms loop, so a fire lands on every
+// other pass and the flip pass is a fire in only one of the two grid phases. true pins the phase
+// whose flip pass is a fire (the command recovers on the flip tick itself); false pins the other
+// phase (the flip pass holds the pre-flip frame and the command recovers on the next fire, one
+// pass later). Both phases must recover.
+static void test_fw28r2_inverted_wiring_flip_and_recovery(bool ff, bool flipOnFire) {
+    test_group(ff ? (flipOnFire ? "fw v28 rev 2 + drive FF: inverted encoder wiring flips once and the drive "
+                                  "recovers (real ISRs, real updateWheelSpeed(), real motorControlGated())"
+                                : "fw v28 rev 2 + drive FF, flip pass NOT a fire (WQ-050 grid phase B): "
+                                  "the drive recovers on the next fire, one pass later")
+                  : (flipOnFire ? "fw v28 rev 2: inverted encoder wiring flips once and the drive recovers "
+                                  "(real ISRs, real updateWheelSpeed(), real motorControlGated())"
+                                : "fw v28 rev 2, flip pass NOT a fire (WQ-050 grid phase B): "
+                                  "the drive recovers on the next fire, one pass later"));
     enc_reset();                     // includes reset_test_state()
     driveFfEnable = ff;
     g_mock_micros = 0;
@@ -21067,8 +21078,20 @@ static void test_fw28r2_inverted_wiring_flip_and_recovery(bool ff) {
     // on the flip tick itself" assertions below require the flip tick to be a drive-tick fire; on a
     // 1 ms loop the 2 ms grid fires on every other tick, so the fixture pins the phase explicitly
     // instead of relying on reset_test_state()'s anchor.
-    rl_motor_last     = (uint32_t)0 - 1000u;   // first fire at t = 1000, then 3000, 5000, ...
-    rl_motor_lastFire = (uint32_t)0 - 2000u;
+    // Phase A (flipOnFire): fires at t = 1000, 3000, 5000, ... (the flip pass is a fire).
+    // Phase B (!flipOnFire): the reset default, anchor -2000: fires at t = 1000, 2000, 4000, 6000, ...
+    // (even passes), so the flip pass is not a fire.
+    if (flipOnFire) {
+        rl_motor_last     = (uint32_t)0 - 1000u;
+        rl_motor_lastFire = (uint32_t)0 - 2000u;
+    } else {
+        rl_motor_last     = (uint32_t)0 - 2000u;
+        rl_motor_lastFire = (uint32_t)0 - 2000u;
+    }
+    bool  recovered = false;        // the first drive fire at or after the flip has happened
+    long  recovery_tick = -1;
+    long  held_ticks = 0;           // post-flip passes before the recovery fire
+    bool  held_frames_ok = true;    // no VESC frame and `current` unchanged on those passes
 
     for (int k = 1; k <= N; k++) {
         const uint32_t t = (uint32_t)k * 1000u;
@@ -21111,15 +21134,25 @@ static void test_fw28r2_inverted_wiring_flip_and_recovery(bool ff) {
                 if (driveCtrl_x[i] != 0.0) drive_state_cleared_at_flip = false;
         }
 
+        const uint32_t seqBeforeGate = driveTickSeq;
+        const size_t   framesBefore  = vesc.current_calls.size();
         motorControlGated();
+        const bool firedThisTick = (driveTickSeq != seqBeforeGate);
 
         if (flip_tick < 0) {
             if (current >= MOTOR_I_CMD_MAX * 0.999f) rail_ticks_before_flip++;
         } else {
-            if (k == flip_tick) { i_first_after_flip = current; v_pub_first_after_flip = v_actual; }
-            else if (current > i_prev_after_flip + 1e-4f) i_nonincreasing_after_flip = false;
+            if (!recovered) {
+                if (firedThisTick) {
+                    recovered = true; recovery_tick = k;
+                    i_first_after_flip = current; v_pub_first_after_flip = v_actual;
+                } else {
+                    held_ticks++;
+                    if (vesc.current_calls.size() != framesBefore || current != i_prev) held_frames_ok = false;
+                }
+            } else if (current > i_prev_after_flip + 1e-4f) i_nonincreasing_after_flip = false;
             i_prev_after_flip = current;
-            if (current > 0.0f) i_stayed_braking_after_flip = false;
+            if (recovered && current > 0.0f) i_stayed_braking_after_flip = false;
             if (v_actual <= 0.0f) v_pub_positive_after_flip = false;
             // The post-flip observation is BOUNDED at 20 ticks (10 controller steps), and the
             // bound is honest rather than convenient: the plant here is prescribed, so the wheel
@@ -21156,6 +21189,17 @@ static void test_fw28r2_inverted_wiring_flip_and_recovery(bool ff) {
               "(1) FF: the runaway is on the rail for all but <= 25 ticks of the detection window");
     }
     check(flip_tick > 0, "(1) a direction-sense flip fired inside the run");
+    // WQ-050 grid phase: pin which phase this run is, then the phase-specific recovery contract.
+    check(recovered && recovery_tick >= flip_tick, "(1) the drive fired at or after the flip (the recovery fire exists)");
+    if (flipOnFire) {
+        check(recovery_tick == flip_tick && held_ticks == 0,
+              "(1) phase A: the flip pass is itself a drive fire (the on-fire phase is what is being run)");
+    } else {
+        check(recovery_tick == flip_tick + 1 && held_ticks == 1,
+              "(1) phase B: the flip pass is NOT a fire; the recovery fire is exactly one pass later");
+        check(held_frames_ok,
+              "(1) phase B: on the flip pass no VESC frame is sent and the command is still the pre-flip frame (held, not re-issued)");
+    }
     check(window_before_flip == (int)ENC_DIR_RUNAWAY_TICKS - 1,
           "(1) the flip fires on the 500th consecutive qualifying tick (the counter read 499 on "
           "the tick before)");
@@ -28574,7 +28618,7 @@ static void test_wq055_drive_tick() {
     rl_motor_last = g_mock_micros - MOTOR_CTRL_PERIOD_US;     // gate open
     motorControlGated();
     check(rl_motor_last == 50000u && driveTickHavePrev && driveTickPrev_us == 50000u &&
-          driveTickLast_us == 0, "(6) gate fired (first): prev stamped with rl_motor_last, last still 0");
+          driveTickLast_us == 0, "(6) gate fired (first): prev stamped with micros() at the fire, last still 0");
     g_mock_micros = 50000u + MOTOR_CTRL_PERIOD_US - 1u;       // gate closed
     motorControlGated();
     check(driveTickPrev_us == 50000u && driveTickLast_us == 0 && rl_motor_last == 50000u,
@@ -28603,7 +28647,7 @@ static void test_wq055_drive_tick_ignores_state1_flush() {
     g_mock_micros = 7000000u * 1000u;
     rl_motor_last = g_mock_micros - 10u * MOTOR_CTRL_PERIOD_US;
     const uint32_t before = rl_motor_last;
-    loop();                                     // State 1: rateLimitDue(rl_motor_last) + setCurrent(0)
+    loop();                                     // State 1: deadlineDue(rl_motor_last, ...) + setCurrent(0)
     check(rl_motor_last != before, "(6b) (setup) the State-1 flush gate fired and moved rl_motor_last");
     check(!driveTickHavePrev && driveTickLast_us == 0 && driveTickPrev_us == 0,
           "(6b) drive tick untouched by the State-1 flush");
@@ -28613,6 +28657,10 @@ static void test_wq055_drive_tick_ignores_state1_flush() {
 }
 
 // (6c) The drive tick reads its own micros() at the gate, independent of rl_motor_last.
+// WQ-050 note: this case cannot tell the scheduled anchor from micros(), because the rewritten
+// rl_motor_last is far behind and every fire re-anchors to now. The discriminating coverage is the
+// WQ-050 cadence test (g): on a 1136 us loop driveTickLast_us reads 1136 / 2272 us, whereas an
+// implementation that fed the anchor to driveTickOnExecute() would read a constant 2000 us.
 static void test_wq055_drive_tick_uses_micros_delta() {
     test_group("WQ-055: drive tick records the micros() delta between gate fires");
     reset_test_state();
@@ -29063,6 +29111,250 @@ static void test_wq050_wrapper_matches_controller_vectors() {
         if (driveCtrl_heldOut != direct[k]) same = false;
     }
     check(same, "replay: driveCtrl_heldOut equals driveControllerStep() called directly, bit for bit");
+}
+
+// ─── WQ-050 review round: long passes, exact re-anchor edge, the other grid writers ───────────────
+// Build section: every build, as the first block. deadlineDue() re-anchors only when the fire is
+// TWO or more periods late; a fire one to two periods late is followed by catch-up fires, each at
+// least MOTOR_CTRL_MIN_GAP_US after the previous one, so no tick is lost and the mean stays exact.
+
+// A loop of 1136 us passes in which every 100th pass is longPassUs long (a blocked call), optionally
+// followed by one 300 us pass (a loop that resumes fast). Returns the fire times; reanchored counts
+// long-pass fires after which rl_motor_last == now (the skip regime), caughtUp counts those after
+// which it did not (the catch-up regime).
+struct Wq050LongRun {
+    std::vector<uint32_t> fireT;
+    std::vector<uint32_t> longFireT;   // fire times that were long passes
+    long reanchored = 0, caughtUp = 0, longPasses = 0;
+};
+
+static Wq050LongRun wq050_long_pass_run(uint32_t longPassUs, bool shortAfter, uint32_t seconds) {
+    wq050_setup(1000000u);
+    Wq050LongRun r;
+    uint32_t t = 1000000u;
+    const uint32_t end = t + seconds * 1000000u;
+    int pass = 0;
+    int extraShort = 0;
+    while ((uint32_t)(end - t) < 0x80000000u && t < end) {
+        uint32_t step = 1136u;
+        bool isLong = false;
+        if (extraShort) { step = 300u; extraShort = 0; }
+        else if (++pass % 100 == 0) { step = longPassUs; isLong = true; if (shortAfter) extraShort = 1; }
+        t += step;
+        g_mock_micros = t;
+        const uint32_t before = driveTickSeq;
+        motorControlGated();
+        const bool fired = (driveTickSeq != before);
+        if (fired) r.fireT.push_back(t);
+        if (isLong) {
+            r.longPasses++;
+            if (fired) {
+                r.longFireT.push_back(t);
+                if (rl_motor_last == t) r.reanchored++;
+                else if ((uint32_t)(t - rl_motor_last) >= MOTOR_CTRL_PERIOD_US) r.caughtUp++;   // still a full period behind: a catch-up fire follows
+            }
+        }
+    }
+    return r;
+}
+
+static void wq050_long_summary(const Wq050LongRun& r, const char* tag, double& mean, uint32_t& minGap) {
+    mean = (double)(uint32_t)(r.fireT.back() - r.fireT.front()) / (double)(r.fireT.size() - 1);
+    minGap = 0xFFFFFFFFu;
+    for (size_t i = 1; i < r.fireT.size(); i++) {
+        const uint32_t d = r.fireT[i] - r.fireT[i - 1];
+        if (d < minGap) minGap = d;
+    }
+    (void)tag;
+}
+
+static void test_wq050_long_passes() {
+    test_group("WQ-050: long single passes - catch-up below two periods late (mean exact, >= 800 us apart), re-anchor from two");
+    const uint32_t shortLens[3] = {2100u, 3000u, 3900u};
+    for (int s = 0; s < 2; s++) {                  // s == 1: a 300 us pass follows each long pass
+        for (int i = 0; i < 3; i++) {
+            Wq050LongRun r = wq050_long_pass_run(shortLens[i], s == 1, 100u);
+            double mean; uint32_t minGap;
+            wq050_long_summary(r, "", mean, minGap);
+            char m[220];
+            snprintf(m, sizeof(m), "long pass %u us%s: mean interval %.3f us over 100 s is 2000 +/- 0.5 (no tick lost)",
+                     (unsigned)shortLens[i], s ? " + 300 us pass" : "", mean);
+            check(fabs(mean - 2000.0) < 0.5, m);
+            snprintf(m, sizeof(m), "long pass %u us%s: every interval is >= 800 us (min %u)", (unsigned)shortLens[i],
+                     s ? " + 300 us pass" : "", (unsigned)minGap);
+            check(minGap >= MOTOR_CTRL_MIN_GAP_US, m);
+            snprintf(m, sizeof(m), "long pass %u us%s: the catch-up regime ran (%ld fires a full period behind of %ld long passes, %ld re-anchors)",
+                     (unsigned)shortLens[i], s ? " + 300 us pass" : "", r.caughtUp, r.longPasses, r.reanchored);
+            check(r.caughtUp > 0 && r.longPasses > 800, m);
+            if (shortLens[i] >= 3000u)
+                check(r.reanchored == 0, "long pass 3000/3900 us: a fire less than two periods late never re-anchors (all catch-up)");
+        }
+    }
+    // >= 4000 us late always: the previous pass is at most 2000 us before the grid point, so a 6100 us
+    // pass is at least 4100 us late. Re-anchor to now, skip, never burst.
+    Wq050LongRun r = wq050_long_pass_run(6100u, false, 100u);
+    char m[200];
+    snprintf(m, sizeof(m), "long pass 6100 us: every long-pass fire re-anchored (%ld of %ld, none caught up)", r.reanchored, r.longPasses);
+    check(r.reanchored == r.longPasses && r.caughtUp == 0 && r.longPasses > 800, m);
+    bool next2272 = true, noBurst = true;
+    for (uint32_t T : r.longFireT) {
+        // the first fire after T is exactly two passes (2272 us) later: the grid restarts at T
+        uint32_t nxt = 0;
+        for (size_t i = 0; i < r.fireT.size(); i++) if (r.fireT[i] > T) { nxt = r.fireT[i]; break; }
+        if (nxt - T != 2272u) next2272 = false;
+    }
+    for (size_t i = 1; i < r.fireT.size(); i++) if (r.fireT[i] - r.fireT[i - 1] < 1136u) noBurst = false;
+    check(next2272, "long pass 6100 us: the fire after a re-anchor is 2272 us later (the 2000 us grid restarted at the long fire)");
+    check(noBurst, "long pass 6100 us: no two fires closer than one pass anywhere (the skipped ticks were not replayed)");
+    // 4100 us: some long passes are >= 4000 us late, some are not; both regimes in one run.
+    Wq050LongRun r4 = wq050_long_pass_run(4100u, true, 100u);
+    double mean4; uint32_t min4; wq050_long_summary(r4, "", mean4, min4);
+    snprintf(m, sizeof(m), "long pass 4100 us: both regimes ran (%ld re-anchors, %ld catch-ups) and every interval is >= 800 us (min %u)",
+             r4.reanchored, r4.caughtUp, (unsigned)min4);
+    check(r4.reanchored > 0 && r4.caughtUp > 0 && min4 >= MOTOR_CTRL_MIN_GAP_US, m);
+}
+
+// Exact-edge probes: a fire L us after its grid point, then 100 us polling passes.
+struct Wq050Edge { std::vector<uint32_t> fireT; std::vector<uint32_t> anchorAfter; uint32_t g = 0, N = 0; };
+static Wq050Edge wq050_edge(uint32_t latenessUs, uint32_t pollUntilUs) {
+    wq050_setup(1000000u);
+    const uint32_t A = 1000000u;
+    rl_motor_last = A; rl_motor_lastFire = A;      // the previous fire was on its grid point A
+    Wq050Edge e; e.g = A + 2000u; e.N = e.g + latenessUs;
+    g_mock_micros = e.N;
+    for (uint32_t t = e.N; (uint32_t)(t - e.N) <= pollUntilUs; t += 100u) {
+        g_mock_micros = t;
+        const uint32_t before = driveTickSeq;
+        motorControlGated();
+        if (driveTickSeq != before) { e.fireT.push_back(t); e.anchorAfter.push_back(rl_motor_last); }
+    }
+    // Pad so a failing run reports FAIL lines instead of indexing past the end (the checks below test size first).
+    while (e.fireT.size() < 6) { e.fireT.push_back(0xFFFFFFFFu); e.anchorAfter.push_back(0xFFFFFFFFu); }
+    return e;
+}
+
+static void test_wq050_reanchor_edge() {
+    test_group("WQ-050: the 2 * period edge - 4000 us late re-anchors, 3999 and 3000 us late catch up on the grid");
+    char m[200];
+    // Sanity: the pass just before the grid point does not fire (due only at g).
+    {
+        wq050_setup(1000000u);
+        rl_motor_last = 1000000u; rl_motor_lastFire = 1000000u;
+        g_mock_micros = 1001999u; motorControlGated();
+        check(rl_motor_last == 1000000u, "edge setup: the anchor is unmoved before the grid point");
+        check(vesc.current_calls.empty(), "edge setup: no frame before the grid point");
+    }
+    // 4000 us late: re-anchor (>= 2 * period), skip the missed point, next fire ~2000 us later.
+    Wq050Edge e = wq050_edge(4000u, 3000u);
+    check(e.fireT.size() >= 2 && e.fireT[0] == e.N, "4000 us late: the first fire is at the late pass");
+    check(e.anchorAfter[0] == e.N, "4000 us late: re-anchored to now (>= 2 * period triggers at exactly 2 * period)");
+    snprintf(m, sizeof(m), "4000 us late: the next fire is exactly 2000 us after the re-anchor (got %u)", (unsigned)(e.fireT[1] - e.fireT[0]));
+    check(e.fireT[1] - e.fireT[0] == 2000u, m);
+    // 3999 us late: one microsecond under the edge: no re-anchor, two catch-ups at 800 us spacing.
+    e = wq050_edge(3999u, 3000u);
+    check(e.fireT.size() >= 3 && e.anchorAfter[0] == e.g, "3999 us late: no re-anchor (anchor stays on grid point g)");
+    check(e.anchorAfter[1] == e.g + 2000u && e.anchorAfter[2] == e.g + 4000u,
+          "3999 us late: two catch-up fires walk the anchor g+2000, g+4000 (no tick lost)");
+    check(e.fireT[1] - e.fireT[0] >= MOTOR_CTRL_MIN_GAP_US && e.fireT[2] - e.fireT[1] >= MOTOR_CTRL_MIN_GAP_US,
+          "3999 us late: catch-up fires are at least 800 us apart");
+    check(e.fireT[1] - e.fireT[0] == 800u && e.fireT[2] - e.fireT[1] == 800u, "3999 us late: and exactly 800 us apart (due immediately, held only by the gap)");
+    // 3000 us late: one catch-up, then the grid.
+    e = wq050_edge(3000u, 3500u);
+    check(e.fireT.size() >= 4 && e.anchorAfter[0] == e.g, "3000 us late: no re-anchor (anchor stays on g)");
+    check(e.anchorAfter[1] == e.g + 2000u && e.anchorAfter[2] == e.g + 4000u && e.anchorAfter[3] == e.g + 6000u,
+          "3000 us late: the anchors walk g, g+2000, g+4000, g+6000 - every grid point is kept");
+    check(e.fireT[1] - e.fireT[0] >= MOTOR_CTRL_MIN_GAP_US && e.fireT[2] - e.fireT[1] >= MOTOR_CTRL_MIN_GAP_US &&
+          e.fireT[3] - e.fireT[2] >= MOTOR_CTRL_MIN_GAP_US, "3000 us late: all fires at least 800 us apart");
+    // 2000 us late (exactly one period): catch-up, not re-anchor.
+    e = wq050_edge(2000u, 1000u);
+    check(e.fireT.size() >= 2 && e.anchorAfter[0] == e.g && e.anchorAfter[1] == e.g + 2000u,
+          "2000 us late (one period): catch-up on the grid, no re-anchor (the old one-period threshold re-anchored here)");
+}
+
+// The other grid writers, each on a 1136 us pass for 10 s: 5000 +/- 1 frames, intervals 1136 / 2272 us.
+template <class Step>
+static void wq050_writer_cadence(const char* tag, Step step, bool expectZeroFrames, long regionSkips = 0) {
+    char m[200];
+    uint32_t t = g_mock_micros;
+    const uint32_t t0 = t;
+    const uint32_t seq0 = driveTickSeq;
+    size_t seen = vesc.current_calls.size();
+    std::vector<uint32_t> ft;
+    for (int i = 0; i < 8803; i++) {
+        t += 1136u; g_mock_micros = t; g_mock_millis = t / 1000u;
+        step();
+        if (vesc.current_calls.size() != seen) { ft.push_back(t); seen = vesc.current_calls.size(); }
+    }
+    const long n = (long)ft.size();
+    snprintf(m, sizeof(m), "%s: %ld frames in %.2f s (5000 +/- 1 on the 2000 us grid)", tag, n, (double)(t - t0) / 1e6);
+    check(labs(n - (long)((t - t0) / 2000u)) <= 1 && n > 4000, m);
+    long a = 0, b = 0, c = 0; bool otherOk = true;
+    for (size_t i = 1; i < ft.size(); i++) { const uint32_t d = ft[i] - ft[i - 1]; if (d == 1136u) a++; else if (d == 2272u) b++; else { c++; if (d % 1136u != 0u || d > 3408u) otherOk = false; } }
+    snprintf(m, sizeof(m), "%s: intervals are 1136 / 2272 us only (1136: %ld, 2272: %ld, other: %ld)", tag, a, b, c);
+    check(c <= regionSkips && otherOk && a > 0 && b > 0, m);   // regionSkips: a profile region-boundary pass writes nothing, so that fire slips whole passes (a multiple of 1136 us, <= 3408)
+    snprintf(m, sizeof(m), "%s: not a drive-law tick: driveTickSeq unchanged", tag);
+    check(driveTickSeq == seq0, m);
+    if (expectZeroFrames) {
+        bool allZero = true;
+        for (float f : vesc.current_calls) if (f != 0.0f) allZero = false;
+        snprintf(m, sizeof(m), "%s: every frame is the 0 A flush", tag);
+        check(allZero, m);
+    }
+}
+
+static void test_wq050_other_grid_writers() {
+    test_group("WQ-050: the State-1 0 A flush shares the deadline grid (1136 us loop, 10 s)");
+    reset_test_state();
+    mainState = 1; changeToRun = false;
+    g_mock_micros = 600000u; g_mock_millis = 600u;
+    resetControlRateLimiters();
+    vesc.reset();
+    wq050_writer_cadence("State-1 flush", [] { doState1(); }, true);
+
+    test_group("WQ-050: the 'T' trapezoid writer shares the deadline grid (1136 us loop, 10 s)");
+    reset_test_state();
+    mainState = 98;
+    g_mock_micros = 600000u; g_mock_millis = 600u;
+    startTrapProfile(2.0f, 100000u, 0.5f);          // 4 s ramp, 100 s hold: still running at 10 s
+    vesc.reset();
+    check(trapProfileActive, "setup: the trapezoid profile is active");
+    wq050_writer_cadence("'T' trapezoid", [] { advanceTrapProfile(); }, false);
+
+    test_group("WQ-050: the 'W' current-profile writer shares the deadline grid (1136 us loop, 10 s)");
+    reset_test_state();
+    mainState = 98;
+    g_mock_micros = 600000u; g_mock_millis = 600u;
+    startCurrentComboProfile(2.0f, 0.15f);
+    vesc.reset();
+    check(wProfileActive, "setup: the W profile is active");
+    wq050_writer_cadence("'W' profile", [] { advanceCurrentComboProfile(); }, false, 4);
+
+    test_group("WQ-050: writer then motorControlGated() in every pass - one frame per grid tick, the writer owns it");
+    reset_test_state();
+    mainState = 98;
+    g_mock_micros = 600000u; g_mock_millis = 600u;
+    startTrapProfile(2.0f, 100000u, 0.5f);
+    vesc.reset();
+    v_setpoint = 1.0f; v_actual = 0.0f; driveFfEnable = false;
+    uint32_t t = g_mock_micros; long driveFires = 0, both = 0;
+    const uint32_t seqW = driveTickSeq;
+    for (int i = 0; i < 8803; i++) {
+        t += 1136u; g_mock_micros = t; g_mock_millis = t / 1000u;
+        const size_t f0 = vesc.current_calls.size();
+        advanceTrapProfile();                      // writer first
+        const bool writerFired = vesc.current_calls.size() != f0;
+        const uint32_t s0 = driveTickSeq;
+        motorControlGated();                       // drive law second, same pass
+        const bool driveFired = (driveTickSeq != s0);
+        if (driveFired) driveFires++;
+        if (writerFired && driveFired) both++;
+    }
+    const long frames = (long)vesc.current_calls.size();
+    char m[200];
+    snprintf(m, sizeof(m), "writer then drive: %ld frames in 10 s (5000 +/- 1: one frame per grid tick, not two)", frames);
+    check(labs(frames - 5000L) <= 1, m);
+    check(both == 0, "writer then drive: never both in one pass (one writer per tick)");
+    check(driveFires == 0 && driveTickSeq == seqW, "writer then drive: the writer fires first in every window, so the drive law never fires and driveTickSeq holds");
 }
 
 int main() {
@@ -29551,8 +29843,10 @@ int main() {
     // fw v28 rev 2: encoder direction-sense auto-flip.
 #if !HIL_SIM
     test_fw28r2_constants();
-    test_fw28r2_inverted_wiring_flip_and_recovery(false);
-    test_fw28r2_inverted_wiring_flip_and_recovery(true);    // drive FF prototype path
+    test_fw28r2_inverted_wiring_flip_and_recovery(false, true);
+    test_fw28r2_inverted_wiring_flip_and_recovery(false, false);   // WQ-050: the other grid phase
+    test_fw28r2_inverted_wiring_flip_and_recovery(true, true);    // drive FF prototype path
+    test_fw28r2_inverted_wiring_flip_and_recovery(true, false);   // WQ-050: the other grid phase
     driveFfEnable = (USE_DRIVE_FEEDFORWARD != 0);
     test_fw28r2_braking_never_flips();
     test_fw28r2_held_magnitude_never_flips();
@@ -29711,6 +30005,9 @@ int main() {
     test_wq050_token_one_step_per_fire();
     test_wq050_one_writer_per_tick();
     test_wq050_wrapper_matches_controller_vectors();
+    test_wq050_long_passes();
+    test_wq050_reanchor_edge();
+    test_wq050_other_grid_writers();
 
     printf("\n===================================\n");
     printf("Results: %d passed, %d failed\n", g_tests_passed, g_tests_failed);
