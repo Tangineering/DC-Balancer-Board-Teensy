@@ -1540,6 +1540,116 @@ def cmat(name, M, comment):
     return s + "};\n"
 
 
+# ── Drive reference feedforward constants (WQ-007 Feedforward Constant Generation) ──
+# The DRIVE_FF_* constants of the firmware feedforward are GENERATED here, into the same
+# header as the drive law, so that the feedforward model and the firmware cannot diverge
+# (bench D-119 Feedforward Enable Policy; D-138 Feedforward Matches Modeling;
+# docs/drive_ff_prototype.md sections 7 and 8.3).
+#   * The four PLANT constants come from plant_mimo.py: K_F = force_per_amp() =
+#     K_T*ETA_DT*PHI/R_TIRE, M_EFF, F_COULOMB and B_EFF_NOM.  A mass change in plant_mimo.py
+#     therefore reaches DRIVE_FF_M_EFF on the next regeneration, with no hand edit.
+#   * The SHAPER and PHASE-CLOCK constants are the FFL-18 values of the thesis modeling
+#     repository (modeling/src/params/drive_feedforward_params.m; FF_RIPPLE_FIRMWARE_HANDOFF.md
+#     section 6.4, Table 4; thesis D-620 Phase Clock Rule, D-621 Phase Clock Frame Rules), read
+#     at thesis main 1c026f5.  They are generator INPUTS: change them here, never in the header.
+#   * DRIVE_FF_TAU_REF_S keeps the 20 ms filter of the adc47c1 prototype shaper, which is the
+#     shaper the firmware runs today.  FFL-18 sets the filter to one controller period
+#     (FF Table 4, row 15293); that change belongs to the shaper change of WQ-008 Drive
+#     Feedforward Firmware, because the prototype without its filter is a shaper that no
+#     model has run.
+#   * DRIVE_FF_LA_N (the look-ahead count, FF Table 3) is NOT emitted: it is a packet-layout
+#     constant of the command parser (WQ-052 Look-Ahead Command Packet).
+# Every value is emitted as the SHORTEST decimal that rounds to the intended float32, so the
+# C++ compiler and a float32 reader of this header obtain the same bits (checked below).
+FF_PLANT = {
+    # name: (value, unit, source and remark)
+    "K_F": (pm.force_per_amp(P0), "N/A",
+            "plant_mimo.force_per_amp() = K_T*ETA_DT*PHI/R_TIRE.  TODO(calibrate): ETA_DT 0.85 inside"),
+    "M_EFF": (pm.M_EFF, "kg",
+              "plant_mimo.M_EFF: 3.5 kg flywheel + 0.048736 kg reflected rotor (thesis VD-20, D-414; "
+              "WQ-051).  TODO(calibrate): the rotor term is a stand-in"),
+    "F_C": (pm.F_COULOMB, "N",
+            "plant_mimo.F_COULOMB.  TODO(calibrate): thermally variable, 1.75-2.19 N"),
+    "B_EFF": (pm.B_EFF_NOM, "N*s/m",
+              "plant_mimo.B_EFF_NOM, local slope at 2.0 m/s.  TODO(calibrate): roughly doubles below 1.5 m/s"),
+}
+FF_SHAPER = {
+    "GAIN": (1.0, "-", "drive_feedforward_params gain.  TODO(calibrate)"),
+    "V_EPS": (0.10, "m/s", "drive_feedforward_params v_eps: Coulomb sign ramp half-width"),
+    "A_MAX": (2.0, "m/s^2", "drive_feedforward_params a_max: rate limit (FFL-18 applies it per frame)"),
+    "TAU_REF_S": (0.020, "s", "adc47c1 prototype reference filter; FFL-18: one controller period "
+                              "(FF Table 4 row 15293, applied by WQ-008)"),
+    "T_SP_S": (0.020, "s", "drive_feedforward_params t_sp: setpoint frame period (Pi 50 Hz stream, thesis D-545)"),
+    "CLK_GAIN": (0.03, "-", "phase clock: part of the phase error corrected per frame (thesis D-620)"),
+    "CLK_CAP": (0.05, "-", "phase clock: largest rate correction (thesis D-620)"),
+    "X_HOLD": (2.0, "frames", "phase clock: largest x, the last announced frame (thesis D-621)"),
+}
+FF_DELAY_MAX_TICKS = 32   # drive_feedforward_params delay_max_ticks: 64 ms = Td_est at 0.125 m/s (N = 2)
+
+
+def _f32_text(x):
+    """Shortest decimal text that a compiler rounds to float32(x); always carries a '.'."""
+    s = np.format_float_positional(np.float32(x), unique=True, trim="0")
+    if np.float32(float(s)) != np.float32(x):
+        raise SystemExit(f"feedforward constant {x!r}: text {s!r} does not round-trip in float32")
+    return s
+
+
+# Admissible ranges of the model (drive_feedforward_params name-value validators).
+gate("FF constants: plant values positive and finite",
+     all(np.isfinite(v) and v > 0 for v, _, _ in FF_PLANT.values()))
+gate("FF constants: phase clock inside the model's admissible ranges "
+     "(gain [0, 1], cap [0, 0.5], hold [1, 2])",
+     0.0 <= FF_SHAPER["CLK_GAIN"][0] <= 1.0 and 0.0 <= FF_SHAPER["CLK_CAP"][0] <= 0.5
+     and 1.0 <= FF_SHAPER["X_HOLD"][0] <= 2.0)
+gate("FF constants: reference filter at least one controller period",
+     FF_SHAPER["TAU_REF_S"][0] >= TS)
+
+
+def _emit_ff_block(f):
+    """The DRIVE_FF_* block, appended to both coefficient headers by _emit_coeffs()."""
+    f.write("""
+// ── Drive reference feedforward constants (WQ-007) ──────────────────────────
+// GENERATED from controller_design_MIMO/plant_mimo.py (the four plant constants) and from
+// the FFL-18 constants of the thesis modeling repository (shaper and phase clock; thesis
+// drive_feedforward_params.m, FF_RIPPLE_FIRMWARE_HANDOFF.md section 6.4 Table 4, read at
+// thesis main 1c026f5).  The inputs live in synthesize_drive_siso.py (FF_PLANT, FF_SHAPER);
+// edit them there and regenerate, never here.  Each plant constant is a feedforward MODEL
+// value: an error in it costs tracking, not stability, because the feedforward is outside
+// the loop.  Used only when the firmware builds the feedforward (USE_DRIVE_FEEDFORWARD).
+// The feedforward current is  i_ff = GAIN*(M_EFF*a_ref + F_C*sat(v_ref/V_EPS) + B_EFF*v_ref)/K_F.
+// The phase-clock constants (T_SP_S, X_INC, CLK_GAIN, CLK_CAP, X_HOLD) are read by the
+// FFL-18 look-ahead shaper (WQ-008); DRIVE_FF_TAU_REF_S is the filter of the present shaper.
+""")
+    for name, (v, unit, src) in FF_PLANT.items():
+        f.write(f"static constexpr float DRIVE_FF_{name} = {_f32_text(v)}f;   "
+                f"// {unit}  {src} (source value {v!r})\n")
+    for name in ("GAIN", "V_EPS", "A_MAX", "TAU_REF_S"):
+        v, unit, src = FF_SHAPER[name]
+        f.write(f"static constexpr float DRIVE_FF_{name} = {_f32_text(v)}f;   // {unit}  {src}\n")
+    f.write(f"static constexpr int   DRIVE_FF_DELAY_MAX_TICKS = {FF_DELAY_MAX_TICKS};   "
+            f"// ticks  cap of the feedback-reference delay: "
+            f"{FF_DELAY_MAX_TICKS*TS*1e3:.0f} ms = Td_est at 0.125 m/s (N = 2)\n")
+    v, unit, src = FF_SHAPER["T_SP_S"]
+    f.write(f"static constexpr float DRIVE_FF_T_SP_S = {_f32_text(v)}f;   // {unit}  {src}\n")
+    # The same constant expression as FF Table 4, so the firmware gets the bits the thesis
+    # float32 transcription used (thesis D-625), not a rounded decimal 0.1.
+    f.write("static constexpr float DRIVE_FF_X_INC = DRIVE_CTRL_TS_US * 1e-6f / DRIVE_FF_T_SP_S;   "
+            "// frames/tick  phase clock: nominal increment of x per controller tick (Ts/t_sp)\n")
+    for name in ("CLK_GAIN", "CLK_CAP", "X_HOLD"):
+        v, unit, src = FF_SHAPER[name]
+        f.write(f"static constexpr float DRIVE_FF_{name} = {_f32_text(v)}f;   // {unit}  {src}\n")
+    f.write("""static_assert(DRIVE_FF_K_F > 0.0f && DRIVE_FF_M_EFF > 0.0f && DRIVE_FF_F_C >= 0.0f &&
+              DRIVE_FF_B_EFF >= 0.0f, "feedforward plant constants out of range");
+static_assert(DRIVE_FF_DELAY_MAX_TICKS > 0 && DRIVE_FF_DELAY_MAX_TICKS < 255,
+              "the delay history index is a uint8_t");
+static_assert(DRIVE_FF_CLK_GAIN >= 0.0f && DRIVE_FF_CLK_GAIN <= 1.0f &&
+              DRIVE_FF_CLK_CAP >= 0.0f && DRIVE_FF_CLK_CAP <= 0.5f &&
+              DRIVE_FF_X_HOLD >= 1.0f && DRIVE_FF_X_HOLD <= 2.0f,
+              "phase-clock constants outside the model's admissible ranges");
+""")
+
+
 # ── Coefficient-header emission ─────────────────────────────────────────────
 # TWO files are written from ONE emitter, so the study copy and the firmware copy can
 # never drift:
@@ -1732,6 +1842,7 @@ static const float DRIVE_CTRL_DD = {_Dd:.17e}f;   // direct feedthrough, A per (
                      f"USE THIS ONE: x_next = AD*x + BD*e + L*(u - u_unsat). "
                      f"Placed so eig(AD - L*CD) = "
                      f"{np.array2string(np.sort(AW_POLES.real), precision=6)}"))
+        _emit_ff_block(f)
 
 
 _emit_coeffs(os.path.join(HERE, "drive_siso_coeffs.h"), _BANNER_STUDY)
