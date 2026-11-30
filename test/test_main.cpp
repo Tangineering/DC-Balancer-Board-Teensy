@@ -17720,6 +17720,50 @@ static void test_drive_ff_current_formula() {
           "FF: the inertia term is m_eff/K_F = 4.64 A per m/s^2");
 }
 
+// WQ-007: the DRIVE_FF_* constants are generated into drive_controller_coeffs.h from plant_mimo.py
+// and from the FFL-18 constants of the thesis modeling repository (main 1c026f5). Pin each value,
+// so that a regeneration that moves one is a visible re-pin (D-136), and pin the feedforward current
+// against FF Table 6 column i_ff, which the model computes with the same P* constants.
+static void test_drive_ff_generated_constants() {
+    test_group("drive FF: generated DRIVE_FF_* constants (WQ-007, plant_mimo.py + thesis FFL-18)");
+    // Plant constants (plant_mimo.py): force_per_amp() = 4.266e-3*0.85*6.86/0.033 = 0.75378927 N/A.
+    check(fabsf(DRIVE_FF_K_F - 0.7537892727f) < 1e-7f,
+          "FF const: DRIVE_FF_K_F = force_per_amp() 0.75378927 N/A, unrounded (was the hand literal 0.7538)");
+    check(fabsf(DRIVE_FF_M_EFF - 3.54873559723f) < 1e-6f,
+          "FF const: DRIVE_FF_M_EFF = plant_mimo.M_EFF 3.54873559723 kg (WQ-051)");
+    check(DRIVE_FF_F_C == 2.0f, "FF const: DRIVE_FF_F_C = plant_mimo.F_COULOMB 2.00 N");
+    check(DRIVE_FF_B_EFF == 0.534f, "FF const: DRIVE_FF_B_EFF = plant_mimo.B_EFF_NOM 0.534 N*s/m");
+    // Shaper constants (thesis drive_feedforward_params).
+    check(DRIVE_FF_GAIN == 1.0f, "FF const: DRIVE_FF_GAIN = 1.0");
+    check(DRIVE_FF_V_EPS == 0.10f, "FF const: DRIVE_FF_V_EPS = 0.10 m/s");
+    check(DRIVE_FF_A_MAX == 2.0f, "FF const: DRIVE_FF_A_MAX = 2.0 m/s^2");
+    check(DRIVE_FF_TAU_REF_S == 0.020f,
+          "FF const: DRIVE_FF_TAU_REF_S = 0.020 s (the present prototype filter; FFL-18 one period is WQ-008)");
+    check(DRIVE_FF_DELAY_MAX_TICKS == 32, "FF const: DRIVE_FF_DELAY_MAX_TICKS = 32 (64 ms)");
+    // Phase-clock constants (thesis D-620, D-621; FF Table 4), unused until WQ-008.
+    check(DRIVE_FF_T_SP_S == 0.020f, "FF const: DRIVE_FF_T_SP_S = 0.020 s (50 Hz frames)");
+    check(DRIVE_FF_X_INC == DRIVE_CTRL_TS_US * 1e-6f / DRIVE_FF_T_SP_S,
+          "FF const: DRIVE_FF_X_INC is the FF Table 4 expression Ts/t_sp, bit for bit");
+    check(fabsf(DRIVE_FF_X_INC - 0.1f) < 1e-7f, "FF const: DRIVE_FF_X_INC = 0.1 frame per tick");
+    check(DRIVE_FF_CLK_GAIN == 0.03f, "FF const: DRIVE_FF_CLK_GAIN = 0.03 (D-620)");
+    check(DRIVE_FF_CLK_CAP == 0.05f, "FF const: DRIVE_FF_CLK_CAP = 0.05 (D-620)");
+    check(DRIVE_FF_X_HOLD == 2.0f, "FF const: DRIVE_FF_X_HOLD = 2.0 frames (D-621)");
+    // FF Table 6 (thesis FF_RIPPLE_FIRMWARE_HANDOFF.md section 6.5), column i_ff on P*: the generated
+    // constants reproduce the model current to its printed digits (float32 differences <= 1e-6 A).
+    const struct { float v, a, iff; const char* tick; } t6[] = {
+        {1.00f,  0.0f,  3.361682f, "k = 0"},
+        {1.22f,  1.0f,  8.225396f, "k = 150"},
+        {1.40f,  0.0f,  3.645051f, "k = 255"},
+        {1.34f, -2.0f, -5.813178f, "k = 355"},
+        {1.16f, -2.0f, -5.940694f, "k = 400"},
+    };
+    for (const auto& r : t6) {
+        char msg[128];
+        snprintf(msg, sizeof msg, "FF const: driveFeedforwardCurrent() = FF Table 6 i_ff (P*) at %s within 1e-5 A", r.tick);
+        check(fabsf(driveFeedforwardCurrent(r.v, r.a) - r.iff) < 1e-5f, msg);
+    }
+}
+
 static void test_drive_ff_clamp_conditions_on_sum() {
     test_group("drive FF: the clamp and the Hanus term act on (u_fb + uff), not on u_fb alone");
     reset_test_state();
@@ -29025,6 +29069,7 @@ int main() {
     test_drive_controller_reset_state();
     test_drive_ff_step_zero_is_bit_identical();
     test_drive_ff_current_formula();
+    test_drive_ff_generated_constants();
     test_drive_ff_clamp_conditions_on_sum();
     test_drive_ff_measurement_response_unchanged();
     test_drive_ff_shaper_rate_limit();

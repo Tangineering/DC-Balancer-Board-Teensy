@@ -19,6 +19,14 @@
  *   driveFfLa_count, driveFfLa_frame and driveFfLa_micros for WQ-008; no control path reads them.
  *   A 22-byte packet is a frame without look-ahead (frame += 1, count 0) and parses as before.
  *   Telemetry v4 / 58 B, BLG and HIL frames unchanged. PLAN.md section 6b (WQ-052 block).
+ * fw v38 REV (WQ-007, 2026-11-30; FW_VERSION stays 38, D-131) - FEEDFORWARD CONSTANTS GENERATED.
+ *   Every DRIVE_FF_* constant now comes from drive_controller_coeffs.h, written by
+ *   controller_design_MIMO/synthesize_drive_siso.py from plant_mimo.py (K_F, M_EFF, F_C, B_EFF) and
+ *   from the FFL-18 constants of the thesis modeling repository at main 1c026f5 (D-138). The .ino
+ *   literals are removed. Only value change: DRIVE_FF_K_F 0.7538 -> 0.75378925 (force_per_amp()
+ *   unrounded, -1.4e-5 relative). New, unused until WQ-008: DRIVE_FF_T_SP_S, DRIVE_FF_X_INC,
+ *   DRIVE_FF_CLK_GAIN, DRIVE_FF_CLK_CAP, DRIVE_FF_X_HOLD. Default build (USE_DRIVE_FEEDFORWARD 0)
+ *   unchanged in behaviour; drive law and replay vectors unchanged. docs/drive_ff_prototype.md 8.
  * fw v38 REV (WQ-055, 2026-11-25; FW_VERSION stays 38, D-131) - LOOP-PERIOD AND TELEMETRY-INTERVAL
  *   TRACKING (D-130). Instrumentation only: loopStatsOnLoopStart() first in loop(), driveTickOnExecute()
  *   at each drive-law execution, telemAvgOnSend() before each send, a 'S' dump "Loop timing" section.
@@ -15456,8 +15464,9 @@ float driveFf_vRef   = 0.0f;    // shaped reference v_traj [m/s] (held between c
 float driveFf_aRef   = 0.0f;    // exact slope of v_traj [m/s^2]
 float driveFf_vErrRef = 0.0f;   // v_traj delayed by Td_est: what the feedback compares v_actual to
 float driveFf_iFF    = 0.0f;    // last feedforward current [A] (observability only)
-// v_traj history for the delayed feedback reference. Sized to DRIVE_FF_DELAY_MAX_TICKS + 1 below.
-constexpr int DRIVE_FF_DELAY_MAX_TICKS = 32;   // 64 ms cap = Td_est at 0.125 m/s (N = 2)
+// v_traj history for the delayed feedback reference. Sized to DRIVE_FF_DELAY_MAX_TICKS + 1 below
+// (DRIVE_FF_DELAY_MAX_TICKS = 32, the 64 ms cap = Td_est at 0.125 m/s, N = 2; GENERATED into
+// drive_controller_coeffs.h since WQ-007).
 float   driveFf_hist[DRIVE_FF_DELAY_MAX_TICKS + 1] = {0};
 uint8_t driveFf_histIdx = 0;    // slot of the most recent v_traj
 uint32_t driveCtrl_lastMicros = 0;
@@ -15500,24 +15509,26 @@ void resetDriveControlState() {
 #define DRIVE_CTRL_GATE_TOL_US 200u
 
 // ── Drive reference feedforward (PROTOTYPE; see USE_DRIVE_FEEDFORWARD) ─────────────────────────
-// Plant constants, copied from controller_design_MIMO/plant_mimo.py (the calibrated drive model
-// the fw v37/v38 laws were synthesized on). Each is a feedforward MODEL value: an error in it
-// costs tracking, not stability, because the feedforward is outside the loop.
-//   K_F  = K_T·ETA_DT·PHI/R_TIRE = 4.266e-3·0.85·6.86/0.033 = 0.7538 N/A (force_per_amp()).
+// WQ-007: every DRIVE_FF_* constant below is GENERATED into drive_controller_coeffs.h by
+// controller_design_MIMO/synthesize_drive_siso.py (included at the top of this file through
+// drive_controller.h), so the feedforward model and the firmware cannot diverge. The plant
+// constants come from controller_design_MIMO/plant_mimo.py; the shaper and phase-clock constants
+// are the FFL-18 values of the thesis modeling repository (docs/drive_ff_prototype.md section 8.3,
+// Table 9). Change them in the generator, never here. Each plant constant is a feedforward MODEL
+// value: an error in it costs tracking, not stability, because the feedforward is outside the loop.
+//   K_F  = K_T·ETA_DT·PHI/R_TIRE = 4.266e-3·0.85·6.86/0.033 = 0.75378927 N/A (force_per_amp(),
+//          emitted unrounded since WQ-007; the hand literal was 0.7538).
 //          ETA_DT 0.85 is TODO(calibrate) in plant_mimo.py, so K_F carries it.
 //   M_EFF 3.54873559723 kg (plant_mimo.py M_EFF since WQ-051, 2026-11-25): the 3.5 kg flywheel
 //          equivalent inertia plus the reflected motor-rotor term 0.048736 kg (thesis R-001,
 //          D-414 stand-in, not measured; Q-40 resolved: the literal follows plant_mimo.py).
 //   F_C   2.00 N, thermal spread 1.75–2.19 N (plant_mimo.py F_COULOMB).
 //   B_EFF 0.534 N·s/m, local slope at 2.0 m/s; roughly doubles below 1.5 m/s (plant_mimo.py).
-constexpr float DRIVE_FF_K_F   = 0.7538f;   // N/A    TODO(calibrate): ETA_DT inside
-constexpr float DRIVE_FF_M_EFF = 3.54873559723f;  // kg  3.5 flywheel + 0.048736 reflected rotor (WQ-051; thesis Q-40, D-414)  TODO(calibrate)
-constexpr float DRIVE_FF_F_C   = 2.00f;     // N      TODO(calibrate): thermally variable
-constexpr float DRIVE_FF_B_EFF = 0.534f;    // N·s/m  TODO(calibrate)
+// DRIVE_FF_K_F, DRIVE_FF_M_EFF, DRIVE_FF_F_C, DRIVE_FF_B_EFF: generated (WQ-007), all TODO(calibrate).
 // Overall feedforward scale. drive_ff_study.py S4: 1.0 and 0.8 both beat fw v38 at every plant
 // corner tested (K_F x0.8/x1.2, F_c warm/cold, b x0.5/x3), and 1.0 is the lower of the two at
 // every corner. 1.0 until the bench says otherwise.
-constexpr float DRIVE_FF_GAIN  = 1.0f;      // -      TODO(calibrate)
+// DRIVE_FF_GAIN 1.0: generated (WQ-007), TODO(calibrate).
 // Reference shaper. DRIVE_FF_A_MAX 2.0 m/s^2 sits ABOVE the ~1.7 m/s^2 the 12 A rail allows at
 // 2 m/s on purpose: in the study's S2 sweep it keeps the overshoot at 1.3 % with a lower
 // raw-setpoint error than the slower limits, and the Hanus term absorbs the part of the demand
@@ -15529,11 +15540,11 @@ constexpr float DRIVE_FF_GAIN  = 1.0f;      // -      TODO(calibrate)
 // decayed for ~40 ms after the reference had stopped and the feedforward kept braking, which
 // was the 11.7 % / 6.8 % deceleration overshoot - docs/drive_ff_prototype.md section 4.1.)
 // The filter also smooths the Pi's 50 Hz staircase; its cost is a 20 ms reference lag.
-constexpr float DRIVE_FF_A_MAX     = 2.0f;    // m/s^2  reference rate limit
-constexpr float DRIVE_FF_TAU_REF_S = 0.020f;  // s      reference filter
+// DRIVE_FF_A_MAX 2.0 m/s^2 (reference rate limit) and DRIVE_FF_TAU_REF_S 0.020 s (reference filter):
+// generated (WQ-007). FFL-18 sets the filter to one controller period with its shaper (WQ-008).
 // Coulomb sign smoothing: the F_C term ramps linearly over |v_ref| < V_EPS, so a reference that
 // reverses through zero does not step the feedforward by 2·F_C/K_F = 5.3 A.
-constexpr float DRIVE_FF_V_EPS   = 0.10f;   // m/s
+// DRIVE_FF_V_EPS 0.10 m/s: generated (WQ-007).
 static_assert(DRIVE_FF_GAIN >= 0.0f && DRIVE_FF_GAIN <= 1.5f, "feedforward gain out of range");
 static_assert(DRIVE_FF_A_MAX > 0.0f && DRIVE_FF_V_EPS > 0.0f,
               "shaper constants must be positive");
