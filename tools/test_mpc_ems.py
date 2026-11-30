@@ -2443,8 +2443,13 @@ def test_the_coarsening_does_not_move_the_walk_totals():
     # one-tick surrogate, so the delivered share the preview bills differs by
     # the controller's own settling on every stage transition. The SUBJECT of
     # this test is untouched: `coarse` is still BIT-IDENTICAL to `full`.
-    assert out["full"] == (0.005954169, -0.005232137), out
-    assert out["coarse"] == (0.005954169, -0.005232137), out
+    # MASS-ERA RE-PIN (WQ-056, D-135 EMS Mass Era, 2026-11-30):
+    # (0.005954169, -0.005232137) -> (0.005953013, -0.005232817). The stage
+    # demand reads M_EFF 3.54873559723 kg instead of the 3.5 kg EMS era. The
+    # SUBJECT of this test is untouched: `coarse` is still BIT-IDENTICAL to
+    # `full`.
+    assert out["full"] == (0.005953013, -0.005232817), out
+    assert out["coarse"] == (0.005953013, -0.005232817), out
     assert out["coarse"][0] / out["full"][0] - 1.0 == pytest.approx(
         0.0, abs=5e-7)
 

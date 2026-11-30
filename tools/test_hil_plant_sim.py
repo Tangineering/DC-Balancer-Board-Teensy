@@ -5080,6 +5080,9 @@ def _live_table_meta_lines(scenario, fp, charger_accounting="physical",
         "capacity_ah: %r" % float(capacity_ah),
         "chg_ceiling_a: %r" % float(chg_ceiling_a),
         "eta_boost: %r" % float(hil.ETA_BOOST),
+        # m_eff_kg (WQ-056, D-135 EMS Mass Era): the demand-force mass, which
+        # bind_scenario()'s drift guard now checks against M_EFF.
+        "m_eff_kg: %r" % float(hil.M_EFF),
         # h2_map (2026-09-08): the hydrogen-law fingerprint bind_scenario()'s
         # drift guard now compares for EXACT STRING equality.  Included in the
         # "everything agrees" baseline so a test that binds successfully
@@ -5257,6 +5260,50 @@ def test_dp_replay_bind_scenario_h2_map_mismatch_refuses_and_names_both_tokens(t
     assert "h2_map" in msg
     assert stale_token in msg
     assert h2_map.fingerprint_str() in msg
+
+
+def _write_mass_era_table(tmp_path, m_eff_line, scenario="myscen"):
+    """A fully agreeing table whose `m_eff_kg:` line is replaced by
+    `m_eff_line` (None drops it), so only the mass-era field is under test."""
+    import types
+    meta = {"ems_v_profile": [(0.0, 0.0), (10.0, 1.0)], "duration_s": 10.0,
+            "chg_i_ceiling_a": 0.8}
+    fp = hil.dp_profile_fingerprint(scenario, meta)
+    lines = []
+    for l in _live_table_meta_lines(scenario, fp):
+        if l.startswith("m_eff_kg:"):
+            if m_eff_line is not None:
+                lines.append(m_eff_line)
+        else:
+            lines.append(l)
+    path = os.path.join(str(tmp_path), hil.DP_TABLE_NAME % scenario)
+    _write_dp_table(path, lines, [(0.0, 0.5, 0.0), (5.0, 0.6, 1.0)])
+    args = types.SimpleNamespace(soc0=0.7, capacity_ah=5.0)
+    return hil.DpReplayStrategy(table_dir=str(tmp_path)), meta, args
+
+
+def test_dp_replay_refuses_a_table_without_the_mass_era_line(tmp_path):
+    """WQ-056 (D-135 EMS Mass Era): a table with no `m_eff_kg:` line was
+    solved at the retired 3.5 kg EMS era and must be refused, naming the
+    field, like any table that predates a drift check."""
+    s, meta, args = _write_mass_era_table(tmp_path, None)
+    with pytest.raises(ValueError) as exc:
+        s.bind_scenario("myscen", meta, electrical_mode="hifi", args=args)
+    msg = str(exc.value)
+    assert "m_eff_kg" in msg and "absent" in msg
+
+
+def test_dp_replay_refuses_a_table_solved_at_the_3_5_kg_era(tmp_path):
+    """WQ-056 (D-135): a table recording the retired 3.5 kg mass is refused
+    against the live M_EFF, and a table recording the live mass binds."""
+    s, meta, args = _write_mass_era_table(tmp_path, "m_eff_kg: 3.5")
+    with pytest.raises(ValueError) as exc:
+        s.bind_scenario("myscen", meta, electrical_mode="hifi", args=args)
+    assert "m_eff_kg" in str(exc.value)
+    s2, meta2, args2 = _write_mass_era_table(
+        tmp_path, "m_eff_kg: %r" % float(hil.M_EFF))
+    s2.bind_scenario("myscen", meta2, electrical_mode="hifi", args=args2)
+    assert s2.path is not None
 
 
 def test_dp_replay_current_token_table_binds_under_none_and_h20(tmp_path):
