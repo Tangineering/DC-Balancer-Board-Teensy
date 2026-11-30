@@ -35,6 +35,26 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-007 Feedforward Constant Generation — Generate the feedforward constants into drive_controller_coeffs.h
+
+- **Closed:** 2026-11-30 · **Outcome:** done-with-deviations
+- **Executed by:** execution agent on Opus · **Round:** round-20261130-1
+- **Commits / PR:** fd23adb (WQ-007: generate the DRIVE_FF_* constants into drive_controller_coeffs.h), merged in b6b8130 (both changelog and ledger blocks kept beside WQ-052's); Table 1 note in `docs/drive_ff_prototype.md` section 2.5 in the archive commit
+
+**What was done.** `controller_design_MIMO/synthesize_drive_siso.py` gained the inputs `FF_PLANT`, `FF_SHAPER` and `FF_DELAY_MAX_TICKS`, three gates and `_emit_ff_block()`, and now writes every `DRIVE_FF_*` constant into `teensy_controller/drive_controller_coeffs.h` and `controller_design_MIMO/drive_siso_coeffs.h`: the plant constants from `plant_mimo.py` (`force_per_amp()`, `M_EFF`, `F_COULOMB`, `B_EFF_NOM`) and the FFL-18 shaper and phase-clock constants (`T_SP_S` 0.020, `X_INC` as the FF Table 4 expression `DRIVE_CTRL_TS_US * 1e-6f / DRIVE_FF_T_SP_S`, `CLK_GAIN` 0.03, `CLK_CAP` 0.05, `X_HOLD` 2.0) as generator inputs, each emitted as the shortest decimal that round-trips to its float32. The `.ino` literals were removed. `validate_drive_siso.py` check 7 compares the header with `plant_mimo.py` and FFL-18. `docs/drive_ff_prototype.md` section 8 is reconciled to thesis `main` `1c026f5` (Table 8 rows 2, 3, 6, 7 and new row 11; Table 9 phase-clock constants and states; open point 1 closed on D-620 to D-623, open point 2 on thesis WQ-172). Test group `test_drive_ff_generated_constants` (20 checks, including FF Table 6 `i_ff` at five ticks).
+
+**Why.** `docs/drive_ff_prototype.md` section 7 item 3: the feedforward constants come from the plant model through the generator so model and firmware cannot diverge; D-119 Feedforward Enable Policy; D-138 Feedforward Matches Modeling.
+
+**Deviations.** (1) `DRIVE_FF_TAU_REF_S` stays generated at the prototype 0.020 s, not FFL-18's one controller period: the firmware still runs the prototype shaper, and WQ-008 Drive Feedforward Firmware changes `FF_SHAPER["TAU_REF_S"]` with the shaper (WQ-008 Updated line). (2) `DRIVE_FF_LA_N` is not generated; it is WQ-052's packet constant. (3) Replay vectors not regenerated: byte-identical. (4) Only value change: `DRIVE_FF_K_F` 0.7538 to 0.75378925 (the unrounded `force_per_amp()`, -1.4e-5 relative). Section 2.5 Table 1 kept as the study inputs; the orchestrator added a note pointing to Table 9.
+
+**Verification.** Generator run twice: identical SHA-256 on all six artifacts, ALL GATES PASSED. Orchestrator re-run on main at b6b8130: `validate_drive_siso.py` "SUMMARY: 20/20 checks passed, 0 failed"; header SHA-256 `eb012982e0bfd824191a166338e4bea84b249db4c45f6defcd2e3c918b390772`; `run_tests` 5498 passed, 0 failed; `run_tests_bench` 325 passed; `run_tests_hil` 5796 passed; `run_tests_encoder` 51 passed; no compiler output. Agent: production build with `-DUSE_DRIVE_FEEDFORWARD=1` 5435/5435 at its base; `tools/test_drive_ripple.py` 67 passed with `PYTHONUTF8=1` (2 cp1252 decode failures without it, pre-existing). Not run: a Teensy compile.
+
+**Follow-ups.** WQ-008: the `TAU_REF_S` generator input and generator ownership; report to the thesis modeling session under D-138: the firmware `DRIVE_FF_K_F` is float32(`force_per_amp()`) = 0.75378925 (FF Table 6 column `i_ff_fw` and `drive_feedforward_params.m` `p.fw`, K_F 0.7538 / m_eff 3.5, no longer describe the firmware), `DRIVE_FF_X_INC` in float32 is 0.10000001 (D-625 transcription should confirm the same expression), and D-609 omits `driveFf_x` / `driveFf_phErr`, which FF section 6.6 step 13 logs (also a WQ-005 BLG Version 10 point, Updated line). `tools/test_drive_ripple.py` reads sources with the cp1252 default (open with `encoding="utf-8"`).
+
+---
+
+---
+
 ### WQ-052 Look-Ahead Command Packet — Parse the 33-byte look-ahead command packet beside the 22-byte packet
 
 - **Closed:** 2026-11-30 · **Outcome:** done-with-deviations

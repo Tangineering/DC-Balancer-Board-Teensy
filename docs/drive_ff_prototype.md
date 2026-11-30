@@ -102,6 +102,11 @@ Table 1 — Feedforward constants.
 | `DRIVE_FF_V_EPS` | 0.10 m/s | Coulomb sign smoothing; static-asserted above `V_SP_ZERO_THRESH` |
 | `DRIVE_FF_DELAY_MAX_TICKS` | 32 | delay cap, 64 ms |
 
+Table 1 records the inputs of the simulation study in Sections 3 and 4. The firmware values are
+generated into `drive_controller_coeffs.h` by `controller_design_MIMO/synthesize_drive_siso.py`
+and are listed in Section 8, Table 9; the plant values there differ from Table 1 in `DRIVE_FF_K_F`
+(0.75378925 N/A) and `DRIVE_FF_M_EFF` (3.54873559723 kg).
+
 ## 3. Simulation method
 
 `controller_design_MIMO/drive_ff_study.py` parses the fw v38 coefficients from

@@ -42,10 +42,9 @@ updated: 2026-11-30
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-004 | Delayed Reference Check | Verify the feedforward delayed reference against the real velocity estimator | P1 | M | claimed:round-20261130-1 | — | firmware |
-| WQ-007 | Feedforward Constant Generation | Generate the feedforward constants into drive_controller_coeffs.h | P1 | M | claimed:round-20261130-1 | — | tooling |
 | WQ-053 | Look-Ahead Signal Table | Revise the signal table for the 50 Hz look-ahead chain and the 33-byte packet | P1 | M | claimed:round-20261130-1 | — | pi |
 | WQ-050 | Exact Drive Tick | Make the drive-law and shaper tick exactly 2 ms on hardware | P1 | L | claimed:round-20261130-1 | — | firmware |
-| WQ-008 | Drive Feedforward Firmware | Ship the FFL-18 look-ahead feedforward as fw v39 | P1 | L | queued | WQ-004, WQ-007, WQ-053, WQ-050 | firmware |
+| WQ-008 | Drive Feedforward Firmware | Ship the FFL-18 look-ahead feedforward as fw v39 | P1 | L | queued | WQ-004, WQ-053, WQ-050 | firmware |
 | WQ-005 | BLG Version 10 | Define and ship the interim BLG v10 record in fw v39 | P1 | L | queued | WQ-008 | firmware |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | WQ-008 | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | WQ-008, WQ-050, WQ-005 | bench |
@@ -402,7 +401,7 @@ ruled that it defines the charger fields of BLG v10 (D-118 BLG Version 10 Conten
 ### WQ-005 BLG Version 10 — Define and ship the interim BLG v10 record in fw v39
 
 - **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-2 and the BLG v10 part of 0k-3) · **Updated:** 2026-11-24 by orchestration session (owner-review intake: D-116 Ag105 Item Retirement) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-118) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: D-128 adds four FFL-18 fields; depends on WQ-008) · **Updated:** 2026-11-25 by orchestration session (D-130 Loop Period Tracking: loop-period fields from WQ-055) · **Updated:** 2026-11-25 by orchestration session (D-134 Interim BLG In Fw39: ships in fw v39 without the charger fields; no longer depends on WQ-043; title changed from "Define and ship one BLG v10 record for the feedforward and diagnostic fields")
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-2 and the BLG v10 part of 0k-3) · **Updated:** 2026-11-24 by orchestration session (owner-review intake: D-116 Ag105 Item Retirement) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-118) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: D-128 adds four FFL-18 fields; depends on WQ-008) · **Updated:** 2026-11-25 by orchestration session (D-130 Loop Period Tracking: loop-period fields from WQ-055) · **Updated:** 2026-11-25 by orchestration session (D-134 Interim BLG In Fw39: ships in fw v39 without the charger fields; no longer depends on WQ-043; title changed from "Define and ship one BLG v10 record for the feedforward and diagnostic fields") · **Updated:** 2026-11-30 by orchestration session (WQ-007 Feedforward Constant Generation follow-up: FF section 6.6 step 13 logs `driveFf_x` (before the increment) and `driveFf_phErr` for the D-623 bench criterion, but thesis D-609 and D-128 BLG V10 Feedforward Fields list only `driveFf_vRef`, `driveFf_aRef`, `driveFfLa_micros` and `driveFfLa_frame`; settle with the modeling session which fields the record carries)
 - **Depends on:** WQ-008 · **Blocks:** WQ-049
 
 **Context.** Two legacy entries planned a BLG bump, and one bump must carry both. The bench evaluation of the drive
@@ -445,45 +444,6 @@ Item Retirement).
 
 **Verification.** Run the `test` skill for the four targets and the decoder's own test suite; record the BLG version and
 the record size in `docs/firmware-versions.md`.
-
----
-
-### WQ-007 Feedforward Constant Generation — Generate the feedforward constants into drive_controller_coeffs.h
-
-- **Status:** claimed:round-20261130-1 · **Priority:** P1 · **Size:** M · **Track:** tooling · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-5) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: mass from `plant_mimo.py`, depends on WQ-051) · **Updated:** 2026-11-30 by orchestration session (owner-review intake, Review 1/2: D-138 Feedforward Matches Modeling; WQ-047 archived; the section 8 re-read to current thesis main is now this item's first scope step)
-- **Depends on:** — (WQ-047, archived) · **Blocks:** WQ-008
-
-**Context.** The feedforward constants are hand literals in the `.ino` (`teensy_controller/teensy_controller.ino:15273`
-for `DRIVE_FF_K_F`). `drive_controller_coeffs.h` is generated by `controller_design_MIMO/synthesize_drive_siso.py` and
-is never hand-edited. `docs/drive_ff_prototype.md` section 7 item 3 asks that the feedforward constants come from
-`controller_design_MIMO/plant_mimo.py` through the same generator, so that the model and the firmware cannot diverge. The constant values come from WQ-047
-Feedforward Model Reconciliation (D-119 Feedforward Enable Policy), which superseded the bench calibration.
-
-**Scope.**
-- First, reconcile `docs/drive_ff_prototype.md` section 8 (written by WQ-047 at thesis `8ee1a96`, commit `6c9ef13`) to
-  current thesis `main` (read only; record the commit read), under D-138 Feedforward Matches Modeling. Known stale
-  points, found by the owner-review session at thesis `e95a70a9`: Table 9 lacks `DRIVE_FF_X_INC` (Ts/t_sp),
-  `DRIVE_FF_CLK_GAIN` 0.03, `DRIVE_FF_CLK_CAP` 0.05, `DRIVE_FF_X_HOLD` 2.0 and the states `driveFf_x`, `driveFf_xInc`,
-  `driveFf_phErr` (FF Table 4); Table 8 row 6 holds a late frame at x = 1, D-621 holds at x = 2; Table 8 rows 2-3
-  say four frames k-1..k+2, the shaper now keeps five frames k-2..k+2 (`driveFf_wPast2`) with x in [-1, 2]. Open
-  point 1 of section 8.5 closes on thesis D-620 to D-623; open point 2 now waits on thesis WQ-172 FF Table 5 Cutoff
-  Refresh (not WQ-153); open points 3-4 stay as tracking. Rows 1, 5 and 7-10 of Table 8 and the plant constants of
-  Table 9 still hold.
-- Extend the generator to emit the `DRIVE_FF_*` constants from `plant_mimo.py` into `drive_controller_coeffs.h`, with
-  the values reconciled by WQ-047 Feedforward Model Reconciliation. `DRIVE_FF_M_EFF` must come from `plant_mimo.py`
-  `M_EFF` (3.54873559723 kg after WQ-051 Drive Law Mass Resynthesis), so the mass never needs a separate hand edit
-  again (`FIRMWARE_HANDOFF_PLAN.md` section 7). The FF Table 4 literals of the FFL-18 shaper become generator inputs.
-- Replace the `.ino` literals with the generated symbols; keep the default build (feature OFF) byte-identical in
-  behaviour.
-- Regenerate the replay vectors only if the generator changes them, and state so.
-- Out of scope: the default flip (WQ-008 Drive Feedforward Firmware).
-
-**Acceptance.** Regenerating the header twice is idempotent; `validate_drive_siso` passes; the four test targets pass
-with 0 warnings; with `USE_DRIVE_FEEDFORWARD 0` the drive replay vectors are unchanged.
-
-**Verification.** Run the `test` skill and `controller_design_MIMO/validate_drive_siso.py`; record the header hash in the
-completion entry.
 
 ---
 
@@ -542,8 +502,8 @@ report; cross-check each look-ahead offset against FF Table 2 and the WQ-052 tes
 ### WQ-008 Drive Feedforward Firmware — Ship the FFL-18 look-ahead feedforward as fw v39
 
 - **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-6) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: D-127; the reconciled model is FFL-18; title changed from "Ship the drive reference feedforward as fw v39"; blocked on thesis WQ-143 Look-Ahead Phase Clock) · **Updated:** 2026-11-30 by orchestration session (thesis hand-off intake: thesis WQ-143 Look-Ahead Phase Clock merged on modeling main `525608d5`; D-620 to D-625 accepted by Ricky (thesis Review 1/3, 2026-11-29); the specification is `modeling/docs/FF_RIPPLE_FIRMWARE_HANDOFF.md` sections 6.3-6.6: the phase clock `driveFf_x` advanced by `DRIVE_FF_X_INC` = (Ts/t_sp)(1 + delta), correction delta = clamp(0.03 e, -0.05, 0.05) at each new frame (`DRIVE_FF_CLK_GAIN` 0.03, `DRIVE_FF_CLK_CAP` 0.05), five frames k-2..k+2 with x in [-1, `DRIVE_FF_X_HOLD` 2], the D-621 frame rules, logging of `driveFf_x`, `driveFf_xInc`, `driveFf_phErr`, and the D-623 bench criterion (phase error within +/- 0.5 frame at every new frame, replacing the D-533 spacing and dropped-frame checks; the D-533 host transcription criteria stand, D-625). Thesis WQ-173 FF Step 6 Spacing Check and WQ-171 Launch Event Values Refresh remain open on the modeling side) · **Updated:** 2026-11-30 by orchestration session (owner-review intake, Review 1/2: D-138 Feedforward Matches Modeling: implement the feedforward to match the thesis modeling repository's current main, with only the extensions a firmware build needs; report each extension relevant to the modeling back to the thesis modeling session and list them in the completion entry; WQ-047 archived) · **Updated:** 2026-11-30 by orchestration session (D-140 Signal Table Pi Hand-Off: WQ-053 is now Look-Ahead Signal Table; the Pi is assumed to implement that revision; the owner-verifiable flash line is unchanged) · **Updated:** 2026-11-30 by orchestration session (WQ-052 Look-Ahead Command Packet archived: the parsed fields are `driveFfLa_next[2]`, `driveFfLa_count`, `driveFfLa_frame`, `driveFfLa_micros` (PLAN.md block 6b-WQ-052); decide here the first-frame seed (boot `driveFfLa_frame` 0xFFFF makes a first frame 65535 read as a repeat with arrival 0) and where the `driveFfLa_*` globals reset (today nothing resets them))
-- **Depends on:** WQ-004, WQ-007, WQ-050, WQ-053 (flash only) · **Blocks:** WQ-003, WQ-005, WQ-043, WQ-049
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-6) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: D-127; the reconciled model is FFL-18; title changed from "Ship the drive reference feedforward as fw v39"; blocked on thesis WQ-143 Look-Ahead Phase Clock) · **Updated:** 2026-11-30 by orchestration session (thesis hand-off intake: thesis WQ-143 Look-Ahead Phase Clock merged on modeling main `525608d5`; D-620 to D-625 accepted by Ricky (thesis Review 1/3, 2026-11-29); the specification is `modeling/docs/FF_RIPPLE_FIRMWARE_HANDOFF.md` sections 6.3-6.6: the phase clock `driveFf_x` advanced by `DRIVE_FF_X_INC` = (Ts/t_sp)(1 + delta), correction delta = clamp(0.03 e, -0.05, 0.05) at each new frame (`DRIVE_FF_CLK_GAIN` 0.03, `DRIVE_FF_CLK_CAP` 0.05), five frames k-2..k+2 with x in [-1, `DRIVE_FF_X_HOLD` 2], the D-621 frame rules, logging of `driveFf_x`, `driveFf_xInc`, `driveFf_phErr`, and the D-623 bench criterion (phase error within +/- 0.5 frame at every new frame, replacing the D-533 spacing and dropped-frame checks; the D-533 host transcription criteria stand, D-625). Thesis WQ-173 FF Step 6 Spacing Check and WQ-171 Launch Event Values Refresh remain open on the modeling side) · **Updated:** 2026-11-30 by orchestration session (owner-review intake, Review 1/2: D-138 Feedforward Matches Modeling: implement the feedforward to match the thesis modeling repository's current main, with only the extensions a firmware build needs; report each extension relevant to the modeling back to the thesis modeling session and list them in the completion entry; WQ-047 archived) · **Updated:** 2026-11-30 by orchestration session (D-140 Signal Table Pi Hand-Off: WQ-053 is now Look-Ahead Signal Table; the Pi is assumed to implement that revision; the owner-verifiable flash line is unchanged) · **Updated:** 2026-11-30 by orchestration session (WQ-052 Look-Ahead Command Packet archived: the parsed fields are `driveFfLa_next[2]`, `driveFfLa_count`, `driveFfLa_frame`, `driveFfLa_micros` (PLAN.md block 6b-WQ-052); decide here the first-frame seed (boot `driveFfLa_frame` 0xFFFF makes a first frame 65535 read as a repeat with arrival 0) and where the `driveFfLa_*` globals reset (today nothing resets them)) · **Updated:** 2026-11-30 by orchestration session (WQ-007 Feedforward Constant Generation archived: every `DRIVE_FF_*` constant is generated by `controller_design_MIMO/synthesize_drive_siso.py` into `drive_controller_coeffs.h`; this item owns that generator too, because the FFL-18 shaper needs `FF_SHAPER["TAU_REF_S"]` set to one controller period (FF Table 4; it is still the prototype 0.020 s) and the phase-clock constants `DRIVE_FF_T_SP_S`, `DRIVE_FF_X_INC`, `DRIVE_FF_CLK_GAIN`, `DRIVE_FF_CLK_CAP`, `DRIVE_FF_X_HOLD` are emitted but unused. Report to the thesis modeling session (D-138), with the extensions of this item: firmware `DRIVE_FF_K_F` = float32(`force_per_amp()`) = 0.75378925 N/A, so FF Table 6 column `i_ff_fw` and `drive_feedforward_params.m` `p.fw` (K_F 0.7538, m_eff 3.5) no longer describe the firmware; `DRIVE_FF_X_INC` in float32 is 0.10000001; D-609 omits `driveFf_x` and `driveFf_phErr`, which FF section 6.6 step 13 logs)
+- **Depends on:** WQ-004, WQ-050, WQ-053 (flash only) · **Blocks:** WQ-003, WQ-005, WQ-043, WQ-049
 
 **Context.** The prototype (`adc47c1`) is compiled in but OFF (`teensy_controller/teensy_controller.ino:4390`
 `#define USE_DRIVE_FEEDFORWARD 0`). fw v38 (`b73983f`, the C-04 drive law, `FW_VERSION 38` at
