@@ -776,7 +776,10 @@ own constants are never swept.
 The prediction the suite scores these legs against, and its offline validation, live
 in `tools/drive_ripple.py` (`docs/HIL_SCENARIOS.md`, drive-ripple-*). The loop it
 predicts carries the controller's ZOH (Ts_eff/2, Ts_eff 2.0–2.1 ms because
-`rateLimitDue()` re-arms from `now`) plus the HIL pipeline. That pipeline is 1.0 ms
+`rateLimitDue()` re-arms from `now`; since WQ-050 Exact Drive Tick the drive gate is a deadline
+grid, whose mean on hardware is exactly 2.0 ms on a 1136 / 2272 us mix of intervals and which
+still fires every 2.0 ms on the 1 ms HIL loop, so the band stays valid) plus the HIL pipeline.
+That pipeline is 1.0 ms
 nominal and [0, 3] ms band: the integer host-tick round trip R = 1–3 ms, less the
 one tick the plant's step-before-send lead cancels. The forward-Euler hold adds
 nothing of its own because it is nested inside the controller ZOH. The tolerance

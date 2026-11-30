@@ -15,10 +15,13 @@
  *   D-132; owner ruling 2026-11-30 "Use the deadline-locked loop"). Every rl_motor_last writer
  *   (motorControlGated(), the State-1 0 A flush, the manual 'A' / 'T' / 'W' writers) now gates on
  *   deadlineDue(): a deadline grid that advances by exactly MOTOR_CTRL_PERIOD_US = DRIVE_CTRL_TS_US
- *   (2000 us, static_assert) per fire, re-anchors after a stall of two or more periods (skips, never
- *   bursts), and holds a fire until MOTOR_CTRL_MIN_GAP_US (800 us, one ~781 us VescUart frame) after
- *   the last. Mean drive-tick period exactly 2000 us (was rateLimitDue()'s 2272 us at the measured
- *   ~1136 us loop); realized intervals 1136 / 2272 us. The inner drive gate (youlaController_Drive()
+ *   (2000 us, static_assert) per fire and holds a fire until MOTOR_CTRL_MIN_GAP_US (800 us, one
+ *   ~781 us VescUart frame) after the last. Mean drive-tick period exactly 2000 us while every fire
+ *   is less than two periods late (was rateLimitDue()'s 2272 us at the measured ~1136 us loop);
+ *   realized intervals 1136 / 2272 us. A fire one to two periods late is followed by catch-up
+ *   fires, each >= 800 us after the previous, until the schedule is within one period (bounded,
+ *   never a burst, no tick lost); a fire two or more periods late re-anchors to now and skips the
+ *   missed ticks. The inner drive gate (youlaController_Drive()
  *   / _DriveFF()) is a once-per-outer-tick token (driveTickSeq, advanced only by
  *   motorControlGated()); the 1800 us clock gate and DRIVE_CTRL_GATE_TOL_US are retired;
  *   driveCtrl_lastMicros is observability only. No timer interrupt: the drive law adds no interrupt
@@ -3848,10 +3851,19 @@ static inline bool rateLimitDue(uint32_t &last, uint32_t period) {
 // Due when both hold:
 //   (now - anchor)   >= period   the next grid point has passed;
 //   (now - lastFire) >= minGap   the previous fire is at least minGap old (see MOTOR_CTRL_MIN_GAP_US).
-// On a fire: anchor += period; if the schedule is still a full period or more behind (a stall of
-// two or more periods, or the first call after boot), re-anchor to now, which SKIPS the missed
-// ticks rather than firing a burst to catch up; then lastFire = now. Unsigned wrap-safe like
-// rateLimitDue(): every comparison is a 32-bit difference.
+// On a fire: anchor += period, after which (now - anchor) is this fire's LATENESS L behind its own
+// grid point; then lastFire = now. Three regimes:
+//   L < period            the normal case; the mean stays exactly `period`.
+//   period <= L < 2*period (one pass longer than ~one period): the next grid point has also
+//                          passed, so catch-up fires follow, each at least minGap after the previous
+//                          one, until the schedule is less than one period behind. The backlog is
+//                          under two periods, so the catch-up is bounded and never a burst, and the
+//                          mean stays exactly `period` (no tick is dropped).
+//   L >= 2*period          (a stall of two or more periods, or the first call after boot): re-anchor
+//                          to now, which SKIPS the missed ticks rather than firing a burst. Only this
+//                          regime loses ticks, so only it moves the mean.
+// Unsigned wrap-safe like rateLimitDue(): every comparison is a 32-bit difference (2u * period is
+// 4000 for the motor grid, far below 2^32).
 // No timer interrupt: the caller runs in loop() context, so the drive law adds no interrupt
 // latency to anything and stays preemptible by every ISR (the encoder ISRs today; the charger's
 // pin-34 raise ISR and FR-45 timer of WQ-043, FR-07 3.5 ms budget).
@@ -3860,7 +3872,7 @@ static inline bool deadlineDue(uint32_t &anchor, uint32_t &lastFire, uint32_t pe
     if ((uint32_t)(now - anchor) < period) return false;
     if ((uint32_t)(now - lastFire) < minGap) return false;
     anchor += period;
-    if ((uint32_t)(now - anchor) >= period) anchor = now;   // >= 2 periods late: skip, never burst
+    if ((uint32_t)(now - anchor) >= 2u * period) anchor = now;   // >= 2 periods late: skip, never burst
     lastFire = now;
     return true;
 }

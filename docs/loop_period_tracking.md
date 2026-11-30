@@ -75,18 +75,26 @@ counted.
 
 `driveTickOnExecute(micros())` runs when the gate fires and before `motorControl()`. The
 argument is a separate `micros()` read, the actual execution time. The argument must always be
-the actual execution time and never a scheduled deadline. WQ-050 Exact Drive Tick may move
-`rl_motor_last` to a deadline schedule or to an `IntervalTimer`; `rl_motor_last` would then always
-differ by exactly 2000 us and hide the execution jitter. If the drive law moves into an interrupt
-service routine, `driveTickOnExecute()` moves with it. `driveTickLast_us` (`u16`) holds the
+the actual execution time and never a scheduled deadline. Since WQ-050 Exact Drive Tick,
+`rl_motor_last` is a deadline-grid anchor that advances by exactly 2000 us per fire, so an
+interval taken from it would always read 2000 us and hide the execution jitter.
+`driveTickLast_us` (`u16`) holds the
 last interval; it is 0 until the second execution. A pause in the drive law, for example Idle
 between two runs, is not treated as a special case: the first execution after the pause reports
 the pause, saturated at 65535 us.
 
-The gate fires in the first iteration that reaches it at least `MOTOR_CTRL_PERIOD_US` (2000 us) after the
-previous fire. With a loop period of about 1136 us, the drive tick is therefore an integer number
-of loop periods (normally two, about 2272 us), not 2000 us. This measurement is the instrument
-for WQ-050 Exact Drive Tick; it does not change the gate.
+Since WQ-050 Exact Drive Tick, the gate is the deadline grid `deadlineDue()`. No interrupt timer
+is used: the gate runs in `loop()`. The gate fires in the first iteration that reaches the next
+grid point, and each fire advances the anchor `rl_motor_last` by exactly `MOTOR_CTRL_PERIOD_US`
+(2000 us). A late fire therefore does not shift the schedule, and the mean drive-tick period is
+exactly 2000 us while every fire is less than two periods late. Each interval is still an integer
+number of loop periods: with a loop period of about 1136 us, the realized intervals are 1136 us
+and 2272 us, in a ratio of about 3.2 : 1. A fire two or more periods late re-anchors the grid and
+skips the missed ticks. This measurement verifies the mean on hardware (WQ-049 Loop Period
+Measurement).
+
+Before WQ-050, the gate was `rateLimitDue()`, which re-armed from the fire time. With a loop period
+of about 1136 us, the drive tick was normally two loop periods, about 2272 us, not 2000 us.
 
 ### 2.4 Telemetry interval
 

@@ -1839,7 +1839,7 @@ Legs whose subject is the velocity loop itself, not energy management. They borr
   | term | bound |
   |------|-------|
   | HIL pipeline latency outside the controller ZOH, band [0, 3] ms around a 1.0 ms nominal (host-tick round trip R = 1–3 ms, minus the tick the step-before-send lead cancels, plus a late-`loop()` tick) | ≤ 4.1 % (fw v35), ≤ 1.4 % (fw v37) |
-  | board's effective controller period 2.0–2.1 ms (`rateLimitDue()` re-arms from `now`) | ≤ 1.1 % alone; ≤ 4.1 % jointly with the latency band |
+  | board's effective controller period 2.0–2.1 ms (`rateLimitDue()` re-arms from `now`; since WQ-050 Exact Drive Tick the drive gate is a deadline grid whose hardware mean is exactly 2.0 ms on a 1136 / 2272 us mix and which still fires every 2.0 ms on the 1 ms HIL loop, so the band stays valid) | ≤ 1.1 % alone; ≤ 4.1 % jointly with the latency band |
   | predictor vs a tick-exact simulation of the same Hanus recursion and plant | ≤ 0.022 % |
   | lock-in estimation | < 0.1 % |
 

@@ -475,7 +475,8 @@ The model values of FF Tables 5 and 6 hold under the conditions below. Each cond
 firmware or Pi property that the model assumes:
 
 - The drive tick is exactly 2 ms. At bench commit `68ca745` the drive gate passes about every
-  2.272 ms on hardware. Thesis D-549 Exact Drive Tick and D-613 Exact Tick In Fw39 make it exactly
+  2.272 ms on hardware. WQ-050 Exact Drive Tick implemented the exact tick as a deadline grid (mean
+  exactly 2000 us; intervals 1136 / 2272 us at the measured loop; no timer interrupt). Thesis D-549 Exact Drive Tick and D-613 Exact Tick In Fw39 make it exactly
   2 ms in fw v39 (FF §6.4; PLAN FW-0a; WQ-050 Exact Drive Tick). With that tick, the tick rate
   limit, the slope and the delay count need no change.
 - The Pi sends one command packet per 20 ms frame (thesis D-545 Fifty Hertz Drive Cycle; FF
