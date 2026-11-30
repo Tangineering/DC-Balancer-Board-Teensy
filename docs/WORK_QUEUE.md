@@ -49,7 +49,7 @@ updated: 2026-11-30
 | WQ-003 | Feedforward HIL Legs | Run the HIL drive legs with the drive feedforward enabled | P1 | M | blocked:owner-machine | WQ-008, WQ-060, WQ-061 | hil |
 | WQ-060 | HIL Look-Ahead Frame Send | Make the HIL PiCommander send the 33-byte look-ahead command frame | P1 | M | claimed:round-20261130-2 | — | tooling |
 | WQ-061 | Fw39 HIL Suite Readiness | Prepare the HIL suite expectations and new legs for the fw v39 campaign | P1 | M | queued | WQ-060 | hil |
-| WQ-062 | Fw39 HIL Campaign | Run the partial fw v39 HIL campaign and hand the results to the thesis | P1 | M | blocked:owner-machine | WQ-008, WQ-005, WQ-059, WQ-061, WQ-023 | hil |
+| WQ-062 | Fw39 HIL Campaign | Run the partial fw v39 HIL campaign and hand the results to the thesis | P1 | M | blocked:owner-machine | WQ-008, WQ-005, WQ-059, WQ-061 | hil |
 | WQ-009 | Share Noise Bench Capture | Capture the 1 kHz share-noise BLG that settles the open noise questions | P2 | M | blocked:owner-machine | — | bench |
 | WQ-010 | Share Noise Firmware Actions | Implement the fw v37 noise-review firmware actions F1, F3, F4 and F7 | P2 | L | queued | WQ-009 | firmware |
 | WQ-011 | Telemetry Protocol V5 | Add fw_version, loop-rate and boxcar fields as telemetry protocol v5 | P2 | L | queued | — | firmware |
@@ -66,7 +66,6 @@ updated: 2026-11-30
 | WQ-020 | Dark-Node Decay Capture | Capture the bus and V-MOT dark-node decay on the bench | P3 | S | blocked:owner-machine | — | bench |
 | WQ-021 | Bus Aux Load Capture | Measure the standstill bus load and the VESC behaviour below 5 V | P3 | S | blocked:owner-machine | — | bench |
 | WQ-022 | Firmware Housekeeping Package | Ship the charger-independent items of the old fw v38 package | P3 | L | queued | — | firmware |
-| WQ-023 | HIL Tooling Housekeeping | Fix the stale replay fw-version pin and the failing dp_results_db test | P3 | S | claimed:round-20261130-2 | — | tooling |
 | WQ-024 | Benchlog Analyzer Executable | Rebuild BenchLogAnalyzer.exe from the current package | P3 | S | queued | — | tooling |
 | WQ-025 | Wall-Clock Test Flakes | Pin the adaptive hi-fi substep in every tight-tolerance test | P3 | M | queued | — | tooling |
 | WQ-026 | H-20 Design Note Corrections | Fold the phase-B corrections into the hydrogen-map documents | P3 | S | queued | — | docs |
@@ -944,34 +943,6 @@ each item.
 
 ---
 
-### WQ-023 HIL Tooling Housekeeping — Fix the stale replay fw-version pin and the failing dp_results_db test
-
-- **Status:** claimed:round-20261130-2 · **Priority:** P3 · **Size:** S · **Track:** tooling · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0k-3c) · **Updated:** 2026-11-30 by orchestration session (D-141 HIL Campaign Goals Fw39: prerequisite of WQ-062 Fw39 HIL Campaign; the replay suite's next run is against fw v39, so bump `TARGET_FW_VERSION` to 39; the dp_results_db failure is also in WQ-058 Tools Test Triage's list, and whichever item lands second records the other)
-- **Depends on:** — · **Blocks:** WQ-062
-
-**Context.** `tools/hil_replay_suite.py:477` sets `TARGET_FW_VERSION = 28` and `tools/test_hil_replay_suite.py:3009` pins
-it, while the tree is fw v38. The legacy entry reports that
-`test_dp_results_db.py::test_every_stored_record_is_still_reachable_by_its_own_key` fails since before 2026-11-04 (75
-against 101 records). The fast-set bands were set on fw v28; only a 9-leg subset ran on fw v37 (`ddc4f66`,
-`hil_report_20261104_125053`, 8/9 PASS, comm-loss the standing simulator artefact). Both defects affect the Python
-suites today, whatever Q-01 HIL Campaign Hold decides.
-
-**Scope.**
-- Bump `TARGET_FW_VERSION` deliberately to the version the replay suite is next run against, with the reason in a
-  comment, and update the test pin.
-- Reproduce the dp_results_db failure, find whether the records or the key function drifted, and fix the cause; do not
-  delete records to make the count match.
-- Out of scope: re-pinning fast-set bands (needs a rig run; recorded as owner-verifiable).
-
-**Acceptance.**
-- Agent-verifiable: the stdlib and numpy suites pass with the named test green; the bump has a stated reason.
-- Owner-verifiable: the fast set is re-run on the rig at the current firmware.
-
-**Verification.** Run both Python suites per the `build-toolchain` memory note; cite the counts in the completion entry.
-
----
-
 ### WQ-024 Benchlog Analyzer Executable — Rebuild BenchLogAnalyzer.exe from the current package
 
 - **Status:** queued · **Priority:** P3 · **Size:** S · **Track:** tooling · **Env:** windows
@@ -1327,7 +1298,7 @@ against the WQ-058 baseline; the leg classification table is in `docs/hil_campai
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** hil · **Env:** hil-rig
 - **Added:** 2026-11-30 by orchestration session (round-20261130-1 follow-up; D-141 to D-143 rulings)
-- **Depends on:** WQ-008, WQ-005, WQ-059, WQ-061, WQ-023 · **Blocks:** —
+- **Depends on:** WQ-008, WQ-005, WQ-059, WQ-061 · **Blocks:** —
 
 **Context.** D-141 HIL Campaign Goals Fw39 lifts the D-115 hold with three goals (simple EMS strategies shown to work,
 general firmware validation, HIL results for the thesis) and makes the fw v39 campaign partial: the FC-charging legs
@@ -1338,6 +1309,8 @@ its block B (feedforward off and on).
 - Build the HIL image of fw v39 (`HIL_SIM 1`, `USE_ETHERNET 1`, `BENCH_TEST 0`) as its own commit naming the mode, and
   flash the HIL Teensy (owner).
 - Run blocks A to D of the plan with the WQ-061 fw v39 plan selector; block B is WQ-003 Feedforward HIL Legs.
+- Run the replay half (`TARGET_FW_VERSION` 39 since WQ-023 HIL Tooling Housekeeping) and re-pin the fast-set bands
+  from that run (D-136); the bands were set on fw v28. Q-30 Replay Comparable Fw Floor decides which logs count.
 - Analyse each report folder with the `hil-agent-analysis` skill (two live agents at most).
 - Write a committed hand-off document with every number the thesis cites (leg, window, source file), in the form of
   `docs/HANDOFF_H2_MAP_20260909.md`, and a CLAUDE.md campaign addendum; send the report paths to the thesis writing

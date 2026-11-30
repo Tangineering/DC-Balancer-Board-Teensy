@@ -35,6 +35,26 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-023 HIL Tooling Housekeeping — Fix the stale replay fw-version pin and the failing dp_results_db test
+
+- **Closed:** 2026-11-30 · **Outcome:** done-with-deviations
+- **Executed by:** execution agent on Opus · **Round:** round-20261130-2
+- **Commits / PR:** 8f61adb (replay `TARGET_FW_VERSION` 28 -> 39; the dp_db reachability test covers both eras), merged in the round's wq-023 merge commit
+
+**What was done.** `tools/hil_replay_suite.py` sets `TARGET_FW_VERSION = 39` in a WQ-023 block with its reason: the replay suite's next run is against fw v39 (D-141 HIL Campaign Goals Fw39, WQ-062 Fw39 HIL Campaign), and no replay run took place on fw v29-v38; `tools/test_hil_replay_suite.py` pins 39 (`test_target_fw_version_is_39`). `tools/test_dp_results_db.py::test_every_stored_record_is_still_reachable_by_its_own_key` checks both eras: pre-`h2_map` records must raise `KeyError`, `h2_map`-era records must reach their key, the two counts must sum to the total, and each must be at least 1. No record was deleted; `tools/dp_db/` is unchanged.
+
+**Why.** The replay pin still read fw v28 while the tree is fw v38/v39, and the reachability test had failed (75 against 101) since before 2026-11-04, keeping the tools baseline red.
+
+**Deviations.** (1) Cause found: neither the records nor `make_key()` drifted; commit `ecebe17` (2026-09-09, campaign II's H-20 matched-DP re-solve) added 26 `h2_map` = h20-brochure-v1 records, and the test's last assertion assumed every record predated 2026-09-08. WQ-056's optional `m_eff_kg` key is on no record yet. (2) `COMPARABLE_FW_MIN` stays 18 on purpose: its comment ("share the current control law AND wheel") stopped being true at fw v37 / v38 / v39, but raising it re-classifies every replay entry, which is an owner ruling (Q-30 Replay Comparable Fw Floor); the gap is recorded in the WQ-023 block. (3) The owner-verifiable fast-set re-run on the rig moves to WQ-062 Fw39 HIL Campaign, which runs the replay half on fw v39. (4) The full stdlib command stops at collection on `tools/rail_spectral` (numpy import; WQ-058 Tools Test Triage); the agent ran with `--ignore=tools/rail_spectral`. No docs changed.
+
+**Verification.** Agent: dp_results_db + replay tests (.venv_hil) 297 passed, 22 skipped; full stdlib (`--ignore=tools/test_figures.py --ignore=tools/pcb --ignore=tools/rail_spectral`) 4 failed, 2657 passed, 97 skipped, 1 xfailed, all four on WQ-058's list (two `test_drive_ripple`, `test_governor_fw28_equivalence` greedy trajectory, `test_hil_ems_comparison` regret figure); numpy set 1 failed (WQ-058's `test_sdp_alpha_sweep` header), 2011 passed, 17 skipped. Orchestrator re-run on main after the merge (.venv_hil, `PYTHONUTF8=1`): `tools/test_dp_results_db.py tools/test_hil_replay_suite.py` "297 passed, 22 skipped". Not run: the rig fast set (moved to WQ-062).
+
+**Follow-ups.** Q-30 Replay Comparable Fw Floor (owner ruling). WQ-058 Tools Test Triage records that the dp_results_db failure closed here. The rig fast-set re-run is in WQ-062.
+
+---
+
+---
+
 ### WQ-056 EMS Tooling Mass Resolve — Re-solve the EMS tables and HIL hydrogen bands at the as-built mass
 
 - **Closed:** 2026-11-30 · **Outcome:** done-with-deviations
