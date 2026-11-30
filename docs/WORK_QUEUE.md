@@ -44,7 +44,7 @@ updated: 2026-11-30
 | WQ-004 | Delayed Reference Check | Verify the feedforward delayed reference against the real velocity estimator | P1 | M | queued | — | firmware |
 | WQ-007 | Feedforward Constant Generation | Generate the feedforward constants into drive_controller_coeffs.h | P1 | M | queued | — | tooling |
 | WQ-052 | Look-Ahead Command Packet | Parse the 33-byte look-ahead command packet beside the 22-byte packet | P1 | M | queued | — | firmware |
-| WQ-053 | Pi Look-Ahead Change Request | Write the Pi change request for the 50 Hz look-ahead chain and smoothed cycle | P1 | M | queued | WQ-012 | pi |
+| WQ-053 | Look-Ahead Signal Table | Revise the signal table for the 50 Hz look-ahead chain and the 33-byte packet | P1 | M | queued | WQ-052 | pi |
 | WQ-050 | Exact Drive Tick | Make the drive-law and shaper tick exactly 2 ms on hardware | P1 | L | queued | — | firmware |
 | WQ-008 | Drive Feedforward Firmware | Ship the FFL-18 look-ahead feedforward as fw v39 | P1 | L | queued | WQ-004, WQ-007, WQ-052, WQ-053, WQ-050 | firmware |
 | WQ-005 | BLG Version 10 | Define and ship the interim BLG v10 record in fw v39 | P1 | L | queued | WQ-008 | firmware |
@@ -491,7 +491,7 @@ completion entry.
 ### WQ-052 Look-Ahead Command Packet — Parse the 33-byte look-ahead command packet beside the 22-byte packet
 
 - **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-25 by orchestration session (thesis hand-off intake; thesis D-532 Look-Ahead Packet Layout, FW-2)
+- **Added:** 2026-11-25 by orchestration session (thesis hand-off intake; thesis D-532 Look-Ahead Packet Layout, FW-2) · **Updated:** 2026-11-30 by orchestration session (D-140 Signal Table Pi Hand-Off: the Pi lockstep for the 33-byte packet is the signal-table revision of WQ-053 Look-Ahead Signal Table, which reads this item's parse code and tests; write no Pi change request)
 - **Depends on:** — · **Blocks:** WQ-008
 
 **Context.** The FFL-18 look-ahead feedforward needs the setpoints of the next two 20 ms frames. Ricky accepted a second
@@ -500,7 +500,7 @@ index (`uint16`), the setpoints of frames j + 1 and j + 2 (`float32` at offsets 
 at offset 32 (thesis D-532; `C:\Life Ops\School\Thesis\Thesis\modeling\docs\FF_RIPPLE_FIRMWARE_HANDOFF.md` section
 6.2, Table 2, thesis `bc4a299`). `receiveCommands()` dispatches by datagram length (22 B command, 40 B HIL injection;
 FF section 6.2 cites the `.ino` lines). The 22-byte packet stays valid and is read as a frame without look-ahead. The
-code can be written now; it is flashed only after the Pi 50 Hz chain exists (WQ-053 Pi Look-Ahead Change Request;
+code can be written now; it is flashed only after the Pi 50 Hz chain exists (WQ-053 Look-Ahead Signal Table;
 `FIRMWARE_HANDOFF_PLAN.md` section 4 step 4).
 
 **Scope.**
@@ -512,7 +512,7 @@ code can be written now; it is flashed only after the Pi 50 Hz chain exists (WQ-
   a 33-byte one, and a HIL 40-byte frame still dispatched as before.
 - Version (D-131 Firmware Version Plan): if this item lands before fw v39, keep `FW_VERSION` 38 and record it as a
   revision in ledger row 38 (fw v38 is unflashed and ships inside fw v39); if after, bump `FW_VERSION` once.
-- Out of scope: the shaper and buffer rules (WQ-008); the Pi sender (WQ-053).
+- Out of scope: the shaper and buffer rules (WQ-008); the signal-table revision (WQ-053 Look-Ahead Signal Table).
 
 **Acceptance.** The four test targets pass with 0 warnings; the new parse tests pass; with only 22-byte packets every
 existing replay and HIL test is unchanged.
@@ -522,43 +522,62 @@ counts.
 
 ---
 
-### WQ-053 Pi Look-Ahead Change Request — Write the Pi change request for the 50 Hz look-ahead chain and smoothed cycle
+### WQ-053 Look-Ahead Signal Table — Revise the signal table for the 50 Hz look-ahead chain and the 33-byte packet
 
 - **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** pi · **Env:** any
-- **Added:** 2026-11-25 by orchestration session (thesis hand-off intake; thesis D-545, D-546, D-547, D-551, D-518; FW-4, FW-5)
-- **Depends on:** WQ-012 · **Blocks:** WQ-008 (flash only)
+- **Added:** 2026-11-25 by orchestration session (thesis hand-off intake; thesis D-545, D-546, D-547, D-551, D-518; FW-4, FW-5) · **Updated:** 2026-11-30 by orchestration session (D-140 Signal Table Pi Hand-Off: the deliverable is a new signal-table revision, not a `.md` change request against the deployed package; name changed from "Pi Look-Ahead Change Request" and title from "Write the Pi change request for the 50 Hz look-ahead chain and smoothed cycle"; no longer depends on WQ-012 Deployed Pi Package; now depends on WQ-052 Look-Ahead Command Packet for the implemented offsets)
+- **Depends on:** WQ-052 · **Blocks:** WQ-008 (flash only)
 
 **Context.** The FFL-18 feedforward needs the Pi to run the drive cycle at 50 Hz, append the next two setpoints to each
 `/drive_cycle` message, and have the bridge send one 33-byte packet per frame with the most recent EMS fields held
-(`FF_RIPPLE_FIRMWARE_HANDOFF.md` section 7.3.2, thesis `bc4a299`). With no `/drive_cycle` stream the bridge forwards
-each `/ems_command` as a 22-byte packet, and the watchdog keys on the newest stream (thesis D-551 Bridge Live Command
-Path); FF section 7.3.2 does not yet contain this, and thesis WQ-145 Hand-Off Decision Follow-Through adds it. The bridge
-SAFE age is 250 ms (D-127 Feedforward Handoff Go-Ahead), not the 500 ms that FF section 6.2 still states. The
-smoothed 50 Hz cycle file (FF section 7.3.1, thesis D-518 Recommended Corner Smoothing) is generated by the thesis
-model. Pi copies under `references/EMS/` are reference-only (D-102 Pi Files Reference-Only), so the work is a change
-request for the PhD student. Which bridge is deployed is not verified (WQ-012 Deployed Pi Package).
+(`C:\Life Ops\School\Thesis\Thesis\modeling\docs\FF_RIPPLE_FIRMWARE_HANDOFF.md` section 7.3.2, thesis `bc4a299`;
+read the file at thesis `main`, never edit it). With no `/drive_cycle` stream the bridge forwards each `/ems_command` as
+a 22-byte packet, and the watchdog keys on the newest stream (thesis D-551 Bridge Live Command Path, in the thesis
+`DECISIONS.md`; FF section 7.3.2 may not yet contain it). The bridge SAFE age is 250 ms (D-127 Feedforward Handoff
+Go-Ahead), not the 500 ms that FF section 6.2 still states. The smoothed 50 Hz cycle file (FF section 7.3.1, thesis
+D-518 Recommended Corner Smoothing) is generated by the thesis model. Ricky ruled that the Pi copies in this repository
+are reference only and that the Pi code follows the changes made here as long as the signal table is updated correctly
+(D-140 Signal Table Pi Hand-Off). The newest revision is `references/FCHEV_Signal_Table_2026-08-17A.xlsx` (sheets
+Signal Table, Packet Format, Safety & Timeouts, Fuel Cell Efficiency, Interface Config). It predates fw v30, so several
+rows no longer match the firmware: for example Safety & Timeouts S-06 still gives `LIMIT_V_BATT_MAX` 10.0 V (fw v30: 8.5
+V), S-05 gives 6.2 V for UV_BATT (fw v30: `LIMIT_V_BATT_MIN` 7.4 V) and S-22 gives 6.0 V for UV_FC (fw v30: 4.5 V with a
+1000 ms dwell).
 
 **Scope.**
-- Write `docs/pi_lookahead_change_request_<date>.md` against the deployed package of WQ-012: the FF section 7.3.2 steps,
-  D-551's live-command path and watchdog rule, the 250 ms SAFE age, and the FF section 7.3.1 cycle-file steps.
-- Coordinate with WQ-013 Pi Bridge And SDP so the student receives the bridge changes together; state in each request
-  which items the other carries.
-- Before sending, re-read FF section 7.3.2; if thesis WQ-145 has not yet added D-551, write D-551 from the thesis
-  `DECISIONS.md` row and say so.
-- Out of scope: editing any file under `references/EMS/`; the HIL `PiCommander` frame send (parking lot, FW-6).
+- Create `references/FCHEV_Signal_Table_<YYYY-MM-DD>A.xlsx` (the date of the edit) as a copy of
+  `references/FCHEV_Signal_Table_2026-08-17A.xlsx` that keeps every sheet, column and cell style; never edit an older
+  revision. No repository environment has `openpyxl`: create a throwaway venv in your scratch directory and install it
+  there, or edit the sheet XML with the standard library; do not add packages to a repository venv.
+- Packet Format: add the 33-byte Pi-to-Teensy look-ahead command packet with every offset, C type, size, unit, range
+  and the XOR checksum span exactly as WQ-052 Look-Ahead Command Packet implemented them (read the parse code in
+  `teensy_controller/teensy_controller.ino` and its host tests at the commit you are given); state that the 22-byte
+  command packet stays valid, is read as a frame without look-ahead, and that the Teensy dispatches by datagram length.
+- Signal Table: the `v_setpoint` rate under the look-ahead chain (50 Hz), a Pi-to-Teensy row for each new field (count
+  N, frame index, the frame j + 1 and j + 2 setpoints), and Pi-internal rows for the 50 Hz drive-cycle playback, the
+  smoothed cycle file (FF section 7.3.1) and the EMS fields held at their most recent values between EMS updates.
+- Safety & Timeouts and Interface Config: the 250 ms bridge SAFE age (D-127), the D-551 live-command path and the
+  watchdog keyed on the newest stream, and the command transmit rate and size (50 Hz, 33 B).
+- Reconcile every other row of Packet Format and Safety & Timeouts to the firmware at the commit you are given, citing
+  the `.ino` macro or function for each changed value.
+- Write `docs/signal_table_changes_<YYYY-MM-DD>.md`: one line per changed or added cell (sheet, row, old value, new
+  value, source), so the Pi author can apply the revision without diffing workbooks.
+- Out of scope: any file under `references/EMS/` (D-102 Pi Files Reference-Only); firmware and `test/`; the HIL
+  `PiCommander` frame send (parking lot, FW-6); telemetry v5 fields (WQ-011 Telemetry Protocol V5 revises the table
+  again when it lands).
 
-**Acceptance.**
-- Agent-verifiable: the change request exists, cites the deployed file for each step, and names every packet offset.
-- Owner-verifiable: Ricky sends it to the student.
+**Acceptance.** The new workbook opens and re-reads with a standard-library reader; the 33-byte packet rows match the
+WQ-052 parse tests byte for byte; every changed cell appears in the change log with a source; the older revisions are
+byte-identical to `HEAD`.
 
-**Verification.** Cross-check each offset against FF Table 2 and WQ-052 Look-Ahead Command Packet; record the file name.
+**Verification.** Diff the cell values of the old and new workbooks with a script and attach the diff count to the
+report; cross-check each look-ahead offset against FF Table 2 and the WQ-052 tests; record the file names.
 
 ---
 
 ### WQ-008 Drive Feedforward Firmware — Ship the FFL-18 look-ahead feedforward as fw v39
 
 - **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-6) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: D-127; the reconciled model is FFL-18; title changed from "Ship the drive reference feedforward as fw v39"; blocked on thesis WQ-143 Look-Ahead Phase Clock) · **Updated:** 2026-11-30 by orchestration session (thesis hand-off intake: thesis WQ-143 Look-Ahead Phase Clock merged on modeling main `525608d5`; D-620 to D-625 accepted by Ricky (thesis Review 1/3, 2026-11-29); the specification is `modeling/docs/FF_RIPPLE_FIRMWARE_HANDOFF.md` sections 6.3-6.6: the phase clock `driveFf_x` advanced by `DRIVE_FF_X_INC` = (Ts/t_sp)(1 + delta), correction delta = clamp(0.03 e, -0.05, 0.05) at each new frame (`DRIVE_FF_CLK_GAIN` 0.03, `DRIVE_FF_CLK_CAP` 0.05), five frames k-2..k+2 with x in [-1, `DRIVE_FF_X_HOLD` 2], the D-621 frame rules, logging of `driveFf_x`, `driveFf_xInc`, `driveFf_phErr`, and the D-623 bench criterion (phase error within +/- 0.5 frame at every new frame, replacing the D-533 spacing and dropped-frame checks; the D-533 host transcription criteria stand, D-625). Thesis WQ-173 FF Step 6 Spacing Check and WQ-171 Launch Event Values Refresh remain open on the modeling side) · **Updated:** 2026-11-30 by orchestration session (owner-review intake, Review 1/2: D-138 Feedforward Matches Modeling: implement the feedforward to match the thesis modeling repository's current main, with only the extensions a firmware build needs; report each extension relevant to the modeling back to the thesis modeling session and list them in the completion entry; WQ-047 archived)
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-6) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: D-127; the reconciled model is FFL-18; title changed from "Ship the drive reference feedforward as fw v39"; blocked on thesis WQ-143 Look-Ahead Phase Clock) · **Updated:** 2026-11-30 by orchestration session (thesis hand-off intake: thesis WQ-143 Look-Ahead Phase Clock merged on modeling main `525608d5`; D-620 to D-625 accepted by Ricky (thesis Review 1/3, 2026-11-29); the specification is `modeling/docs/FF_RIPPLE_FIRMWARE_HANDOFF.md` sections 6.3-6.6: the phase clock `driveFf_x` advanced by `DRIVE_FF_X_INC` = (Ts/t_sp)(1 + delta), correction delta = clamp(0.03 e, -0.05, 0.05) at each new frame (`DRIVE_FF_CLK_GAIN` 0.03, `DRIVE_FF_CLK_CAP` 0.05), five frames k-2..k+2 with x in [-1, `DRIVE_FF_X_HOLD` 2], the D-621 frame rules, logging of `driveFf_x`, `driveFf_xInc`, `driveFf_phErr`, and the D-623 bench criterion (phase error within +/- 0.5 frame at every new frame, replacing the D-533 spacing and dropped-frame checks; the D-533 host transcription criteria stand, D-625). Thesis WQ-173 FF Step 6 Spacing Check and WQ-171 Launch Event Values Refresh remain open on the modeling side) · **Updated:** 2026-11-30 by orchestration session (owner-review intake, Review 1/2: D-138 Feedforward Matches Modeling: implement the feedforward to match the thesis modeling repository's current main, with only the extensions a firmware build needs; report each extension relevant to the modeling back to the thesis modeling session and list them in the completion entry; WQ-047 archived) · **Updated:** 2026-11-30 by orchestration session (D-140 Signal Table Pi Hand-Off: WQ-053 is now Look-Ahead Signal Table; the Pi is assumed to implement that revision; the owner-verifiable flash line is unchanged)
 - **Depends on:** WQ-004, WQ-007, WQ-052, WQ-050, WQ-053 (flash only) · **Blocks:** WQ-003, WQ-005, WQ-043, WQ-049
 
 **Context.** The prototype (`adc47c1`) is compiled in but OFF (`teensy_controller/teensy_controller.ino:4390`
@@ -708,7 +727,7 @@ follow-up.
 ### WQ-011 Telemetry Protocol V5 — Add fw_version, loop-rate and boxcar fields as telemetry protocol v5
 
 - **Status:** queued · **Priority:** P2 · **Size:** L · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0j-1 and 0l-3 F5) · **Updated:** 2026-11-24 by orchestration session (owner-review intake: D-116 Ag105 Item Retirement) · **Updated:** 2026-11-25 by orchestration session (D-130 Loop Period Tracking: telemetry-update period field; charger content from WQ-043 per FR-20)
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0j-1 and 0l-3 F5) · **Updated:** 2026-11-24 by orchestration session (owner-review intake: D-116 Ag105 Item Retirement) · **Updated:** 2026-11-25 by orchestration session (D-130 Loop Period Tracking: telemetry-update period field; charger content from WQ-043 per FR-20) · **Updated:** 2026-11-30 by orchestration session (D-140 Signal Table Pi Hand-Off: the Pi lockstep is a new signal-table revision, not a bridge change request)
 - **Depends on:** — · **Blocks:** —
 
 **Context.** The v4 telemetry (58 B, checksum over bytes 1-56, PLAN.md section 6b) carries no firmware version, and the
@@ -725,7 +744,8 @@ Table 6 status) is redefined in v5 for the BQ25798 charger design (D-116 Ag105 I
 
 **Scope.**
 - Use the `protocol-bump` skill: field list, byte count, checksum span, `PROTOCOL_VERSION`, PLAN.md section 6b, tests,
-  and a lockstep bridge change request for the Pi (D-102 Pi Files Reference-Only).
+  and a new dated revision of the signal table `references/FCHEV_Signal_Table_<YYYY-MM-DD>A.xlsx` copied from the
+  newest one, with a `docs/signal_table_changes_<YYYY-MM-DD>.md` change log (D-140 Signal Table Pi Hand-Off).
 - Include the average telemetry-update period field defined by WQ-055 Loop Period Tracking
   (`docs/loop_period_tracking.md` section 4: `telem_send_avg_us` u16, `telemSendAvg_us`, a 50-interval boxcar
   stamped whenever the telemetry gate fires), and the BQ25798 `charger_status` content defined by WQ-043.
@@ -733,7 +753,7 @@ Table 6 status) is redefined in v5 for the BQ25798 charger design (D-116 Ag105 I
 - Out of scope: the F1 send-cadence fix (WQ-010 Share Noise Firmware Actions); command-packet changes.
 
 **Acceptance.** The four test targets pass with 0 warnings; a test checks the v5 length, every offset and the checksum
-span; PLAN.md section 6b and the protocol memory note are updated; the bridge change request names every new offset.
+span; PLAN.md section 6b and the protocol memory note are updated; the signal-table revision names every new offset.
 
 **Verification.** The `protocol-bump` checklist and the `test` skill; record the byte count and the version in the ledger
 row.
@@ -743,8 +763,8 @@ row.
 ### WQ-012 Deployed Pi Package — Commit the deployed Pi ROS 2 package and drive cycles to the repo
 
 - **Status:** blocked:owner-machine · **Priority:** P2 · **Size:** S · **Track:** pi · **Env:** pi
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0j-2)
-- **Depends on:** — · **Blocks:** WQ-013, WQ-053
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0j-2) · **Updated:** 2026-11-30 by orchestration session (D-140 Signal Table Pi Hand-Off: no longer blocks WQ-053 Look-Ahead Signal Table; interface changes reach the Pi through the signal table)
+- **Depends on:** — · **Blocks:** WQ-013
 
 **Context.** `references/EMS/Pi_2026-11-03/` holds the student's node sources (several dated versions of each node) and
 cost-to-go `.mat` tables, but no `package.xml` or `setup.py` (checked 2026-11-23). The entry points that map
