@@ -35,6 +35,26 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-050 Exact Drive Tick — Make the drive-law and shaper tick exactly 2 ms on hardware
+
+- **Closed:** 2026-11-30 · **Outcome:** done-with-deviations
+- **Executed by:** `orchestrated-feature` (plan-approval) in the orchestration session: implementer on Opus, test writer on Sonnet, safety/sequencing reviewer on Opus, correctness/test-fidelity reviewer on Sonnet; fixes routed back to the implementer and the test writer; final review by the orchestrator · **Round:** round-20261130-1
+- **Commits / PR:** efc3d38 (deadline-grid drive tick and once-per-tick inner gate), c1ca103 (tests), 70e730f (review fixes: two-period re-anchor, deadline-grid docs), 5288099 (tests for the review fixes), the PROJECT.md commit; merged in 170f3a5
+
+**What was done.** Ricky chose the design at the plan gate: "Use the deadline-locked loop" (chat 2026-11-30); no timer interrupt. `deadlineDue(anchor, lastFire, period, minGap)` beside `rateLimitDue()` in `teensy_controller/teensy_controller.ino`: the anchor advances by exactly `MOTOR_CTRL_PERIOD_US` (2000 us) per fire, a fire waits `MOTOR_CTRL_MIN_GAP_US` (800 us, the ~781 us VescUart frame) after the previous one, a fire one to two periods late is followed by catch-up fires at >= 800 us spacing, and a fire two or more periods late re-anchors (skips, never bursts). All five `rl_motor_last` writers use it (`motorControlGated()`, the State-1 0 A flush, `applyManualMotor()`, the trapezoid and `W` writers). The drive wrappers' 1800 us clock gate (`DRIVE_CTRL_GATE_TOL_US`, retired) became a once-per-tick token (`driveTickSeq`, advanced only in `motorControlGated()`; `driveCtrlTickDue()`); `driveCtrl_lastMicros` is observability. `static_assert(MOTOR_CTRL_PERIOD_US == DRIVE_CTRL_TS_US)`. Ledger row "38 rev (WQ-050)" PENDING FLASH, `.ino` changelog block; `docs/loop_period_tracking.md`, `docs/HIL_PLANT.md`, `docs/HIL_SCENARIOS.md` and `docs/drive_ff_prototype.md` describe the grid. `FW_VERSION` stays 38 (D-131).
+
+**Why.** Thesis D-549 Exact Drive Tick and D-132 Exact Tick In Fw39: the 2 ms coefficients of the drive law, the shaper constant and FF Tables 5 and 6 assume Ts = 2 ms, while `rateLimitDue()` re-armed from each fire and ran the law every 2272 us at the measured ~1136 us loop.
+
+**Deviations.** (1) The item named "a timer interrupt or a shorter loop"; Ricky chose the deadline-locked loop at the plan gate. The mean period is exact; individual intervals are 1136 / 2272 us at the measured loop (about 3.2 : 1). (2) The NVIC-priority and run-time-bound line applies only to a timer interrupt: none is used, so the drive law adds no interrupt latency and stays preemptible by WQ-043's pin-34 ISR and FR-45 timer (FR-07). (3) WQ-010 F7 (the share-loop gate) is not subsumed; `deadlineDue()` is reusable for it. (4) Rejected review item: stamping the min-gap time inside `commandMotorCurrent()` so ungated stop frames also count (pre-existing, absorbed by the Serial1 TX buffer, would delay every profile's first frame). (5) The combined self-review of the three fw v38 revisions of this round: WQ-050's two reviewers read the code with WQ-052 and WQ-007 already merged (branch cut at 1921e12); WQ-008 runs the full fw v39 self-review before any flash.
+
+**Verification.** Review: safety lens MED (re-anchor at one period late dropped a tick on any pass over ~2 ms: mean 2002-2049 us at 1 % long passes) fixed to two periods; correctness lens MEDs (three writers untested on the grid; the 1-2 period regime untested) covered; LOWs (stale comments, flip test at one grid phase, explicit resets) applied. Tests: cadence on a 1136 us loop (5000 +/- 1 fires in 10 s, intervals 1136 / 2272 only, mean 2000 +/- 0.5 us, no drift over 100 s, across a `micros()` wrap), long passes 2100 / 3000 / 3900 us keep the mean at 2000 +/- 0.5 us, re-anchor edge pinned at exactly 4000 us late, stall without burst, min gap, one controller step per tick, every grid writer, replay-vector identity, the flip test at both grid phases; mutation checks (old gate, one-period threshold, `>` for `>=`, each writer reverted) all fail the suite. Orchestrator re-run on main at 170f3a5: `run_tests` 5652 passed, 0 failed; `run_tests_bench` 438 passed; `run_tests_hil` 5913 passed; `run_tests_encoder` 51 passed; no compiler output. Agent: `-DUSE_DRIVE_FEEDFORWARD=1` production 5652 passed; WQ-004 `--ff-lag` 4 passed. Not run: a Teensy compile; hardware.
+
+**Follow-ups.** The owner-verifiable line (a mean drive-tick period of 2000 us on hardware) is WQ-049 Loop Period Measurement on fw v39, as the item's scope assigned. WQ-008 Drive Feedforward Firmware: consider the dt-scaled phase clock (Updated line). `tools/drive_ripple.py` and `tools/run_hil_suite.py` still justify `DRIVE_TS_EFF_BAND_S` with the old `rateLimitDue()` wording (the band stays valid); fix after WQ-056 merges.
+
+---
+
+---
+
 ### WQ-053 Look-Ahead Signal Table — Revise the signal table for the 50 Hz look-ahead chain and the 33-byte packet
 
 - **Closed:** 2026-11-30 · **Outcome:** done-with-deviations
