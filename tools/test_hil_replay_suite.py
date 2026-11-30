@@ -2997,16 +2997,19 @@ def test_vacuous_tag_absent_when_current_is_not_all_zero(tmp_path):
 # TARGET_FW_VERSION / LIMIT_V_BUS_MAX_V (item 2)
 # ─────────────────────────────────────────────────────────────────────────
 
-def test_target_fw_version_is_28():
-    """21 -> 23 -> 24 -> 25 -> 26 -> 27 -> 28. The target must say what it
-    actually runs against: fw v28.  COMPARABLE_FW_MIN is a SEPARATE constant and
-    stays at 18 -- none of v24, v25, v26, v27 or v28 changed an encoder constant
-    or a drive coefficient, so no entry's conformance/stability classification
-    moves.
+def test_target_fw_version_is_39():
+    """21 -> 23 -> 24 -> 25 -> 26 -> 27 -> 28 -> 39. The target must say what it
+    actually runs against next: fw v39 (WQ-023, 2026-11-30; D-141 HIL Campaign
+    Goals Fw39 -- WQ-062 Fw39 HIL Campaign runs the replay suite on the WQ-008
+    feedforward build; no replay run happened on fw v29-v38).
+    COMPARABLE_FW_MIN is a SEPARATE constant and stays at 18 -- deliberately,
+    although fw v37/v38 re-synthesised the drive law and v39 adds feedforward:
+    raising it re-classifies every entry, which waits on the owner and the rig
+    run (see the WQ-023 block in hil_replay_suite.py).
 
     FW_DELTA_NOTES is keyed by the RECORDED log's firmware, not by the target, so
-    it gains no v27 or v28 row: no log in the suite was recorded on either."""
-    assert rs.TARGET_FW_VERSION == 28
+    it gains no v27+ row: no log in the suite was recorded on any of them."""
+    assert rs.TARGET_FW_VERSION == 39
     assert rs.COMPARABLE_FW_MIN == 18
     for v in (22, 23, 24, 25, 26):
         assert v in rs.FW_DELTA_NOTES

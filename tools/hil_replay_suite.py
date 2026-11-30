@@ -474,7 +474,8 @@ FW_DELTA_NOTES = {
 # COMPARABLE_FW_MIN still stays 18: v27 changed no encoder constant and no drive
 # coefficient, so no entry's conformance/stability classification moves.  The
 # three axes above are OBSERVABILITY, reported and tracked, not re-classification.
-TARGET_FW_VERSION = 28
+# (TARGET_FW_VERSION was 28 here from 2026-09-08 to 2026-11-30; it is now set
+# below, after COMPARABLE_FW_MIN's notes -- see the WQ-023 block.)
 # fw v28 (2026-09-08, docs/fw28_source_selector.md) moves the same three
 # OBSERVABILITY axes again and adds a fourth; none of them re-classifies a log:
 #   (1) THE TOPOLOGY CENSUS. The source selector makes an FC-ONLY start LEGAL,
@@ -493,6 +494,20 @@ TARGET_FW_VERSION = 28
 # COMPARABLE_FW_MIN still stays 18: v28 changed no encoder constant and no
 # drive coefficient, so no entry's conformance/stability classification moves.
 # Logs at or above this fw version share the current control law AND wheel.
+#
+# WQ-023 (2026-11-30): TARGET_FW_VERSION 28 -> 39.  Reason: the replay suite's
+# next run is against fw v39 (D-141 HIL Campaign Goals Fw39; WQ-062 Fw39 HIL
+# Campaign; the build WQ-008 Drive Feedforward Firmware produces).  The pin is
+# bumped straight from 28 to 39 because no replay run happened on fw v29-v38
+# (the 2026-11-04 fw v37 HIL run was a 9-leg scenario subset, not this suite).
+# KNOWN GAP, not resolved here: fw v37 re-synthesised the drive law (Wp corner
+# 12 rad/s), fw v38 re-synthesised it at M_EFF 3.5487 kg, and fw v39 adds the
+# FFL-18 feedforward, so the sentence above ("share the current control law")
+# is no longer true for logs recorded on fw v18-v36.  COMPARABLE_FW_MIN stays 18
+# deliberately: raising it re-classifies every entry, which is an owner ruling
+# and needs the rig run; the fast-set bands were set on fw v28 and are re-pinned
+# only from that run (owner-verifiable half of WQ-023).
+TARGET_FW_VERSION = 39
 COMPARABLE_FW_MIN = 18
 
 # ─────────────────────────────────────────────────────────────────────────────
