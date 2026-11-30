@@ -535,3 +535,123 @@ FFL-18:
   `driveFfLa_micros` and `driveFfLa_frame` to BLG v10 (WQ-005 BLG Version 10). FF §6.6 step 13
   also logs `driveFf_x` (before the increment) and `driveFf_phErr` at 500 Hz for the bench
   criterion of thesis D-623. Thesis D-609 does not list these two fields.
+
+## 9. Delayed reference against the real velocity estimator
+
+### 9.1 Purpose and method
+
+This section closes Section 7, item 2 (WQ-004 Delayed Reference Check). The simulation of
+Section 3 delays its measurement by exactly Td_est(v), so it cannot show an error in the delay
+model. The host-native encoder-defect harness (`test/encoder_defect_harness.cpp`,
+`docs/encoder_defect_harness.md`) sends quadrature edges through the real ISRs and
+`updateWheelSpeed()`, and closes the drive loop on the firmware's own `v_actual`. Its report-only
+mode `--ff-lag` runs this loop with the feature on, through `youlaController_DriveFF()`, and
+measures the estimator lag.
+
+The mode takes every sample on a drive-controller tick, that is, at the instant on which the
+delayed reference is used. It uses two independent measures of the lag L:
+
+- the **inverse lag**: the time L for which v_true(t − L) = v_actual(t), interpolated in the
+  1 ms history of the true speed. This is the delay that the feedforward needs, because on a
+  tracked trajectory v_actual(t) = v_traj(t − L). It is defined only where the true speed changes
+  monotonically, so it is taken on ramps;
+- the **centroid lag**: the age of the time centre of the firmware's own averaging window
+  (the last `ENC_PERIOD_AVG_N` A-rising periods), computed from the ISR time stamps. It is
+  also defined at a constant speed.
+
+The error of the delayed reference is given in time, as nd·Ts − L, where nd is
+`driveFfErrorDelayTicks(driveFf_vRef)` on that tick. It is also given in speed, as
+dr = `driveFf_vErrRef`(t) − v_traj(t − L), with v_traj interpolated in the controller-tick
+history of `driveFf_vRef`. dr is the standing error that a delay mismatch gives to the feedback.
+
+The runs are 5 s holds at nine speeds from 0.3 to 2.7 m/s (the last 2 s are scored) and three
+ramp runs from 0.2 to 2.9 m/s and back, at 0.5, 1.0 and 2.0 m/s². The first 0.3 s of each ramp
+is the shaper and loop transient and is not scored. Each speed bin is ±0.05 m/s on `v_actual`.
+The measurement assumed the drive-law cadence of commit `e90f8c4`: `motorControlGated()` at
+`MOTOR_CTRL_PERIOD_US` = 2000 µs and the `youlaController_DriveFF()` gate at `DRIVE_CTRL_TS_US`
+= 2000 µs, so Ts = 2 ms, on the harness's 1 ms edge and plant tick. The shaper is the prototype
+shaper of Section 2.2. The delay function is the same in FFL-18 (Table 8, row 8), and L is a
+property of the estimator only. The harness plant has no encoder defects; Section 9.3 states the
+other limits.
+
+The following commands, run from `test/` with the MSYS2 UCRT64 g++, reproduce the result:
+
+    PATH="/c/msys64/ucrt64/bin:$PATH" g++ -std=c++17 -Wall -Wextra -I. -I../teensy_controller \
+      -I../controller_design -I../controller_design_MIMO -DBENCH_TEST=0 -DHIL_SIM=0 \
+      -DNO_ETH_WARNING -DUSE_DRIVE_FEEDFORWARD=1 encoder_defect_harness.cpp -o run_tests_encoder_ff
+    ./run_tests_encoder_ff --ff-lag
+
+The mode prints one table for the holds and one table per ramp acceleration. It also runs four
+checks: the build has the feature on, every hold produces samples, the 0.5 m/s² ramp fills every
+speed bin in both directions, and the two lag measures agree within 0.1 ms in every bin. All
+four pass. The largest difference between the two measures is 0.022 ms.
+
+### 9.2 Results
+
+Table 10 gives the measured lag against Td_est(v) at nine speeds. The hold columns are at a
+constant speed. The ramp columns give the range over the six ramp runs (three accelerations, up
+and down) of the bin means. "|dr| max" is the largest single sample.
+
+Table 10 — Measured estimator lag against Td_est(v) (fw v38 with `USE_DRIVE_FEEDFORWARD` 1,
+encoder harness, Ts = 2 ms).
+
+| v (m/s) | Td_est(v) (ms) | nd·Ts at v (ms) | L, hold (ms) | L, ramps (ms) | nd·Ts − L, ramps (ms) | Largest bin-mean \|dr\| (m/s) | \|dr\| max (m/s) |
+|---|---|---|---|---|---|---|---|
+| 0.3 | 26.60 | 26 | 26.60 | 23.76 to 27.65 | −1.06 to +3.60 | 0.0072 | 0.0242 |
+| 0.5 | 15.96 | 16 | 15.96 | 15.84 to 16.73 | −0.84 to +0.79 | 0.0016 | 0.0126 |
+| 0.7 | 11.40 | 12 | 11.40 | 11.22 to 11.90 | −1.26 to +0.23 | 0.0025 | 0.0087 |
+| 1.0 | 7.98 | 8 | 7.98 | 7.91 to 8.06 | −0.07 to +0.10 | 0.0001 | 0.0058 |
+| 1.3 | 6.14 | 6 | 6.14 | 5.98 to 6.47 | −0.47 to +0.02 | 0.0009 | 0.0043 |
+| 1.6 | 4.99 | 4 | 4.98 | 4.91 to 5.20 | −0.92 to +0.03 | 0.0018 | 0.0052 |
+| 2.0 | 3.99 | 4 | 4.00 | 3.95 to 4.06 | −0.06 to +0.04 | 0.0001 | 0.0028 |
+| 2.3 | 3.47 | 4 | 3.47 | 3.41 to 3.48 | +0.50 to +0.60 | 0.0012 | 0.0037 |
+| 2.7 | 2.96 | 2 | 2.96 | 2.87 to 3.14 | −0.91 to −0.76 | 0.0008 | 0.0022 |
+
+Table 10 shows four results.
+
+1. The model Td_est(v) is exact in the mean. At a constant speed the measured lag agrees with
+   Td_est(v) within 0.012 ms at every speed. The estimator publishes the mean speed over two
+   pitches and holds it for one pitch, so the lag of one reading goes from pitch/v to 2·pitch/v.
+   The mean of this sawtooth is 1.5·pitch/v = Td_est(v) with N = 2. The harness measures the
+   sawtooth as 0.667·Td_est to 1.333·Td_est at every hold speed.
+2. The main error of the delayed reference is the rounding of the delay to whole controller
+   ticks. `driveFfErrorDelayTicks()` rounds Td_est/Ts to an integer, so nd·Ts − Td_est is
+   between −1 ms and +1 ms (±Ts/2). The largest rounding errors are −0.98 ms at 1.6 m/s,
+   −0.95 ms at 2.7 m/s and +0.60 ms at 0.7 m/s. At 2.7 m/s the rounding is 32 % of Td_est.
+3. On a ramp, the delay is calculated from v_traj(t), but the lag is set by the speed at
+   t − L. On a deceleration at low speed, v_traj(t) is lower than the measured speed, and nd is
+   therefore too large. The effect is +3.60 ms at 0.3 m/s and 2.0 m/s², and +0.79 ms at 0.5 m/s.
+   On an acceleration the sign is opposite: −1.06 ms at 0.3 m/s and 0.5 m/s², and −1.26 ms at
+   0.7 m/s and 2.0 m/s², where the rounding error of item 2 is +0.60 ms.
+4. The speed error that these mismatches give to the feedback is small. In every bin from 0.5 to
+   2.7 m/s the bin mean of |dr| is at most 0.0025 m/s. Without a delay the error would be
+   a·Td_est, for example 0.032 m/s at 0.5 m/s and 2 m/s². The largest single samples (up to
+   0.0126 m/s from 0.5 m/s upwards) come mainly from the estimator sawtooth, which a delay of the
+   reference cannot follow: at 1.0 m/s the mean error is 0.0001 m/s and the largest sample is
+   0.0058 m/s. In the 0.3 m/s bin the largest bin mean is 0.0072 m/s, on the 2.0 m/s²
+   deceleration.
+
+### 9.3 Assessment and limits
+
+The error of the delayed reference is not material for FFL-18 or for the prototype. In the
+validated range of the drive loop (0.5 m/s and above) the mean speed error is at most
+0.0025 m/s. The integrator of the drive law (`DRIVE_CTRL_KI` = 51.1 A/(m/s·s)) turns
+0.0025 m/s over a 1.35 s ramp into approximately 0.17 A. This is 2 % of the 9.4 A of
+acceleration current that the feedforward supplies at 2 m/s². The larger error at 0.3 m/s is
+outside the validated range. Therefore no correction is proposed.
+
+Two corrections are possible if a later bench result needs them. A fractional delay
+(interpolation between two history slots) removes the rounding error of item 2. A delay
+calculated from the delayed reference speed instead of v_traj(t) removes most of the effect of
+item 3. Each correction changes the firmware and is outside the scope of this section.
+
+The result has these limits:
+
+- The harness wheel has no defects and no once-per-revolution ripple. Defects change the
+  estimator (`docs/encoder_defect_harness.md` section 5), and their effect on the lag is not
+  measured here.
+- The harness plant has no VESC transport delay or current lag. These do not change the
+  estimator lag; they change only the tracking error, which dr excludes by definition.
+- The measurement assumes Ts = 2 ms. If WQ-050 Exact Drive Tick changes the drive-law cadence,
+  the rounding errors of item 2 change and the commands of Section 9.1 must be run again.
+  Item 1 does not depend on Ts.

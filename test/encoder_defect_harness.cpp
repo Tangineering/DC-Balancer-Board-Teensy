@@ -43,6 +43,9 @@
 //   ./run_tests_encoder                      regression mode (default), pass/fail check() counts
 //   ./run_tests_encoder --sweep [--out DIR] [--duration S]   report-only grid -> CSV
 //   ./run_tests_encoder --verify FILE.csv    generator/harness geometry equivalence
+//   ./run_tests_encoder_ff --ff-lag          WQ-004: estimator lag vs Td_est(v), report-only;
+//                                            needs a -DUSE_DRIVE_FEEDFORWARD=1 build (section 9b,
+//                                            docs/drive_ff_prototype.md section 9)
 //
 // NOT EDITED (WORK_QUEUE 7d item 4): the ISRs, updateWheelSpeed(), encoderVelReset(), the drive
 // controller.  The reset seam below REPLICATES test_main.cpp's enc_reset() pattern rather than
@@ -84,6 +87,7 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <functional>
 
 #ifndef ENCODER_HARNESS_EMBEDDED
 // Standalone build only.  Embedded, test_main.cpp's identically-shaped check()/test_group()
@@ -282,6 +286,14 @@ static inline void accum(long& total, uint32_t& prev, uint32_t now_v) {
     prev = now_v;
 }
 
+// WQ-004 Delayed Reference Check: two optional per-run hooks for the report-only --ff-lag mode
+// (section 9b).  Both are empty in every regression and sweep run, so those runs are unchanged:
+//   g_sp_profile  replaces the default setpoint ramp v_cruise*min(1, t/ramp_s) with v_sp(t);
+//   g_tick_probe  is called once per 1 ms tick, AFTER motorControlGated(), with the tick index,
+//                 the tick-end time and the TRUE speed at that time (read-only observer).
+static std::function<double(double)>            g_sp_profile;
+static std::function<void(int, double, double)> g_tick_probe;
+
 // One closed-loop run.  `v_cruise` is the SETPOINT (ramped in over ramp_s).
 static RunResult run_case(const DefectSpec& d, double v_cruise, double duration_s,
                           FILE* trace = nullptr) {
@@ -454,7 +466,8 @@ static RunResult run_case(const DefectSpec& d, double v_cruise, double duration_
         }
 
         const double t = (double)(k + 1) * P_DT;
-        v_setpoint = (float)(v_cruise * std::min(1.0, t / ramp_s));
+        v_setpoint = g_sp_profile ? (float)g_sp_profile(t)
+                                  : (float)(v_cruise * std::min(1.0, t / ramp_s));
         // motorControlGated(), NOT motorControl(): the shipped drive loop runs at
         // MOTOR_CTRL_PERIOD_US = 2000 us (500 Hz), half this harness's 1 kHz edge/plant tick.
         // Calling the ungated function would double the loop rate and change the closed-loop
@@ -462,6 +475,7 @@ static RunResult run_case(const DefectSpec& d, double v_cruise, double duration_
         // firmware's own zero-order hold: the VESC latches the last setCurrent(), so `current`
         // carries into the plant step unchanged, exactly as on the board.
         motorControlGated();
+        if (g_tick_probe) g_tick_probe(k, t, v_next);
 
         // ── (e) metrics ──────────────────────────────────────────────────────
         if (cnt_before == 0 || dir_before == 0) r.hold_ticks++;
@@ -1130,6 +1144,259 @@ static int run_sweep(const char* out_dir, double duration_s) {
 }
 
 #endif  // !ENCODER_HARNESS_EMBEDDED
+
+#ifndef ENCODER_HARNESS_EMBEDDED   // standalone-only: --ff-lag mode
+// ─────────────────────────────────────────────────────────────────────────────
+// 9b. --ff-lag (WQ-004 Delayed Reference Check): the REAL estimator lag against Td_est(v).
+//
+//   The feedforward compares v_actual with v_traj delayed by driveFfErrorDelayTicks(v_traj)
+//   controller ticks, a model of the estimator lag Td_est(v) = (N+1)*pitch/(2v).  The study
+//   (drive_ff_study.py) delays its measurement by exactly that model, so it cannot see the
+//   model's error.  Here the edges go through the real ISRs and updateWheelSpeed(), the loop is
+//   closed on v_actual through youlaController_DriveFF(), and the lag is MEASURED.
+//
+//   Two independent measures, both taken on DRIVE-CONTROLLER ticks only (the ticks on which
+//   youlaController_DriveFF() stepped, i.e. the instants the delayed reference is consumed):
+//   (1) INVERSE lag (ramps): the time L such that v_true(t - L) = v_actual(t), from the 1 ms true-
+//       speed history by linear interpolation; valid where v_true is strictly monotone over
+//       [t - L, t].  This is the definition the feedforward needs: on a tracked trajectory
+//       v_actual(t) = v_traj(t - L).
+//   (2) CENTROID lag (holds and ramps): t - (t_lastEdge - sumUs/2), the age of the centre of the
+//       firmware's own averaging window (ENC_PERIOD_AVG_N A-rising periods).  For constant
+//       acceleration the window-mean speed is the speed at that centre, so (1) and (2) agree on a
+//       ramp; at a constant speed (1) is undefined and (2) is the only measure.
+//   The delayed-reference error is reported in time, dT = nd*Ts - L, and in speed,
+//   dr = driveFf_vErrRef(t) - v_traj(t - L), with v_traj interpolated from the controller-tick
+//   history of driveFf_vRef.  dr is the standing error the delay mismatch hands the feedback.
+//
+//   Assumes the drive-law cadence of this tree: motorControlGated() at MOTOR_CTRL_PERIOD_US and
+//   the DriveFF gate at DRIVE_CTRL_TS_US (both 2000 us), on the harness's 1 kHz tick.
+//   Report-only; requires a -DUSE_DRIVE_FEEDFORWARD=1 build.
+// ─────────────────────────────────────────────────────────────────────────────
+static const double LAG_BINS[] = { 0.3, 0.5, 0.7, 1.0, 1.3, 1.6, 2.0, 2.3, 2.7 };
+static const int    N_LAG_BINS = (int)(sizeof LAG_BINS / sizeof LAG_BINS[0]);
+static const double LAG_BIN_HALF = 0.05;   // m/s, bin half-width on v_actual
+
+struct LagBin {
+    long   n = 0;
+    double s_lag = 0, lag_min = 1e9, lag_max = -1e9;   // ms (inverse or centroid, per use)
+    double s_cen = 0;                                   // ms, centroid lag on the same samples
+    double s_nd = 0;                                    // ms, nd*Ts used by the firmware
+    double s_dT = 0, dT_absmax = 0;                     // ms, nd*Ts - L
+    double s_dr = 0, dr_absmax = 0;                     // m/s, delayed-reference error
+    double s_a = 0;                                     // m/s^2, local true acceleration
+    void add(double lag, double cen, double nd_ms, double dr, double a) {
+        n++; s_lag += lag; s_cen += cen; s_nd += nd_ms;
+        if (lag < lag_min) lag_min = lag;
+        if (lag > lag_max) lag_max = lag;
+        const double dT = nd_ms - lag;
+        s_dT += dT; if (fabs(dT) > dT_absmax) dT_absmax = fabs(dT);
+        s_dr += dr; if (fabs(dr) > dr_absmax) dr_absmax = fabs(dr);
+        s_a += a;
+    }
+};
+
+static int lag_bin_of(double v) {
+    for (int b = 0; b < N_LAG_BINS; b++)
+        if (fabs(fabs(v) - LAG_BINS[b]) <= LAG_BIN_HALF) return b;
+    return -1;
+}
+
+static double td_est_model_ms(double v) {
+    return 1e3 * (ENC_PERIOD_AVG_N + 1) * (double)ENC_SLOT_PITCH_M / (2.0 * v);
+}
+
+// Centroid lag of the firmware's averaging window at time now_us, ms; < 0 if not available.
+static double centroid_lag_ms(uint32_t now_us) {
+    if (encPeriodCount < ENC_PERIOD_AVG_N || !encHaveLastEdge) return -1.0;
+    uint32_t sumUs = 0;
+    for (int i = 0; i < ENC_PERIOD_AVG_N; i++) sumUs += encPeriodBuf[i];
+    const double centre = (double)encLastEdgeUs - 0.5 * (double)sumUs;
+    return 1e-3 * ((double)now_us - centre);
+}
+
+// One ramp run: hold V_LO, ramp up at `a` to V_HI, hold, ramp down at `a` to V_LO, hold.
+// Inverse-lag samples go to up[] / dn[] by direction.
+static void lag_ramp_case(double a, LagBin* up, LagBin* dn, double* v_peak) {
+    const double V_LO = 0.2, V_HI = 2.9;
+    const double t_us0 = 3.0, t_ue = t_us0 + (V_HI - V_LO) / a;
+    const double t_ds0 = t_ue + 1.5, t_de = t_ds0 + (V_HI - V_LO) / a;
+    const double t_end = t_de + 1.0;
+    // The first 0.3 s of each ramp is the shaper + loop transient; it is not a steady ramp.
+    const double SKIP = 0.3;
+
+    g_sp_profile = [=](double t) {
+        if (t < 1.0)   return V_LO * t;
+        if (t < t_us0) return V_LO;
+        if (t < t_ue)  return V_LO + a * (t - t_us0);
+        if (t < t_ds0) return V_HI;
+        if (t < t_de)  return V_HI - a * (t - t_ds0);
+        return V_LO;
+    };
+
+    std::vector<double> vt;                   // v_true at tick end, index k <-> (k+1) ms
+    std::vector<double> ref_t, ref_v;         // controller-tick history of v_traj
+    uint32_t last_ctrl = driveCtrl_lastMicros;
+    double vmax = 0.0;
+    g_tick_probe = [&](int k, double t, double v_true) {
+        vt.push_back(v_true);
+        if (v_true > vmax) vmax = v_true;
+        if (driveCtrl_lastMicros == last_ctrl) return;      // the DriveFF gate did not step
+        last_ctrl = driveCtrl_lastMicros;
+        ref_t.push_back(t); ref_v.push_back((double)driveFf_vRef);
+
+        const bool rising  = (t >= t_us0 + SKIP && t < t_ue);
+        const bool falling = (t >= t_ds0 + SKIP && t < t_de);
+        if (!rising && !falling) return;
+        const double va = (double)v_actual;
+        const int b = lag_bin_of(va);
+        if (b < 0) return;
+
+        // Inverse interpolation backwards through the true-speed history, requiring strict
+        // monotonicity in the ramp's direction over the searched span.
+        const double sgn = rising ? 1.0 : -1.0;
+        double tau = -1.0;
+        for (int j = k; j >= 1 && j >= k - 400; j--) {
+            const double v1 = vt[j], v0 = vt[j - 1];
+            if (sgn * (v1 - v0) <= 0.0) break;                  // not monotone: reject sample
+            if (sgn * (v0 - va) <= 0.0 && sgn * (v1 - va) >= 0.0) {
+                const double f = (va - v0) / (v1 - v0);
+                tau = ((double)j + f) * 1e-3;                  // time of vt[j-1] is j ms
+                break;
+            }
+        }
+        if (tau < 0.0) return;
+        const double lag_ms = (t - tau) * 1e3;
+
+        // v_traj at t - L from the controller-tick history (linear interpolation).
+        const double tq = tau;
+        double vtraj = ref_v.front();
+        for (size_t i = ref_t.size() - 1; i >= 1; i--) {
+            if (ref_t[i - 1] <= tq && tq <= ref_t[i]) {
+                const double f = (tq - ref_t[i - 1]) / (ref_t[i] - ref_t[i - 1]);
+                vtraj = ref_v[i - 1] + f * (ref_v[i] - ref_v[i - 1]);
+                break;
+            }
+        }
+        const int    nd    = driveFfErrorDelayTicks(driveFf_vRef);
+        const double nd_ms = nd * DRIVE_CTRL_TS_US * 1e-3;
+        const double dr    = (double)driveFf_vErrRef - vtraj;
+        const double a_loc = (k >= 10) ? (vt[k] - vt[k - 10]) / 10e-3 : 0.0;
+        const double cen   = centroid_lag_ms((uint32_t)k * 1000u + 1000u);
+        (rising ? up : dn)[b].add(lag_ms, cen, nd_ms, dr, a_loc);
+    };
+
+    DefectSpec nom;
+    run_case(nom, 0.0, t_end);
+    g_sp_profile = nullptr;
+    g_tick_probe = nullptr;
+    *v_peak = vmax;
+}
+
+// One hold run at speed v: centroid lag and nd*Ts over the last 2 s of a 5 s hold.
+static void lag_hold_case(double v, LagBin* out) {
+    const double T_RAMP = 1.0 + v / 1.0, T_END = T_RAMP + 5.0;
+    g_sp_profile = [=](double t) { return (t < T_RAMP - 1.0) ? v * t / (T_RAMP - 1.0) : v; };
+    uint32_t last_ctrl = driveCtrl_lastMicros;
+    g_tick_probe = [&](int k, double t, double v_true) {
+        if (driveCtrl_lastMicros == last_ctrl) return;
+        last_ctrl = driveCtrl_lastMicros;
+        if (t < T_END - 2.0) return;
+        const double cen = centroid_lag_ms((uint32_t)k * 1000u + 1000u);
+        if (cen < 0.0) return;
+        const int nd = driveFfErrorDelayTicks(driveFf_vRef);
+        // The "lag" slot carries the centroid here; dr is the standing feedback error
+        // driveFf_vErrRef - v_actual (zero delay effect at constant speed: a check of the hold).
+        out->add(cen, cen, nd * DRIVE_CTRL_TS_US * 1e-3,
+                 (double)driveFf_vErrRef - (double)v_actual, 0.0);
+        (void)v_true;
+    };
+    DefectSpec nom;
+    run_case(nom, 0.0, T_END);
+    g_sp_profile = nullptr;
+    g_tick_probe = nullptr;
+}
+
+static int run_ff_lag() {
+    test_group("WQ-004 delayed reference vs the real estimator (--ff-lag)");
+    printf("  build: USE_DRIVE_FEEDFORWARD=%d  driveFfEnable=%d  DRIVE_CTRL_TS_US=%d  "
+           "MOTOR_CTRL_PERIOD_US=%u  harness tick %.0f us\n",
+           (int)USE_DRIVE_FEEDFORWARD, (int)driveFfEnable, (int)DRIVE_CTRL_TS_US,
+           (unsigned)MOTOR_CTRL_PERIOD_US, P_DT * 1e6);
+    check(USE_DRIVE_FEEDFORWARD == 1 && driveFfEnable,
+          "ff-lag: built feature-ON (-DUSE_DRIVE_FEEDFORWARD=1), driveFfEnable set");
+    if (!(USE_DRIVE_FEEDFORWARD == 1 && driveFfEnable)) return 1;
+
+    // ── (A) constant-speed holds: centroid lag ───────────────────────────────
+    printf("\n  (A) holds, last 2 s of 5 s, controller ticks; centroid lag of the averaging window\n");
+    printf("  %6s %9s %9s %9s %9s %9s %9s %9s %6s\n", "v", "Td_est", "nd*Ts", "L_cen",
+           "L_min", "L_max", "nd*Ts-L", "fb_err", "n");
+    LagBin hold[N_LAG_BINS];
+    long hold_missing = 0;
+    for (int b = 0; b < N_LAG_BINS; b++) {
+        lag_hold_case(LAG_BINS[b], &hold[b]);
+        const LagBin& h = hold[b];
+        if (h.n == 0) { hold_missing++; continue; }
+        printf("  %6.2f %9.3f %9.3f %9.3f %9.3f %9.3f %+9.3f %+9.5f %6ld\n",
+               LAG_BINS[b], td_est_model_ms(LAG_BINS[b]), h.s_nd / h.n, h.s_lag / h.n,
+               h.lag_min, h.lag_max, h.s_dT / h.n, h.s_dr / h.n, h.n);
+    }
+    check(hold_missing == 0, "ff-lag: every hold speed produced centroid samples");
+
+    // ── (B) ramps: inverse lag ───────────────────────────────────────────────
+    static const double ACC[] = { 0.5, 1.0, 2.0 };
+    long ramp_bins_missing = 0, slow_ramp_missing = 0;
+    double method_gap_worst = 0.0;     // |mean L_inv - mean L_cen| over every populated bin, ms
+    double dT_worst_hi = 0.0, dr_worst_hi = 0.0;   // bins >= 0.5 m/s: worst |mean dT|, |dr| max
+    double dT_worst_lo = 0.0, dr_worst_lo = 0.0;   // the 0.3 m/s bin
+    for (int ai = 0; ai < 3; ai++) {
+        LagBin up[N_LAG_BINS], dn[N_LAG_BINS];
+        double v_peak = 0.0;
+        lag_ramp_case(ACC[ai], up, dn, &v_peak);
+        printf("\n  (B) ramp 0.2 <-> 2.9 m/s at a = %.1f m/s^2 (peak v_true %.3f m/s); inverse lag\n",
+               ACC[ai], v_peak);
+        printf("  %3s %6s %7s %9s %9s %9s %9s %9s %9s %9s %10s %10s %5s\n", "dir", "v",
+               "a_true", "Td_est", "nd*Ts", "L_inv", "L_cen", "L_min", "L_max", "nd*Ts-L",
+               "dr_mean", "|dr|_max", "n");
+        for (int d = 0; d < 2; d++) {
+            const LagBin* set = d == 0 ? up : dn;
+            for (int b = 0; b < N_LAG_BINS; b++) {
+                const LagBin& s = set[b];
+                // A bin a fast ramp crosses inside its 0.3 s SKIP window (0.3/0.5 m/s rising at
+                // 1-2 m/s^2, 2.7 m/s falling) or only after the setpoint ramp has ended (2.7 m/s
+                // rising, rail-limited at 2 m/s^2) has no samples by construction.
+                if (s.n == 0) { ramp_bins_missing++; if (ai == 0) slow_ramp_missing++;
+                                printf("  %3s %6.2f  (no samples)\n",
+                                d == 0 ? "up" : "dn", LAG_BINS[b]); continue; }
+                const double gap = fabs(s.s_lag / s.n - s.s_cen / s.n);
+                if (gap > method_gap_worst) method_gap_worst = gap;
+                const bool lo = LAG_BINS[b] < 0.45;
+                double& dTw = lo ? dT_worst_lo : dT_worst_hi;
+                double& drw = lo ? dr_worst_lo : dr_worst_hi;
+                if (fabs(s.s_dT / s.n) > dTw) dTw = fabs(s.s_dT / s.n);
+                if (s.dr_absmax > drw) drw = s.dr_absmax;
+                printf("  %3s %6.2f %+7.3f %9.3f %9.3f %9.3f %9.3f %9.3f %9.3f %+9.3f %+10.5f %10.5f %5ld\n",
+                       d == 0 ? "up" : "dn", LAG_BINS[b], s.s_a / s.n,
+                       td_est_model_ms(LAG_BINS[b]), s.s_nd / s.n, s.s_lag / s.n,
+                       s.s_cen / s.n, s.lag_min, s.lag_max, s.s_dT / s.n, s.s_dr / s.n,
+                       s.dr_absmax, s.n);
+            }
+        }
+    }
+    printf("\n  ramp bins without samples: %ld (of %d)\n", ramp_bins_missing, 3 * 2 * N_LAG_BINS);
+    printf("  worst |mean L_inv - mean L_cen| over populated bins: %.4f ms\n", method_gap_worst);
+    printf("  ramps, bins 0.5-2.7 m/s: worst |mean(nd*Ts - L)| %.3f ms, worst |dr| %.5f m/s\n",
+           dT_worst_hi, dr_worst_hi);
+    printf("  ramps, bin 0.3 m/s     : worst |mean(nd*Ts - L)| %.3f ms, worst |dr| %.5f m/s\n",
+           dT_worst_lo, dr_worst_lo);
+    check(slow_ramp_missing == 0,
+          "ff-lag: the 0.5 m/s^2 ramp populates every speed bin in both directions");
+    check(method_gap_worst < 0.1,
+          "ff-lag: the inverse lag and the window-centroid lag agree within 0.1 ms in every bin "
+          "(independent measures: the true-speed history vs the firmware's own edge stamps)");
+    return 0;
+}
+#endif  // !ENCODER_HARNESS_EMBEDDED
 // ─────────────────────────────────────────────────────────────────────────────
 // 10. Entry point.  Guarded so test_main.cpp can link run_encoder_defect_regression()
 //     into run_tests later without a main() collision (the brief's staging note).
@@ -1140,6 +1407,7 @@ int main(int argc, char** argv) {
     const char* out_dir = "../logs/encoder_harness";
     const char* verify = nullptr;
     double duration = 20.0;
+    bool ff_lag = false;
 
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
@@ -1147,9 +1415,10 @@ int main(int argc, char** argv) {
         else if (a == "--out" && i + 1 < argc) out_dir = argv[++i];
         else if (a == "--duration" && i + 1 < argc) duration = atof(argv[++i]);
         else if (a == "--verify" && i + 1 < argc) verify = argv[++i];
+        else if (a == "--ff-lag") ff_lag = true;
         else if (a == "--help") {
             printf("usage: run_tests_encoder [--sweep [--out DIR] [--duration S]]"
-                   " [--verify FILE.csv]\n");
+                   " [--verify FILE.csv] [--ff-lag]\n");
             return 0;
         } else {
             printf("unknown argument: %s\n", argv[i]);
@@ -1163,6 +1432,13 @@ int main(int argc, char** argv) {
     if (verify) {
         int rc = verify_against_csv(verify);
         printf("\n%d passed, %d failed\n", g_tests_passed, g_tests_failed);
+        return (rc == 0 && g_tests_failed == 0) ? 0 : 1;
+    }
+
+    if (ff_lag) {
+        printf("mode: FF-LAG (report-only, WQ-004)\n");
+        int rc = run_ff_lag();
+        printf("\n=== %d passed, %d failed ===\n", g_tests_passed, g_tests_failed);
         return (rc == 0 && g_tests_failed == 0) ? 0 : 1;
     }
 
