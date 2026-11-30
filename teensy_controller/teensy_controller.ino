@@ -11,6 +11,25 @@
  *   the default 0 the build is fw v38 bit-for-bit (FW_VERSION 38). A flashed build with 1 needs
  *   its own FW_VERSION. Record: docs/drive_ff_prototype.md, controller_design_MIMO/drive_ff_study.py.
  *
+ * fw v38 REV (WQ-050, 2026-11-30; FW_VERSION stays 38, D-131) - EXACT DRIVE TICK (thesis D-549,
+ *   D-132; owner ruling 2026-11-30 "Use the deadline-locked loop"). Every rl_motor_last writer
+ *   (motorControlGated(), the State-1 0 A flush, the manual 'A' / 'T' / 'W' writers) now gates on
+ *   deadlineDue(): a deadline grid that advances by exactly MOTOR_CTRL_PERIOD_US = DRIVE_CTRL_TS_US
+ *   (2000 us, static_assert) per fire and holds a fire until MOTOR_CTRL_MIN_GAP_US (800 us, one
+ *   ~781 us VescUart frame) after the last. Mean drive-tick period exactly 2000 us while every fire
+ *   is less than two periods late (was rateLimitDue()'s 2272 us at the measured ~1136 us loop);
+ *   realized intervals 1136 / 2272 us. A fire one to two periods late is followed by catch-up
+ *   fires, each >= 800 us after the previous, until the schedule is within one period (bounded,
+ *   never a burst, no tick lost); a fire two or more periods late re-anchors to now and skips the
+ *   missed ticks. The inner drive gate (youlaController_Drive()
+ *   / _DriveFF()) is a once-per-outer-tick token (driveTickSeq, advanced only by
+ *   motorControlGated()); the 1800 us clock gate and DRIVE_CTRL_GATE_TOL_US are retired;
+ *   driveCtrl_lastMicros is observability only. No timer interrupt: the drive law adds no interrupt
+ *   latency and stays preemptible by the charger's pin-34 raise ISR and FR-45 timer (WQ-043, FR-07
+ *   3.5 ms). WQ-010 F7 (the share gate) is NOT subsumed; deadlineDue() is reusable for it. The
+ *   charging, power-balance and logger gates keep rateLimitDue(). WQ-055's driveTickOnExecute()
+ *   keeps its own micros() read. Drive-law math, coefficients and replay vectors unchanged; no
+ *   wire, BLG or HIL-frame change. Hardware check: WQ-049 Loop Period Measurement.
  * fw v38 REV (WQ-052, 2026-11-30; FW_VERSION stays 38, D-131) - LOOK-AHEAD COMMAND PACKET (thesis
  *   D-532 Look-Ahead Packet Layout, FFL-18). receiveCommands() now dispatches a second command
  *   length, PI_CMD_LA_SIZE = 33 B, beside the 22-byte packet (PI_CMD_PROTOCOL_VERSION 2). Bytes 0-20
@@ -3791,16 +3810,31 @@ static_assert(ENC_VEL_CORROB_MIN_MPS <= ENC_ADAPT_ARM_MPS,
 // state updates on sampleTime and always return a live output, so a skipped call simply holds the
 // last commanded value — which is the correct zero-order-hold behaviour for all three.
 //
-// TODO(calibrate): these are first-cut values chosen to sit clear of the UART floor and to leave
-// detectFaults() headroom, NOT measured. Profile the real loop period on hardware (WQ-055 added the
-// instrument: the "Loop-period and drive-tick tracking" block below, read by the State-98 'S' dump
-// and, from BLG v10 / telemetry v5, by the logs; docs/loop_period_tracking.md) and revisit.
+// MOTOR_CTRL_PERIOD_US is not a free tuning value: it equals DRIVE_CTRL_TS_US, the period the drive
+// law was discretized at (static_assert at the Youla-H drive controller wrapper). The drive gate is
+// a DEADLINE GRID (WQ-050 Exact Drive Tick, below), so its MEAN period is exactly 2000 us.
+// TODO(calibrate): CHARGING_CTRL_PERIOD_US and POWER_BAL_PERIOD_US are first-cut values chosen to
+// leave detectFaults() headroom, NOT measured. WQ-055 added the instrument (the "Loop-period and
+// drive-tick tracking" block below, read by the State-98 'S' dump and, from BLG v10 / telemetry v5,
+// by the logs; docs/loop_period_tracking.md); WQ-049 Loop Period Measurement reads it on hardware.
 // Raising MOTOR_CTRL_PERIOD_US below ~800 µs re-introduces the UART backpressure described above.
 #define MOTOR_CTRL_PERIOD_US    2000u   // 500 Hz — well clear of the ~781 µs UART frame floor
 #define CHARGING_CTRL_PERIOD_US 20000u  //  50 Hz — matches the Ag105 I2C poll cadence
 #define POWER_BAL_PERIOD_US     1000u   //  1 kHz — the rate youlaController_Power() is designed for
 
-// Returns true (and advances `last`) when `period` has elapsed. Unsigned wrap-safe.
+// Minimum spacing between two motor-gate fires (WQ-050). The deadline grid below can come due on
+// the very next loop pass after one long pass (the fire was late, so the next deadline is close).
+// Two setCurrent() frames 9 bytes each at 115200 8N1 take ~781 µs of wire time apiece (point 1
+// above); 800 µs keeps the second frame from queuing behind the first in the TX FIFO. The gap only
+// DELAYS a fire; it never moves the grid, so the mean period stays exactly MOTOR_CTRL_PERIOD_US.
+#define MOTOR_CTRL_MIN_GAP_US   800u
+static_assert(MOTOR_CTRL_MIN_GAP_US < MOTOR_CTRL_PERIOD_US,
+              "the motor-gate minimum gap must be shorter than the motor period");
+
+// Returns true (and advances `last`) when `period` has elapsed. Unsigned wrap-safe. A fire sets
+// `last = now`, so every late fire shifts the schedule: the realized period is `period` rounded UP
+// to the next loop pass (2272 us at the measured ~1136 us loop). Used by the charging, power-balance
+// and logger gates, whose cadence is not a discretization period.
 static inline bool rateLimitDue(uint32_t &last, uint32_t period) {
     uint32_t now = micros();
     if ((uint32_t)(now - last) < period) return false;
@@ -3808,8 +3842,54 @@ static inline bool rateLimitDue(uint32_t &last, uint32_t period) {
     return true;
 }
 
+// ── Deadline grid (WQ-050 Exact Drive Tick; owner ruling 2026-11-30 "Use the deadline-locked loop")
+// Returns true when the next scheduled tick is due. `anchor` holds the SCHEDULED time of the last
+// tick (not its execution time) and advances by exactly `period` on each fire, so a late fire does
+// not shift the schedule and the MEAN fire interval is exactly `period` with no drift. Individual
+// intervals vary by up to one loop pass: at the measured ~1136 us loop and a 2000 us period the
+// realized intervals are 2272 us and 1136 us, mixed about 3.2 : 1 (864 / 272) so the mean is 2000 us.
+// Due when both hold:
+//   (now - anchor)   >= period   the next grid point has passed;
+//   (now - lastFire) >= minGap   the previous fire is at least minGap old (see MOTOR_CTRL_MIN_GAP_US).
+// On a fire: anchor += period, after which (now - anchor) is this fire's LATENESS L behind its own
+// grid point; then lastFire = now. Three regimes:
+//   L < period            the normal case; the mean stays exactly `period`.
+//   period <= L < 2*period (one pass longer than ~one period): the next grid point has also
+//                          passed, so catch-up fires follow, each at least minGap after the previous
+//                          one, until the schedule is less than one period behind. The backlog is
+//                          under two periods, so the catch-up is bounded and never a burst, and the
+//                          mean stays exactly `period` (no tick is dropped).
+//   L >= 2*period          (a stall of two or more periods, or the first call after boot): re-anchor
+//                          to now, which SKIPS the missed ticks rather than firing a burst. Only this
+//                          regime loses ticks, so only it moves the mean.
+// Unsigned wrap-safe like rateLimitDue(): every comparison is a 32-bit difference (2u * period is
+// 4000 for the motor grid, far below 2^32).
+// No timer interrupt: the caller runs in loop() context, so the drive law adds no interrupt
+// latency to anything and stays preemptible by every ISR (the encoder ISRs today; the charger's
+// pin-34 raise ISR and FR-45 timer of WQ-043, FR-07 3.5 ms budget).
+static inline bool deadlineDue(uint32_t &anchor, uint32_t &lastFire, uint32_t period, uint32_t minGap) {
+    uint32_t now = micros();
+    if ((uint32_t)(now - anchor) < period) return false;
+    if ((uint32_t)(now - lastFire) < minGap) return false;
+    anchor += period;
+    if ((uint32_t)(now - anchor) >= 2u * period) anchor = now;   // >= 2 periods late: skip, never burst
+    lastFire = now;
+    return true;
+}
+
 // Separate timestamp per controller so the three cadences are genuinely independent.
-uint32_t rl_motor_last    = 0;
+// rl_motor_last is the deadline-grid anchor (the scheduled time of the last motor tick) and
+// rl_motor_lastFire the execution time of the last fire (for the minimum gap). EVERY motor writer
+// gates on deadlineDue(rl_motor_last, rl_motor_lastFire, ...): motorControlGated(), the State-1 0 A
+// flush, and the manual 'A' / 'T' / 'W' writers share one grid, so at most one VESC frame goes out
+// per tick (the one-motor-writer-per-tick discipline).
+uint32_t rl_motor_last     = 0;
+uint32_t rl_motor_lastFire = 0;
+// Drive-law tick counter (WQ-050): advanced by motorControlGated() on every fire, and ONLY there.
+// youlaController_Drive() / youlaController_DriveFF() step once per change of it, so no caller can
+// run the drive recursion faster than the scheduler. Wraps (u32, ~99 days at 500 Hz) harmlessly:
+// the inner gate tests equality only.
+uint32_t driveTickSeq      = 0;
 uint32_t rl_charging_last = 0;
 uint32_t rl_power_last    = 0;
 // SD bench logger sample gate. Lives here (not with the logger module further down) because
@@ -3823,7 +3903,11 @@ uint32_t rl_log_last      = 0;
 // period left over from a previous run.
 void resetControlRateLimiters() {
     uint32_t now = micros();
-    rl_motor_last    = now - MOTOR_CTRL_PERIOD_US;
+    // Motor grid: anchor back-dated one period = "due immediately"; the first fire then advances
+    // the anchor to now, so the grid restarts in phase with this reset. The last-fire stamp is
+    // back-dated too (one period >= MOTOR_CTRL_MIN_GAP_US), so the gap cannot hold that first fire.
+    rl_motor_last     = now - MOTOR_CTRL_PERIOD_US;
+    rl_motor_lastFire = now - MOTOR_CTRL_PERIOD_US;
     rl_charging_last = now - CHARGING_CTRL_PERIOD_US;
     rl_power_last    = now - POWER_BAL_PERIOD_US;
     // Back-date the logger gate too, so a profile's FIRST control tick is also its first logged
@@ -8103,7 +8187,9 @@ void doState1() {
     // detectFaults()) described in the "Control-loop rate limiting" block. 500 Hz keeps the command
     // comfortably fed against the VESC's 1000 ms timeout, and the timeout's own behaviour is to
     // COAST anyway, which for a stopped motor is what a zero command achieves.
-    if (rateLimitDue(rl_motor_last, MOTOR_CTRL_PERIOD_US)) commandMotorCurrent(0);
+    // Shares the motor deadline grid (WQ-050) with every other motor writer; not a drive-law tick.
+    if (deadlineDue(rl_motor_last, rl_motor_lastFire, MOTOR_CTRL_PERIOD_US, MOTOR_CTRL_MIN_GAP_US))
+        commandMotorCurrent(0);
     digitalWrite(REGEN_ENABLE,   LOW);
 
     // 'S'/'s' toggles a 1 Hz sensor dump on/off while idle
@@ -10180,7 +10266,7 @@ void applyManualMotor() {
         // blocks the loop on UART TX backpressure for no benefit; 500 Hz is far more often than the
         // VESC's 1000 ms command timeout needs to stay fed. Uses rl_motor_last so manual current and
         // motorControl() can never both write in one tick.
-        if (rateLimitDue(rl_motor_last, MOTOR_CTRL_PERIOD_US))
+        if (deadlineDue(rl_motor_last, rl_motor_lastFire, MOTOR_CTRL_PERIOD_US, MOTOR_CTRL_MIN_GAP_US))
             commandMotorCurrent(manualMotorCurrent);   // constant current, bypass velocity loop
     } else if (manualMotorMode == MOTOR_TEST_VELOCITY) {
         v_setpoint = manualMotorVelocity;   // hold setpoint; motorControl() runs the velocity loop
@@ -10647,7 +10733,7 @@ void advanceTrapProfile() {
     // branch: the shared limiter guarantees this and motorControl() can never both write the VESC in
     // one tick, and 500 Hz re-sends keep the VESC's 1000 ms command timeout fed (on expiry it
     // COASTS rather than brakes, which would silently truncate the profile).
-    if (rateLimitDue(rl_motor_last, MOTOR_CTRL_PERIOD_US))
+    if (deadlineDue(rl_motor_last, rl_motor_lastFire, MOTOR_CTRL_PERIOD_US, MOTOR_CTRL_MIN_GAP_US))
         commandMotorCurrentLimited(cmd, TRAP_I_ABS_MAX);   // ESC-rating ceiling, not MOTOR_I_CMD_MAX
 
     // Status snapshot every 500 ms — same cadence/style as the other two profiles (and suppressed
@@ -11153,7 +11239,7 @@ void advanceCurrentComboProfile() {
     // trapezoid uses: the shared limiter guarantees this and motorControl() can never both write
     // the VESC in one tick, and the 500 Hz re-sends keep the VESC's 1000 ms command timeout fed
     // (on expiry it COASTS rather than brakes, which would silently truncate the profile).
-    if (rateLimitDue(rl_motor_last, MOTOR_CTRL_PERIOD_US))
+    if (deadlineDue(rl_motor_last, rl_motor_lastFire, MOTOR_CTRL_PERIOD_US, MOTOR_CTRL_MIN_GAP_US))
         commandMotorCurrentLimited(cmd, TRAP_I_ABS_MAX);   // ESC-rating ceiling, not MOTOR_I_CMD_MAX
 
     // Status snapshot every 500 ms — both axes at once (withheld under plot mode, same reason as
@@ -13403,8 +13489,8 @@ void commandMotorCurrentLimited(float amps, float absMax) {
 // Velocity-loop ZERO CUTOFF latch (fw v13). True while |v_setpoint| < V_SP_ZERO_THRESH. File-scope
 // for host-test resettability, same pattern as the controller states. It exists ONLY so the
 // controller reset fires on the ENTRY EDGE into the cutoff rather than on every tick inside it —
-// resetting every tick would back-date the Ts gate continuously and hide any future in-cutoff logic
-// behind a permanently-fresh reset.
+// resetting every tick would back-date the tick token (the Ts gate before WQ-050) continuously and
+// hide any future in-cutoff logic behind a permanently-fresh reset.
 bool driveZeroCutActive = false;
 
 void motorControl() {
@@ -13416,7 +13502,7 @@ void motorControl() {
     // Consistency note: doState1() (Idle) already commands 0 A directly rather than regulating
     // v_setpoint = 0; this makes State 2 and the State-98 profiles behave the same way.
     // Exit needs no second reset — the controller is never stepped inside the cutoff, so it is
-    // still in the clean state the entry-edge reset left it in, with the Ts gate back-dated so the
+    // still in the clean state the entry-edge reset left it in, with the tick token back-dated so the
     // first tick after the setpoint rises steps immediately.
     if (fabsf(v_setpoint) < V_SP_ZERO_THRESH) {
         if (!driveZeroCutActive) {
@@ -13466,14 +13552,20 @@ void motorControl() {
 // Rate-gated wrappers — see the "Control-loop rate limiting" block for the periods and rationale.
 // A skipped call is a zero-order hold: the VESC latches the last setCurrent(), the MDACs hold their
 // last written codes, and the PI integrators keep their own sampleTime gating, so nothing decays.
+// WQ-050: the drive gate is the deadline grid (deadlineDue()), so the drive law runs at a mean
+// period of exactly MOTOR_CTRL_PERIOD_US = DRIVE_CTRL_TS_US with intervals of one or two loop
+// passes; the charging and power-balance gates keep rateLimitDue(). Each fire advances
+// driveTickSeq, the once-per-tick token the inner gate of youlaController_Drive() /
+// youlaController_DriveFF() consumes. driveTickSeq advances ONLY here: the State-1 flush and the
+// manual writers share the grid but are not drive-law ticks.
 // WQ-055: driveTickOnExecute() is stamped with its OWN micros() read, the actual execution time.
-// It must never be fed a scheduled deadline such as rl_motor_last: WQ-050 Exact Drive Tick may move
-// rl_motor_last to a deadline schedule or an IntervalTimer, and the interval would then always read
-// 2000 us and hide the jitter this instrument exists to measure. If the drive law moves into an
-// ISR, driveTickOnExecute() moves with it. Instrumentation only: the gate and the law are unchanged.
+// It must never be fed the scheduled deadline rl_motor_last: that anchor advances by exactly 2000 us
+// per fire, so the interval would always read 2000 us and hide the jitter this instrument exists
+// to measure (WQ-049 reads the mean of the real intervals). Instrumentation only.
 void motorControlGated()    {
-    if (rateLimitDue(rl_motor_last, MOTOR_CTRL_PERIOD_US)) {
+    if (deadlineDue(rl_motor_last, rl_motor_lastFire, MOTOR_CTRL_PERIOD_US, MOTOR_CTRL_MIN_GAP_US)) {
         driveTickOnExecute(micros());
+        driveTickSeq++;
         motorControl();
     }
 }
@@ -15439,21 +15531,27 @@ float youlaController_Power(float setpoint, float alphaRaw, float rmin, float rm
 }
 
 // ── Youla-H drive controller wrapper ─────────────────────────────────────────
-// Gates driveControllerStep() (drive_controller.h) to its design cadence
-// DRIVE_CTRL_TS_US (2 ms / 500 Hz — the VESC UART frame floor the synthesis was
-// discretized at) and holds the output between updates, exactly as
-// youlaController_Power() does for the share loop.
+// Steps driveControllerStep() (drive_controller.h) ONCE PER OUTER DRIVE TICK and holds the
+// output between ticks. The law was discretized at DRIVE_CTRL_TS_US (2 ms / 500 Hz — the VESC
+// UART frame floor); the outer gate supplies that cadence.
 //
-// Every current caller reaches this through motorControlGated(), which is ALREADY gated on
-// rl_motor_last / MOTOR_CTRL_PERIOD_US — nominally the same 2 ms cadence, so in practice the
-// gate below passes on essentially every call. It is kept anyway for two reasons: it makes
-// the difference-equation cadence a property of the CONTROLLER rather than of its callers
-// (so a future ungated caller cannot silently run the recursion at loop rate and change the
-// controller's effective sample time), and it makes the held-output semantics on a skipped
-// tick explicit. If the two periods are ever deliberately separated, DRIVE_CTRL_TS_US is the
-// authority — MOTOR_CTRL_PERIOD_US must not become the SHORTER of the two without re-reading
-// this note, since that would make the ZOH the caller's rather than the controller's.
+// WQ-050 Exact Drive Tick: the outer gate (motorControlGated(), deadlineDue() on rl_motor_last) is
+// a deadline grid whose MEAN period is exactly MOTOR_CTRL_PERIOD_US = DRIVE_CTRL_TS_US; its
+// individual intervals are one or two loop passes (1136 / 2272 us at the measured loop). The inner
+// gate is therefore a once-per-outer-tick TOKEN, not a second clock: the controller steps when
+// driveTickSeq (advanced by motorControlGated() on each fire) differs from driveCtrl_lastSeq, the
+// tick it last stepped on. The former inner clock gate (now - driveCtrl_lastMicros >=
+// DRIVE_CTRL_TS_US - DRIVE_CTRL_GATE_TOL_US, 1800 us) would refuse every 1136 us interval of the
+// grid and hold for 3408 us instead, so it was retired with DRIVE_CTRL_GATE_TOL_US.
+// The token keeps the inner gate's purpose: a future ungated caller still cannot run the
+// recursion faster than the scheduler (and change the controller's effective sample time), and
+// the held-output semantics on a repeated call within one tick stay explicit.
+// driveCtrl_lastMicros is now OBSERVABILITY ONLY: micros() at each controller step (back-dated by
+// a reset, as before). test/encoder_defect_harness.cpp (WQ-004 --ff-lag) detects a controller
+// step by a change in it. Nothing gates on it.
 // State is file-scope for host-test resettability (same pattern as the PIs).
+static_assert(MOTOR_CTRL_PERIOD_US == DRIVE_CTRL_TS_US,
+              "the drive deadline grid must tick at the period the drive law was discretized at");
 float    driveCtrl_heldOut    = 0.0f;   // 0 A until the first update
 
 // Prototype feedforward state (see USE_DRIVE_FEEDFORWARD and youlaController_DriveFF()).
@@ -15469,9 +15567,10 @@ float driveFf_iFF    = 0.0f;    // last feedforward current [A] (observability o
 // drive_controller_coeffs.h since WQ-007).
 float   driveFf_hist[DRIVE_FF_DELAY_MAX_TICKS + 1] = {0};
 uint8_t driveFf_histIdx = 0;    // slot of the most recent v_traj
-uint32_t driveCtrl_lastMicros = 0;
+uint32_t driveCtrl_lastMicros = 0;   // micros() at the last controller step (observability only)
+uint32_t driveCtrl_lastSeq    = 0;   // driveTickSeq the controller last stepped on (the inner gate)
 
-// Reset the velocity-loop CONTROLLER state (Hanus states, held output, Ts gate). Called
+// Reset the velocity-loop CONTROLLER state (Hanus states, held output, tick token). Called
 // wherever the velocity loop is torn down or restarted from scratch — see the call sites in
 // haltMotorOutput(), setManualMotorVelocity() and the Idle→Run transition.
 //
@@ -15480,8 +15579,10 @@ uint32_t driveCtrl_lastMicros = 0;
 // reset, so continuity there is a hardware fact. This controller's output is a motor CURRENT,
 // and every site that calls this has just flushed, or is about to flush, 0 A to the VESC —
 // so 0 is the physically continuous seed here, not a discontinuity.
-// The Ts gate is back-dated (not zeroed) so the first tick after a reset steps the controller
-// immediately — same idiom as resetControlRateLimiters() and resetShareControllerCore().
+// The tick token is back-dated (driveCtrl_lastSeq = driveTickSeq - 1) so the first call after a
+// reset steps the controller immediately, on the current outer tick or the next one — same idiom
+// as resetControlRateLimiters() and resetShareControllerCore(). driveCtrl_lastMicros is back-dated
+// one period as before, for its observers only.
 void resetDriveControlState() {
     driveControllerReset();             // Hanus state vector
     driveCtrl_heldOut    = 0.0f;
@@ -15494,19 +15595,19 @@ void resetDriveControlState() {
     driveFf_vErrRef = 0.0f;
     driveFf_iFF     = 0.0f;
     // driveFf_hist is refilled with the seed on the next step; no clear needed here.
+    driveCtrl_lastSeq    = driveTickSeq - 1u;
     driveCtrl_lastMicros = micros() - (uint32_t)DRIVE_CTRL_TS_US;
 }
 
-// Tolerance on the inner gate, subtracted from DRIVE_CTRL_TS_US. The outer gate
-// (rl_motor_last / MOTOR_CTRL_PERIOD_US) is NOMINALLY the same 2 ms period, and two gates of
-// equal period sampled from the same clock beat against each other: an outer tick arriving
-// 1 µs early leaves the inner gate one microsecond short, the update is skipped, and the
-// output holds for 4 ms instead of 2. Harmless (the design delay margin is 54 ms) but
-// nondeterministic, and it would make the controller's effective sample rate depend on jitter.
-// A 200 µs margin absorbs the beat while still bounding a hypothetical UNGATED caller to
-// 1.8 ms — which is the inner gate's only real purpose, since every caller today is already
-// gated at 2 ms. DRIVE_CTRL_TS_US remains the authority on cadence.
-#define DRIVE_CTRL_GATE_TOL_US 200u
+// Inner gate of both drive wrappers (WQ-050): true once per outer drive tick. Consumes the token
+// and stamps the observability time. Before WQ-050 this was a clock gate with a 200 us tolerance
+// (DRIVE_CTRL_GATE_TOL_US, retired; see the wrapper block above).
+static inline bool driveCtrlTickDue() {
+    if (driveCtrl_lastSeq == driveTickSeq) return false;
+    driveCtrl_lastSeq    = driveTickSeq;
+    driveCtrl_lastMicros = micros();
+    return true;
+}
 
 // ── Drive reference feedforward (PROTOTYPE; see USE_DRIVE_FEEDFORWARD) ─────────────────────────
 // WQ-007: every DRIVE_FF_* constant below is GENERATED into drive_controller_coeffs.h by
@@ -15577,14 +15678,13 @@ int driveFfErrorDelayTicks(float v_ref) {
     return (int)(K / v + 0.5f);
 }
 
-// The feedforward counterpart of youlaController_Drive(): the SAME Ts gate and held output, with
-// the shaper and the feedforward advanced inside the gate so all of them run at DRIVE_CTRL_TS_US.
+// The feedforward counterpart of youlaController_Drive(): the SAME once-per-outer-tick gate and
+// held output, with the shaper and the feedforward advanced inside the gate so all of them step
+// once per drive tick, whose mean period is exactly DRIVE_CTRL_TS_US (WQ-050), the TS_S below.
 // With a correct model the feedback error is close to zero along the trajectory, and the
 // feedback only corrects the model error and disturbances.
 float youlaController_DriveFF(float v_sp, float v_meas) {
-    uint32_t now = micros();
-    if ((uint32_t)(now - driveCtrl_lastMicros) >= (uint32_t)DRIVE_CTRL_TS_US - DRIVE_CTRL_GATE_TOL_US) {
-        driveCtrl_lastMicros = now;
+    if (driveCtrlTickDue()) {
         constexpr float TS_S = DRIVE_CTRL_TS_US * 1e-6f;
         constexpr int   HN   = DRIVE_FF_DELAY_MAX_TICKS + 1;
         if (!driveFf_seeded) {
@@ -15620,9 +15720,7 @@ float youlaController_DriveFF(float v_sp, float v_meas) {
 }
 
 float youlaController_Drive(float error) {
-    uint32_t now = micros();
-    if ((uint32_t)(now - driveCtrl_lastMicros) >= (uint32_t)DRIVE_CTRL_TS_US - DRIVE_CTRL_GATE_TOL_US) {
-        driveCtrl_lastMicros = now;
+    if (driveCtrlTickDue()) {   // once per outer drive tick (WQ-050)
         // The clamp lives INSIDE driveControllerStep() (it is the anti-windup), and is the
         // same ±MOTOR_I_CMD_MAX that commandMotorCurrent() re-applies downstream — so the
         // downstream clamp is a redundant backstop here, never the binding limit.
@@ -17234,8 +17332,8 @@ void updateEncoderDirectionSense() {
     // Without this negation the "the corrected sign reaches this tick's motor command" claim above
     // is false: the flipped sign would only take effect on the NEXT tick, and this tick's command
     // would still be computed from the wrong-signed error. It also matters for the reset below,
-    // which back-dates driveCtrl_lastMicros so the controller's first step after the reset runs
-    // immediately - on this tick, on this error. Negating the live value is exactly what the next
+    // which back-dates the drive tick token (driveCtrl_lastSeq, WQ-050) so the controller's first
+    // step after the reset runs immediately - on this tick, on this error. Negating the live value is exactly what the next
     // updateWheelSpeed() will produce from the same reading under the new sign.
     v_actual = -v_actual;
     resetDriveControlState();

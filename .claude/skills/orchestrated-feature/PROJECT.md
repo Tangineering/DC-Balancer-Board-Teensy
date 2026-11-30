@@ -115,6 +115,9 @@ For a value the change touches, grep every reader and writer in:
 - A current bound → the fw v26 current-ceiling governor (`docs/fw26_current_ceiling_governor.md`).
 - A new State-98 profile → the `Y`/`W` combo profiles (shared `advanceComboRegion()` walk).
 - A new generated controller → `regen-coeffs` and the drive-law generator (fw v37/v38).
+- A cadence whose MEAN must be exact → `deadlineDue()` (WQ-050 deadline grid: anchor advances by
+  the period, minimum gap between fires, re-anchor only at two or more periods late), not
+  `rateLimitDue()`, which re-arms from the fire and rounds every period up to the next loop pass.
 
 ## Conventions and invariants
 
@@ -153,4 +156,6 @@ temp directories.
 | Stale-binary green run | `mingw32-make` from PowerShell; timestamps checked at Stages 3 and 5 |
 | Untested surface in a tooling round | the one tooling round that dropped the test-writer stage |
 | Instrument stamped with the scheduler's own timestamp | WQ-055: the drive-tick interval was stamped with `rl_motor_last`, which a deadline-scheduled exact tick (WQ-050) would make read 2000 us forever; caught by the Opus safety lens, fixed to a separate `micros()` read (2026-11-25) |
+| Catch-up threshold that silently drops ticks | WQ-050: the deadline grid re-anchored when a fire was one period late, so any single loop pass over ~2 ms dropped a tick and the "exact" mean drifted (2002-2049 us at 1 % long passes); the cadence tests used only a uniform loop; caught by the Opus safety lens with a scratch simulation, fixed to a two-period threshold with long-pass tests (2026-11-30) |
+| Test pinned to an incidental scheduler phase | WQ-050: the encoder-flip recovery test passed only because the old gate fired on odd 1 ms ticks; the fix ran it at both grid phases (2026-11-30) |
 | First-record window carry-over | WQ-055: the loop-period max window accumulates from boot, so BLG record 1 would carry setup and log-open stalls; caught by both lenses, fixed by a take-at-log-open rule for WQ-005 (2026-11-25) |
