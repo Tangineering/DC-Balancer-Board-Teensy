@@ -42,12 +42,12 @@ updated: 2026-11-30
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-059 | Latched Fault Telemetry | Send only latched faults to the Pi; keep transient bits on the SD log | P1 | L | queued | — | firmware |
-| WQ-008 | Drive Feedforward Firmware | Ship the FFL-18 look-ahead feedforward as fw v39 | P1 | L | queued | — | firmware |
+| WQ-008 | Drive Feedforward Firmware | Ship the FFL-18 look-ahead feedforward as fw v39 | P1 | L | claimed:round-20261130-2 | — | firmware |
 | WQ-005 | BLG Version 10 | Define and ship the interim BLG v10 record in fw v39 | P1 | L | queued | WQ-008 | firmware |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | WQ-008 | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | WQ-008, WQ-005 | bench |
 | WQ-003 | Feedforward HIL Legs | Run the HIL drive legs with the drive feedforward enabled | P1 | M | blocked:owner-machine | WQ-008, WQ-060, WQ-061 | hil |
-| WQ-060 | HIL Look-Ahead Frame Send | Make the HIL PiCommander send the 33-byte look-ahead command frame | P1 | M | queued | — | tooling |
+| WQ-060 | HIL Look-Ahead Frame Send | Make the HIL PiCommander send the 33-byte look-ahead command frame | P1 | M | claimed:round-20261130-2 | — | tooling |
 | WQ-061 | Fw39 HIL Suite Readiness | Prepare the HIL suite expectations and new legs for the fw v39 campaign | P1 | M | queued | WQ-060 | hil |
 | WQ-062 | Fw39 HIL Campaign | Run the partial fw v39 HIL campaign and hand the results to the thesis | P1 | M | blocked:owner-machine | WQ-008, WQ-005, WQ-059, WQ-061, WQ-023 | hil |
 | WQ-009 | Share Noise Bench Capture | Capture the 1 kHz share-noise BLG that settles the open noise questions | P2 | M | blocked:owner-machine | — | bench |
@@ -58,7 +58,7 @@ updated: 2026-11-30
 | WQ-014 | Regen Node Diagnostics | Run the V_rgn node lab plan to locate the 0.85x sink | P2 | S | blocked:owner-machine | — | bench |
 | WQ-015 | Droop Block Measurement | Measure the AD5443/OPA197 droop block with a DMM | P2 | S | blocked:owner-machine | — | bench |
 | WQ-045 | HIL Purge Scenarios | Add HIL scenarios that cover purge behaviour combinations | P2 | M | queued | WQ-044 | hil |
-| WQ-058 | Tools Test Triage | Triage the pre-existing tools pytest failures to a clean or documented baseline | P2 | M | queued | — | tooling |
+| WQ-058 | Tools Test Triage | Triage the pre-existing tools pytest failures to a clean or documented baseline | P2 | M | claimed:round-20261130-2 | — | tooling |
 | WQ-016 | Survivor Blanking Onset | Measure RT1987 conduction onset against the 30 ms survivor blanking | P3 | S | blocked:owner-machine | — | bench |
 | WQ-017 | Share Cut Latency Bench | Measure the share-staircase FC cut latency from a bench log | P3 | S | blocked:owner-machine | — | bench |
 | WQ-018 | Asymmetry Share Sweep | Run the open-loop share sweep above 0.60 A and re-test the +8.1 % residual | P3 | M | blocked:owner-machine | — | bench |
@@ -66,7 +66,7 @@ updated: 2026-11-30
 | WQ-020 | Dark-Node Decay Capture | Capture the bus and V-MOT dark-node decay on the bench | P3 | S | blocked:owner-machine | — | bench |
 | WQ-021 | Bus Aux Load Capture | Measure the standstill bus load and the VESC behaviour below 5 V | P3 | S | blocked:owner-machine | — | bench |
 | WQ-022 | Firmware Housekeeping Package | Ship the charger-independent items of the old fw v38 package | P3 | L | queued | — | firmware |
-| WQ-023 | HIL Tooling Housekeeping | Fix the stale replay fw-version pin and the failing dp_results_db test | P3 | S | queued | — | tooling |
+| WQ-023 | HIL Tooling Housekeeping | Fix the stale replay fw-version pin and the failing dp_results_db test | P3 | S | claimed:round-20261130-2 | — | tooling |
 | WQ-024 | Benchlog Analyzer Executable | Rebuild BenchLogAnalyzer.exe from the current package | P3 | S | queued | — | tooling |
 | WQ-025 | Wall-Clock Test Flakes | Pin the adaptive hi-fi substep in every tight-tolerance test | P3 | M | queued | — | tooling |
 | WQ-026 | H-20 Design Note Corrections | Fold the phase-B corrections into the hydrogen-map documents | P3 | S | queued | — | docs |
@@ -387,7 +387,7 @@ the record size in `docs/firmware-versions.md`.
 
 ### WQ-008 Drive Feedforward Firmware — Ship the FFL-18 look-ahead feedforward as fw v39
 
-- **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
+- **Status:** claimed:round-20261130-2 · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
 - **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-6) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: D-127; the reconciled model is FFL-18; title changed from "Ship the drive reference feedforward as fw v39"; blocked on thesis WQ-143 Look-Ahead Phase Clock) · **Updated:** 2026-11-30 by orchestration session (thesis hand-off intake: thesis WQ-143 Look-Ahead Phase Clock merged on modeling main `525608d5`; D-620 to D-625 accepted by Ricky (thesis Review 1/3, 2026-11-29); the specification is `modeling/docs/FF_RIPPLE_FIRMWARE_HANDOFF.md` sections 6.3-6.6: the phase clock `driveFf_x` advanced by `DRIVE_FF_X_INC` = (Ts/t_sp)(1 + delta), correction delta = clamp(0.03 e, -0.05, 0.05) at each new frame (`DRIVE_FF_CLK_GAIN` 0.03, `DRIVE_FF_CLK_CAP` 0.05), five frames k-2..k+2 with x in [-1, `DRIVE_FF_X_HOLD` 2], the D-621 frame rules, logging of `driveFf_x`, `driveFf_xInc`, `driveFf_phErr`, and the D-623 bench criterion (phase error within +/- 0.5 frame at every new frame, replacing the D-533 spacing and dropped-frame checks; the D-533 host transcription criteria stand, D-625). Thesis WQ-173 FF Step 6 Spacing Check and WQ-171 Launch Event Values Refresh remain open on the modeling side) · **Updated:** 2026-11-30 by orchestration session (owner-review intake, Review 1/2: D-138 Feedforward Matches Modeling: implement the feedforward to match the thesis modeling repository's current main, with only the extensions a firmware build needs; report each extension relevant to the modeling back to the thesis modeling session and list them in the completion entry; WQ-047 archived) · **Updated:** 2026-11-30 by orchestration session (D-140 Signal Table Pi Hand-Off: WQ-053 is now Look-Ahead Signal Table; the Pi is assumed to implement that revision; the owner-verifiable flash line is unchanged) · **Updated:** 2026-11-30 by orchestration session (WQ-052 Look-Ahead Command Packet archived: the parsed fields are `driveFfLa_next[2]`, `driveFfLa_count`, `driveFfLa_frame`, `driveFfLa_micros` (PLAN.md block 6b-WQ-052); decide here the first-frame seed (boot `driveFfLa_frame` 0xFFFF makes a first frame 65535 read as a repeat with arrival 0) and where the `driveFfLa_*` globals reset (today nothing resets them)) · **Updated:** 2026-11-30 by orchestration session (WQ-007 Feedforward Constant Generation archived: every `DRIVE_FF_*` constant is generated by `controller_design_MIMO/synthesize_drive_siso.py` into `drive_controller_coeffs.h`; this item owns that generator too, because the FFL-18 shaper needs `FF_SHAPER["TAU_REF_S"]` set to one controller period (FF Table 4; it is still the prototype 0.020 s) and the phase-clock constants `DRIVE_FF_T_SP_S`, `DRIVE_FF_X_INC`, `DRIVE_FF_CLK_GAIN`, `DRIVE_FF_CLK_CAP`, `DRIVE_FF_X_HOLD` are emitted but unused. Report to the thesis modeling session (D-138), with the extensions of this item: firmware `DRIVE_FF_K_F` = float32(`force_per_amp()`) = 0.75378925 N/A, so FF Table 6 column `i_ff_fw` and `drive_feedforward_params.m` `p.fw` (K_F 0.7538, m_eff 3.5) no longer describe the firmware; `DRIVE_FF_X_INC` in float32 is 0.10000001; D-609 omits `driveFf_x` and `driveFf_phErr`, which FF section 6.6 step 13 logs) · **Updated:** 2026-11-30 by orchestration session (Ricky's request, relayed from the side session "btw: What's the difference?" (local_56862f86-2205-44b4-b636-cffa3cd36808): consider advancing the FFL-18 phase clock by measured elapsed time, `driveFf_x += dt / DRIVE_FF_T_SP_S` with dt from `micros()`, instead of the fixed `DRIVE_FF_X_INC` per tick, and likewise scale the shaper rate limit by dt (`dt * DRIVE_FF_A_MAX`) if FFL-18 keeps one. Reason: under WQ-050 Exact Drive Tick (deadline grid) individual ticks are 1136 / 2272 us at the measured loop, about 0.06 frame of non-accumulating per-tick phase error; a pure accumulator scales with dt exactly. The closed-loop drive law keeps its fixed 2 ms coefficients (no dt scaling of the Hanus states). Decide in the plan; if adopted it is an FFL-18 extension to report to the thesis modeling session under D-138) · **Updated:** 2026-11-30 by orchestration session (WQ-050 Exact Drive Tick archived: the shaper runs inside the drive wrappers on the once-per-tick token (`driveCtrlTickDue()`); every dependency is archived, so this item is ready)
 - **Depends on:** — (WQ-004, WQ-007, WQ-050, WQ-052, WQ-053 archived) · **Blocks:** WQ-003, WQ-005, WQ-043, WQ-049, WQ-062
 
@@ -946,7 +946,7 @@ each item.
 
 ### WQ-023 HIL Tooling Housekeeping — Fix the stale replay fw-version pin and the failing dp_results_db test
 
-- **Status:** queued · **Priority:** P3 · **Size:** S · **Track:** tooling · **Env:** any
+- **Status:** claimed:round-20261130-2 · **Priority:** P3 · **Size:** S · **Track:** tooling · **Env:** any
 - **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0k-3c) · **Updated:** 2026-11-30 by orchestration session (D-141 HIL Campaign Goals Fw39: prerequisite of WQ-062 Fw39 HIL Campaign; the replay suite's next run is against fw v39, so bump `TARGET_FW_VERSION` to 39; the dp_results_db failure is also in WQ-058 Tools Test Triage's list, and whichever item lands second records the other)
 - **Depends on:** — · **Blocks:** WQ-062
 
@@ -1161,7 +1161,7 @@ outputs are committed; the cause is stated with the commit that introduced it.
 
 ### WQ-058 Tools Test Triage — Triage the pre-existing tools pytest failures to a clean or documented baseline
 
-- **Status:** queued · **Priority:** P2 · **Size:** M · **Track:** tooling · **Env:** any
+- **Status:** claimed:round-20261130-2 · **Priority:** P2 · **Size:** M · **Track:** tooling · **Env:** any
 - **Added:** 2026-11-30 by orchestration session (round-20261130-1, WQ-056 EMS Tooling Mass Resolve follow-up)
 - **Depends on:** — · **Blocks:** —
 
@@ -1246,7 +1246,7 @@ the counts and the signal-table file name in the completion entry.
 
 ### WQ-060 HIL Look-Ahead Frame Send — Make the HIL PiCommander send the 33-byte look-ahead command frame
 
-- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** tooling · **Env:** any
+- **Status:** claimed:round-20261130-2 · **Priority:** P1 · **Size:** M · **Track:** tooling · **Env:** any
 - **Added:** 2026-11-30 by orchestration session (round-20261130-1 follow-up; D-141 to D-143 rulings); promoted from the parking-lot bullet FW-6 HIL PiCommander Frame Send
 - **Depends on:** — · **Blocks:** WQ-061, WQ-003
 
