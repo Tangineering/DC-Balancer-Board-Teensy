@@ -16961,7 +16961,7 @@ static void test_motor_current_clamp() {
     g_mock_micros  = 100000;
     vesc.reset();
     for (int k = 0; k < 30; k++) {
-        g_mock_micros += (uint32_t)DRIVE_CTRL_TS_US;
+        g_mock_micros += (uint32_t)DRIVE_CTRL_TS_US; driveTickSeq++;  // WQ-050: one outer drive tick per step
         motorControl();
     }
     check(!vesc.current_calls.empty() && fabsf(vesc.last_current) <= MOTOR_I_CMD_MAX + 1e-4f,
@@ -16982,7 +16982,7 @@ static void test_motor_current_clamp() {
     vesc.reset();
     bool ffWithin = true;
     for (int k = 0; k < 500; k++) {
-        g_mock_micros += (uint32_t)DRIVE_CTRL_TS_US;
+        g_mock_micros += (uint32_t)DRIVE_CTRL_TS_US; driveTickSeq++;  // WQ-050: one outer drive tick per step
         motorControl();
         if (fabsf(vesc.last_current) > MOTOR_I_CMD_MAX + 1e-4f) ffWithin = false;
     }
@@ -17556,65 +17556,76 @@ static void test_drive_controller_dwell_sweep() {
 }
 
 static void test_drive_controller_wrapper_gating() {
-    test_group("youlaController_Drive() wrapper: Ts gating + held output");
+    test_group("youlaController_Drive() wrapper: once-per-outer-tick token + held output (WQ-050)");
     reset_test_state();
 
-    // sub-Ts tick: no state advance, held 0 A (fresh reset)
-    g_mock_micros = 100;   // < DRIVE_CTRL_TS_US (2000) since lastMicros was back-dated to -2000
+    // First call after a reset steps (resetDriveControlState() back-dates the tick token), whatever
+    // the clock reads. Re-derive the expected value directly rather than assuming 0.
+    g_mock_micros = 100;
+    const uint32_t seq0 = driveTickSeq;
     float u0 = youlaController_Drive(5.0f);
-    // The reset back-dates lastMicros so the FIRST tick after a reset always fires; re-derive the
-    // expected value directly rather than assuming 0, then verify a genuine sub-Ts second call holds.
+    check(driveCtrl_lastSeq == seq0, "wrapper: the first call after a reset consumed the tick token (stepped)");
+    check(u0 != 0.0f, "wrapper: the first call after a reset produced a live output (DD*e, nonzero)");
     double x_snapshot[DRIVE_CTRL_NSTATES];
     for (int i = 0; i < DRIVE_CTRL_NSTATES; i++) x_snapshot[i] = driveCtrl_x[i];
     float held = u0;
-    g_mock_micros = 150;   // 50 us later, well under the 2000 us Ts
-    float u1 = youlaController_Drive(-5.0f);   // different error -- must NOT move the output
-    check(fabsf(u1 - held) < 1e-9f,
-          "wrapper: sub-Ts call returns the exact held output (no state advance)");
-    bool stateUnchanged = true;
-    for (int i = 0; i < DRIVE_CTRL_NSTATES; i++)
-        if (driveCtrl_x[i] != x_snapshot[i]) stateUnchanged = false;
-    check(stateUnchanged, "wrapper: sub-Ts call leaves the Hanus state vector untouched");
 
-    // crossing Ts: exactly one further difference-equation update, continuing from the state the
-    // first tick (error 5.0) left behind -- NOT from a fresh reset.
+    // No new outer tick: the wrapper holds, however much clock time passes (the clock gate and its
+    // 1800 us tolerance are retired). Probe at 50 us, 2000 us and 10 ms.
+    const uint32_t probes[3] = {150u, 2200u, 10100u};
+    bool allHold = true, stateFrozen = true;
+    for (int p = 0; p < 3; p++) {
+        g_mock_micros = probes[p];
+        float u = youlaController_Drive(-5.0f);    // different error -- must NOT move the output
+        if (fabsf(u - held) >= 1e-9f) allHold = false;
+        for (int i = 0; i < DRIVE_CTRL_NSTATES; i++)
+            if (driveCtrl_x[i] != x_snapshot[i]) stateFrozen = false;
+    }
+    check(allHold, "wrapper: with no new outer tick the output holds exactly, even 10 ms later");
+    check(stateFrozen, "wrapper: with no new outer tick the Hanus state vector is untouched, even 10 ms later");
+
+    // A new outer tick: exactly one further difference-equation update, continuing from the state
+    // the first tick (error 5.0) left behind -- NOT from a fresh reset. The expected value is
+    // replayed through driveControllerStep() directly (the unchanged controller math).
     driveControllerReset();
-    driveControllerStep(5.0f);            // replays the priming tick at g_mock_micros=100
-    float uref = driveControllerStep(-5.0f);   // replays the Ts-crossing tick
+    driveControllerStep(5.0f);
+    float uref = driveControllerStep(-5.0f);
     reset_test_state();
     g_mock_micros = 100;
     youlaController_Drive(5.0f);
-    g_mock_micros = 2200;   // >= 2000 us since the tick at 100
+    driveTickSeq++;
     float u2 = youlaController_Drive(-5.0f);
     check(fabsf(u2 - uref) < 1e-4f,
-          "wrapper: first Ts-crossing call equals one further driveControllerStep() from prior state");
+          "wrapper: the first call after a new tick equals one further driveControllerStep() from prior state");
 
-    // Gate-tolerance boundary: the wrapper fires at (now - lastMicros) >= DRIVE_CTRL_TS_US -
-    // DRIVE_CTRL_GATE_TOL_US, i.e. 2000 - 200 = 1800 us, not at the bare 2000 us period. Pin the
-    // threshold exactly where the .ino documents it: 1799 us must still hold, 1800 us must update.
+    // Exactly one step per new tick: repeated calls on the same tick do not step again.
+    double xAfterTick[DRIVE_CTRL_NSTATES];
+    for (int i = 0; i < DRIVE_CTRL_NSTATES; i++) xAfterTick[i] = driveCtrl_x[i];
+    float u3 = youlaController_Drive(7.0f);
+    float u4 = youlaController_Drive(-7.0f);
+    bool frozen2 = true;
+    for (int i = 0; i < DRIVE_CTRL_NSTATES; i++) if (driveCtrl_x[i] != xAfterTick[i]) frozen2 = false;
+    check(u3 == u2 && u4 == u2 && frozen2, "wrapper: repeated calls on one tick step the controller once only");
+
+    // Token, not clock: a new tick steps even when the clock has not moved (and a stale clock
+    // difference of exactly 1800 us, the retired tolerance edge, changes nothing either way).
     reset_test_state();
     g_mock_micros = 0;
-    float uBase = youlaController_Drive(3.0f);   // primes the gate (reset back-dates lastMicros)
-    double xAfterBase[DRIVE_CTRL_NSTATES];
-    for (int i = 0; i < DRIVE_CTRL_NSTATES; i++) xAfterBase[i] = driveCtrl_x[i];
-
-    g_mock_micros = 1799;   // one us short of the tolerance threshold -- must still hold
-    float uHold = youlaController_Drive(-3.0f);
-    check(fabsf(uHold - uBase) < 1e-9f,
-          "wrapper: at elapsed 1799 us (< TS_US - GATE_TOL_US = 1800) the output still holds");
-    bool stateStillFrozen = true;
-    for (int i = 0; i < DRIVE_CTRL_NSTATES; i++)
-        if (driveCtrl_x[i] != xAfterBase[i]) stateStillFrozen = false;
-    check(stateStillFrozen, "wrapper: at elapsed 1799 us the Hanus state vector is still untouched");
-
-    g_mock_micros = 1800;   // exactly at the tolerance threshold -- must update
+    float uBase = youlaController_Drive(3.0f);   // consumes the post-reset token
+    g_mock_micros = 1800;                        // the retired threshold: no new tick, still holds
+    check(fabsf(youlaController_Drive(-3.0f) - uBase) < 1e-9f,
+          "wrapper: at elapsed 1800 us with no new tick the output still holds (clock gate retired)");
+    driveTickSeq++;
+    g_mock_micros = 1800;                        // clock unchanged since the line above
     float uUpdate = youlaController_Drive(-3.0f);
-    check(fabsf(uUpdate - uBase) > 1e-6f,
-          "wrapper: at elapsed 1800 us (== TS_US - GATE_TOL_US) the controller updates");
-    bool stateMoved = false;
-    for (int i = 0; i < DRIVE_CTRL_NSTATES; i++)
-        if (driveCtrl_x[i] != xAfterBase[i]) stateMoved = true;
-    check(stateMoved, "wrapper: at elapsed 1800 us the Hanus state vector advances");
+    check(fabsf(uUpdate - uBase) > 1e-6f, "wrapper: a new tick steps the controller regardless of the clock");
+    check(driveCtrl_lastMicros == 1800u, "wrapper: driveCtrl_lastMicros is stamped with micros() on the step");
+
+    // resetDriveControlState() re-arms the token: the next call steps even without a new tick.
+    resetDriveControlState();
+    float uRe = youlaController_Drive(3.0f);
+    check(driveCtrl_lastSeq == driveTickSeq && fabsf(uRe - uBase) < 1e-9f,
+          "wrapper: the first call after resetDriveControlState() steps (same DD*e as the first-ever call)");
 }
 
 static void test_drive_controller_motor_control_youla() {
@@ -17810,7 +17821,7 @@ static void test_drive_ff_measurement_response_unchanged() {
         driveFfEnable = ff;
         uint32_t t = 3000;
         for (int k = 0; k < N; k++) {
-            g_mock_micros = t; t += DRIVE_CTRL_TS_US;
+            g_mock_micros = t; t += DRIVE_CTRL_TS_US; driveTickSeq++;  // WQ-050: one outer drive tick per step
             const float vm = vsp + (noisy ? noise[k] : 0.0f);
             out[k] = ff ? youlaController_DriveFF(vsp, vm) : youlaController_Drive(vsp - vm);
         }
@@ -17848,7 +17859,7 @@ static void test_drive_ff_shaper_rate_limit() {
     bool rateOk = true, noOver = true, mono = true, slopeExact = true;
     int ticksTo1mm = -1; float aPeak = 0.0f;
     for (int k = 0; k < 2000; k++) {
-        g_mock_micros = t; t += DRIVE_CTRL_TS_US;
+        g_mock_micros = t; t += DRIVE_CTRL_TS_US; driveTickSeq++;  // WQ-050: one outer drive tick per step
         youlaController_DriveFF(v1, v0);   // measurement frozen: only the reference is under test
         const float step = driveFf_vRef - prev;
         if (step > dvMax + 1e-5f) rateOk = false;
@@ -17885,12 +17896,12 @@ static void test_drive_ff_ramp_end_no_residual_braking() {
     driveFfEnable = true;
     const float TS_S = DRIVE_CTRL_TS_US * 1e-6f;
     uint32_t t = 3000;
-    for (int k = 0; k < 10; k++) { g_mock_micros = t; t += DRIVE_CTRL_TS_US; youlaController_DriveFF(2.0f, 2.0f); }
+    for (int k = 0; k < 10; k++) { g_mock_micros = t; t += DRIVE_CTRL_TS_US; driveTickSeq++; /* WQ-050: one tick per step */ youlaController_DriveFF(2.0f, 2.0f); }
     // Decelerate 2.0 -> 1.2 m/s with the measurement frozen at the target (reference only).
     int k_end = -1;
     float inertiaAtSettle = 1e9f;
     for (int k = 0; k < 1000; k++) {
-        g_mock_micros = t; t += DRIVE_CTRL_TS_US;
+        g_mock_micros = t; t += DRIVE_CTRL_TS_US; driveTickSeq++;  // WQ-050: one outer drive tick per step
         youlaController_DriveFF(1.2f, 1.2f);
         if (k_end < 0 && driveFf_vRef <= 1.2f + 1e-3f) {
             k_end = k;
@@ -17936,7 +17947,7 @@ static void test_drive_ff_delayed_error_reference() {
     uint32_t t = 3000;
     bool match = true, seedOk = true;
     for (int k = 0; k < 400; k++) {
-        g_mock_micros = t; t += DRIVE_CTRL_TS_US;
+        g_mock_micros = t; t += DRIVE_CTRL_TS_US; driveTickSeq++;  // WQ-050: one outer drive tick per step
         youlaController_DriveFF(2.0f, 0.6f);
         refHist[k] = driveFf_vRef;
         const int nd = driveFfErrorDelayTicks(driveFf_vRef);
@@ -17979,7 +17990,7 @@ static void test_drive_ff_bumpless_seed_and_motor_control() {
     driveFfEnable = true;
     v_setpoint = 1.2f; v_actual = 1.2f;
     uint32_t t = 3000;
-    for (int k = 0; k < 20; k++) { g_mock_micros = t; t += DRIVE_CTRL_TS_US; motorControl(); }
+    for (int k = 0; k < 20; k++) { g_mock_micros = t; t += DRIVE_CTRL_TS_US; driveTickSeq++; /* WQ-050: one tick per step */ motorControl(); }
     v_setpoint = 0.0f;
     g_mock_micros = t; vesc.reset();
     motorControl();
@@ -17990,19 +18001,22 @@ static void test_drive_ff_bumpless_seed_and_motor_control() {
 }
 
 static void test_drive_ff_wrapper_gating() {
-    test_group("youlaController_DriveFF(): shares the Ts gate; shaper frozen between ticks");
+    test_group("youlaController_DriveFF(): shares the once-per-outer-tick token; shaper frozen between ticks");
     reset_test_state();
     driveFfEnable = true;
     g_mock_micros = 3000;
     float u0 = youlaController_DriveFF(2.0f, 0.5f);
     const float vRef0 = driveFf_vRef, aRef0 = driveFf_aRef;
-    g_mock_micros = 3100;   // 100 us later: under the gate
+    g_mock_micros = 3100;   // no new outer tick: held
     float u1 = youlaController_DriveFF(2.7f, 0.9f);
-    check(u1 == u0, "DriveFF: sub-Ts call returns the held output");
-    check(driveFf_vRef == vRef0 && driveFf_aRef == aRef0, "DriveFF: sub-Ts call does not advance the shaper");
-    g_mock_micros = 3000 + DRIVE_CTRL_TS_US;
+    check(u1 == u0, "DriveFF: a call with no new tick returns the held output");
+    check(driveFf_vRef == vRef0 && driveFf_aRef == aRef0, "DriveFF: a call with no new tick does not advance the shaper");
+    g_mock_micros = 3000 + 10 * DRIVE_CTRL_TS_US;   // clock time alone never steps (WQ-050 token)
     youlaController_DriveFF(2.0f, 0.5f);
-    check(driveFf_vRef > vRef0, "DriveFF: the next Ts tick advances the shaper");
+    check(driveFf_vRef == vRef0, "DriveFF: 20 ms of clock time with no new tick does not advance the shaper");
+    driveTickSeq++;
+    youlaController_DriveFF(2.0f, 0.5f);
+    check(driveFf_vRef > vRef0, "DriveFF: the next outer tick advances the shaper");
     driveFfEnable = (USE_DRIVE_FEEDFORWARD != 0);
 }
 
@@ -21047,6 +21061,14 @@ static void test_fw28r2_inverted_wiring_flip_and_recovery(bool ff) {
     bool  i_nonincreasing_after_flip = true;   // FF path: the command falls along the decel ramp
     float i_prev_after_flip = 0.0f;
     float v_pub_first_after_flip = 0.0f;
+
+    // WQ-050: place the motor deadline grid on the ODD 1 ms ticks (t = 1000, 3000, ...), the phase
+    // this fixture's flip tick was observed to land on under the retired interval gate. The "recovers
+    // on the flip tick itself" assertions below require the flip tick to be a drive-tick fire; on a
+    // 1 ms loop the 2 ms grid fires on every other tick, so the fixture pins the phase explicitly
+    // instead of relying on reset_test_state()'s anchor.
+    rl_motor_last     = (uint32_t)0 - 1000u;   // first fire at t = 1000, then 3000, 5000, ...
+    rl_motor_lastFire = (uint32_t)0 - 2000u;
 
     for (int k = 1; k <= N; k++) {
         const uint32_t t = (uint32_t)k * 1000u;
@@ -28762,6 +28784,287 @@ static void test_wq055_status_dump_peeks() {
     check(loopStatsTakeMaxForRecord() == 1500u, "(9) a take after two dumps still returns 1500");
 }
 
+// ─── WQ-050 Exact Drive Tick: the deadline-grid cadence, the once-per-tick token, one writer ───
+// Build section: every build (production, bench, HIL); motorControlGated(), deadlineDue() and the
+// drive wrappers compile identically in all of them. Called after the WQ-055 block in main().
+//
+// Fixture: a scripted loop whose pass period is passUs, calling motorControlGated() once per pass
+// with a Run-like setup (v_setpoint 1.0 m/s, v_actual 0, feedforward off) so that every fire runs
+// the drive law and sends a VESC frame. A fire is detected by driveTickSeq changing, and
+// cross-checked by the VESC call count (the mechanism, not only the counter, ran).
+struct Wq050Run {
+    std::vector<uint32_t> fireT;      // g_mock_micros at each fire
+    std::vector<uint16_t> tickLast;   // driveTickLast_us read right after each fire (WQ-055)
+    uint32_t seqDelta  = 0;
+    size_t   vescCalls = 0;
+    size_t   stepCount = 0;           // controller steps (driveCtrl_lastMicros changes)
+};
+
+static void wq050_setup(uint32_t startMicros, bool ff = false) {
+    reset_test_state();
+    driveFfEnable = ff;
+    v_setpoint = 1.0f;
+    v_actual   = 0.0f;
+    g_mock_micros = startMicros;
+    resetControlRateLimiters();     // anchor and last-fire back-dated from startMicros
+    resetDriveControlState();
+    vesc.reset();
+}
+
+// Runs passes at startMicros + k * passUs while the elapsed time is < totalUs.
+static Wq050Run wq050_run_loop(uint32_t startMicros, uint32_t totalUs, uint32_t passUs, bool ff = false) {
+    wq050_setup(startMicros, ff);
+    Wq050Run r;
+    const uint32_t seq0 = driveTickSeq;
+    uint32_t lastStep = driveCtrl_lastMicros;
+    uint32_t t = startMicros;
+    while ((uint32_t)(t - startMicros) < totalUs) {
+        t += passUs;
+        g_mock_micros = t;
+        const uint32_t before = driveTickSeq;
+        motorControlGated();
+        if (driveTickSeq != before) {
+            r.fireT.push_back(t);
+            r.tickLast.push_back(driveTickLast_us);
+        }
+        if (driveCtrl_lastMicros != lastStep) { r.stepCount++; lastStep = driveCtrl_lastMicros; }
+    }
+    r.seqDelta  = driveTickSeq - seq0;
+    r.vescCalls = vesc.current_calls.size();
+    return r;
+}
+
+// Shared assertions for a 1136 us loop over `seconds` seconds starting at startMicros.
+static void wq050_check_1136(const char* tag, uint32_t startMicros, uint32_t seconds) {
+    char m[256];
+    const uint32_t total = seconds * 1000000u;
+    Wq050Run r = wq050_run_loop(startMicros, total, 1136u);
+    const long n = (long)r.fireT.size();
+    const long expected = (long)(total / 2000u);
+    snprintf(m, sizeof(m), "%s: the law executed %ld times, expected %ld +/- 1 (floor(t / 2000 us))", tag, n, expected);
+    check(labs(n - expected) <= 1, m);
+    snprintf(m, sizeof(m), "%s: the mechanism fired: driveTickSeq advanced %u times, fires %ld, VESC frames %zu",
+             tag, (unsigned)r.seqDelta, n, r.vescCalls);
+    check((long)r.seqDelta == n && r.vescCalls == (size_t)n, m);
+    check(n > 1000, "setup: more than 1000 fires (the test is not vacuous)");
+
+    long n1136 = 0, n2272 = 0, nOther = 0;
+    for (size_t i = 1; i < r.fireT.size(); i++) {
+        const uint32_t d = r.fireT[i] - r.fireT[i - 1];
+        if (d == 1136u) n1136++; else if (d == 2272u) n2272++; else nOther++;
+    }
+    snprintf(m, sizeof(m), "%s: every realized interval is 1136 or 2272 us (1136: %ld, 2272: %ld, other: %ld)", tag, n1136, n2272, nOther);
+    check(nOther == 0 && n1136 > 0 && n2272 > 0, m);
+    const double mean = (double)(uint32_t)(r.fireT.back() - r.fireT.front()) / (double)(n - 1);
+    snprintf(m, sizeof(m), "%s: mean interval %.3f us is 2000 us (+/- 0.5)", tag, mean);
+    check(fabs(mean - 2000.0) < 0.5, m);
+    const double ratio = (n1136 > 0) ? (double)n2272 / (double)n1136 : 0.0;
+    snprintf(m, sizeof(m), "%s: the 2272 : 1136 mix %.2f is the 864 : 272 = 3.18 that makes the mean 2000 us (3.0..3.4)", tag, ratio);
+    check(ratio > 3.0 && ratio < 3.4, m);
+    // No drift: fire j sits less than one 1136 us pass after grid point j * 2000 us (fire 0 is the first pass, 1136 us after the reset instant that anchors the grid).
+    bool onGrid = true;
+    for (size_t j = 0; j < r.fireT.size(); j++) {
+        const uint32_t late = (r.fireT[j] - startMicros) - (uint32_t)(2000u * (uint32_t)j);
+        if ((int32_t)late < 0 || late > 1136u || (j > 0 && late >= 1136u)) onGrid = false;
+    }
+    snprintf(m, sizeof(m), "%s: fire j is within one pass after grid point j * 2000 us for all %ld fires (no drift)", tag, n);
+    check(onGrid, m);
+    check(r.stepCount == (size_t)n, "token: one controller step (driveCtrl_lastMicros stamp) per fire, none on the passes between");
+
+    // WQ-055: the realized interval, never a constant 2000. driveTickLast_us is 0 on the first fire.
+    long l1136 = 0, l2272 = 0, lOther = 0; double lsum = 0.0; long lcount = 0;
+    for (size_t i = 1; i < r.tickLast.size(); i++) {
+        const uint16_t v = r.tickLast[i];
+        if (v == 1136) l1136++; else if (v == 2272) l2272++; else lOther++;
+        lsum += v; lcount++;
+    }
+    snprintf(m, sizeof(m), "%s: WQ-055 driveTickLast_us reads only 1136 or 2272 (1136: %ld, 2272: %ld, other: %ld), never 2000", tag, l1136, l2272, lOther);
+    check(lOther == 0 && l1136 > 0 && l2272 > 0, m);
+    snprintf(m, sizeof(m), "%s: WQ-055 mean of driveTickLast_us %.3f us is 2000 us (+/- 0.5)", tag, lsum / (double)lcount);
+    check(fabs(lsum / (double)lcount - 2000.0) < 0.5, m);
+}
+
+// (a) + (g): 10 s and 100 s on the measured 1136 us loop.
+static void test_wq050_grid_cadence_1136() {
+    test_group("WQ-050: 1136 us loop, 10 s - 5000 +/- 1 executions, intervals 1136/2272 us, mean 2000 us, driveTickLast_us");
+    wq050_check_1136("10 s", 100000u, 10u);
+    test_group("WQ-050: 1136 us loop, 100 s - floor(t / 2000 us) +/- 1 executions (no drift)");
+    wq050_check_1136("100 s", 100000u, 100u);
+}
+
+// (b) The same across the micros() wrap, 50 ms into the run.
+static void test_wq050_grid_cadence_wrap() {
+    test_group("WQ-050: 1136 us loop across the micros() wrap (start 0xFFFFFFFF - 50 ms)");
+    const uint32_t start = 0xFFFFFFFFu - 50000u;
+    check((uint32_t)(start + 10000000u) < start, "setup: the 10 s run spans the 2^32 wrap of micros()");
+    wq050_check_1136("wrap", start, 10u);
+}
+
+// (c) A 10 ms stall: exactly one fire at resume, no burst, the grid resumes at 2000 us mean.
+static void test_wq050_stall_no_burst() {
+    test_group("WQ-050: 10 ms stall - one fire at resume (no burst), then the 2000 us grid");
+    wq050_setup(200000u);
+    uint32_t t = 200000u;
+    for (int i = 0; i < 88; i++) { t += 1136u; g_mock_micros = t; motorControlGated(); }   // ~100 ms warm-up
+    const uint32_t seqWarm = driveTickSeq;
+    check(seqWarm > 40u, "setup: the grid ran before the stall (more than 40 fires in 100 ms)");
+    t += 10000u;                                   // the loop was blocked for 10 ms
+    g_mock_micros = t;
+    motorControlGated();
+    check(driveTickSeq == seqWarm + 1u, "stall: exactly one fire on the first pass after 10 ms");
+    const uint32_t tResume = t;
+    t += 1136u; g_mock_micros = t;
+    motorControlGated();
+    check(driveTickSeq == seqWarm + 1u, "stall: no second fire on the next pass (no catch-up burst)");
+    uint32_t fires = 0, lastSeq = driveTickSeq, prevFire = tResume;
+    bool noTwoClose = true;
+    while ((uint32_t)(t - tResume) < 10000u) {
+        t += 1136u; g_mock_micros = t;
+        motorControlGated();
+        if (driveTickSeq != lastSeq) {
+            fires++; lastSeq = driveTickSeq;
+            if ((uint32_t)(t - prevFire) < 1136u) noTwoClose = false;
+            prevFire = t;
+        }
+    }
+    char m[200];
+    snprintf(m, sizeof(m), "stall: %u fires in the 10 ms after the resume pass (the grid gives 3..5; a catch-up burst would fire all missed ticks on consecutive passes)", (unsigned)fires);
+    check(fires >= 3 && fires <= 5, m);
+    check(noTwoClose, "stall: no two fires closer than one loop pass after the resume");
+    const uint32_t tMean0 = t; const uint32_t seqMean0 = driveTickSeq;
+    for (int i = 0; i < 8803; i++) { t += 1136u; g_mock_micros = t; motorControlGated(); }
+    const double mean = (double)(uint32_t)(t - tMean0) / (double)(driveTickSeq - seqMean0);
+    snprintf(m, sizeof(m), "stall: after the resume the mean interval is %.3f us (2000 +/- 1)", mean);
+    check(fabs(mean - 2000.0) < 1.0, m);
+}
+
+// (d) The minimum gap delays a fire without moving the grid.
+static void test_wq050_min_gap_holds_without_moving_grid() {
+    test_group("WQ-050: minimum gap - a pass due < 800 us after the last fire does not fire, grid unmoved");
+    wq050_setup(10000u);
+    // Construct: the grid point has passed (anchor 8000, now 10000) but the last fire was 500 us ago.
+    rl_motor_last     = 8000u;
+    rl_motor_lastFire = 9500u;
+    const uint32_t seq0 = driveTickSeq;
+    g_mock_micros = 10000u; motorControlGated();
+    check(driveTickSeq == seq0 && rl_motor_last == 8000u && vesc.current_calls.empty(),
+          "min gap: due by the grid but 500 us after the last fire - no fire, anchor unchanged");
+    g_mock_micros = 10299u; motorControlGated();
+    check(driveTickSeq == seq0 && rl_motor_last == 8000u, "min gap: 799 us after the last fire - still no fire");
+    g_mock_micros = 10300u; motorControlGated();
+    check(driveTickSeq == seq0 + 1u && vesc.current_calls.size() == 1u,
+          "min gap: exactly 800 us after the last fire - fires (once)");
+    check(rl_motor_last == 10000u && rl_motor_lastFire == 10300u,
+          "min gap: the anchor advanced one period from its scheduled value (8000 -> 10000), not to the late fire time");
+    g_mock_micros = 11999u; motorControlGated();
+    check(driveTickSeq == seq0 + 1u, "min gap: the next grid point (12000) is not early");
+    g_mock_micros = 12000u; motorControlGated();
+    check(driveTickSeq == seq0 + 2u && rl_motor_last == 12000u,
+          "min gap: the next fire is on the unmoved grid point 12000 (the delay did not shift the schedule)");
+}
+
+// (e) One controller step per motorControlGated() fire; direct wrapper calls hold; reset re-arms.
+static void test_wq050_token_one_step_per_fire() {
+    test_group("WQ-050: token - one drive-controller step per motorControlGated() fire, FF off and on");
+    for (int ff = 0; ff < 2; ff++) {
+        Wq050Run r = wq050_run_loop(500000u, 1000000u, 1136u, ff != 0);
+        char m[200];
+        snprintf(m, sizeof(m), "token (FF %s): %zu controller steps, %zu fires, %zu VESC frames - all equal",
+                 ff ? "on" : "off", r.stepCount, r.fireT.size(), r.vescCalls);
+        check(r.stepCount == r.fireT.size() && r.vescCalls == r.fireT.size() && r.fireT.size() > 400, m);
+    }
+    driveFfEnable = (USE_DRIVE_FEEDFORWARD != 0);
+    wq050_setup(500000u);
+    g_mock_micros = 501136u;
+    motorControlGated();                                   // one fire, one step
+    const float held = driveCtrl_heldOut;
+    double xs[DRIVE_CTRL_NSTATES];
+    for (int i = 0; i < DRIVE_CTRL_NSTATES; i++) xs[i] = driveCtrl_x[i];
+    check(held != 0.0f, "token: the fire produced a nonzero output (setup)");
+    bool hold = true;
+    for (int k = 0; k < 50; k++) {
+        g_mock_micros += 7777u;
+        if (youlaController_Drive(0.3f * (float)k) != held) hold = false;
+        motorControl();   // direct call: the same wrapper, no new tick
+    }
+    bool frozen = true;
+    for (int i = 0; i < DRIVE_CTRL_NSTATES; i++) if (driveCtrl_x[i] != xs[i]) frozen = false;
+    check(hold && frozen && driveCtrl_heldOut == held,
+          "token: 100 direct wrapper/motorControl() calls with no new tick hold the output and the state");
+    resetDriveControlState();
+    const uint32_t seq = driveTickSeq;
+    float u = youlaController_Drive(2.0f);
+    check(driveTickSeq == seq && u != 0.0f && driveCtrl_lastSeq == seq,
+          "token: the first call after resetDriveControlState() steps without any new motorControlGated() fire");
+    check(youlaController_Drive(-2.0f) == u, "token: and the second call on the same tick holds");
+}
+
+// (f) One writer per tick: the manual writer and motorControlGated() share one grid.
+static void test_wq050_one_writer_per_tick() {
+    test_group("WQ-050: one motor writer per tick - manual current writer and motorControlGated() share the grid");
+    wq050_setup(300000u);
+    manualMotorMode = MOTOR_TEST_CURRENT;
+    manualMotorCurrent = 1.5f;
+    g_mock_micros = 301136u;
+    const uint32_t seq0 = driveTickSeq;
+    applyManualMotor();
+    check(vesc.current_calls.size() == 1u && vesc.last_current == 1.5f, "writers: the manual writer fired and sent its frame");
+    motorControlGated();
+    check(vesc.current_calls.size() == 1u && driveTickSeq == seq0, "writers: motorControlGated() in the same window did not fire");
+    g_mock_micros += 500u;
+    applyManualMotor(); motorControlGated();
+    check(vesc.current_calls.size() == 1u, "writers: 500 us later (inside the 2000 us window) neither writer fires");
+    g_mock_micros += 1136u;
+    motorControlGated();
+    check(vesc.current_calls.size() == 2u && driveTickSeq == seq0 + 1u,
+          "writers: at the next grid point the drive law fires (one frame)");
+    applyManualMotor();
+    check(vesc.current_calls.size() == 2u, "writers: the manual writer, called after the drive law in the same window, does not fire");
+    // Manual-only fires never advance the drive token, and run on the same 2000 us mean grid.
+    wq050_setup(300000u);
+    manualMotorMode = MOTOR_TEST_CURRENT;
+    manualMotorCurrent = 1.5f;
+    uint32_t t = 300000u; const uint32_t seqM = driveTickSeq;
+    for (int i = 0; i < 8803; i++) { t += 1136u; g_mock_micros = t; applyManualMotor(); }
+    const long calls = (long)vesc.current_calls.size();
+    check(driveTickSeq == seqM, "writers: the manual writer alone never advances driveTickSeq (not a drive-law tick)");
+    char m[160];
+    snprintf(m, sizeof(m), "writers: the manual writer alone sends %ld frames in 10 s (grid: 5000 +/- 1)", calls);
+    check(labs(calls - 5000L) <= 1, m);
+    manualMotorMode = MOTOR_TEST_OFF;
+}
+
+// (h) Byte identity: the wrapper steps the unchanged controller math.
+static void test_wq050_wrapper_matches_controller_vectors() {
+    test_group("WQ-050: drive-law output unchanged - wrapper fed one step per tick equals the replay vectors");
+    reset_test_state();
+    driveFfEnable = false;
+    driveControllerReset();
+    resetDriveControlState();
+    float worst = 0.0f; bool heldOk = true;
+    for (int k = 0; k < DRIVE_REPLAY_SMALL_N; k++) {
+        driveTickSeq++;                                   // one outer tick
+        const float u = youlaController_Drive(DRIVE_REPLAY_SMALL_E[k]);
+        const float again = youlaController_Drive(DRIVE_REPLAY_SMALL_E[k] + 1.0f);   // same tick: hold
+        if (again != u) heldOk = false;
+        const float err = fabsf(u - DRIVE_REPLAY_SMALL_U[k]);
+        if (err > worst) worst = err;
+    }
+    check(worst < DRIVE_REPLAY_SMALL_TOL_A, "replay: the wrapper reproduces DRIVE_REPLAY_SMALL_U within DRIVE_REPLAY_SMALL_TOL_A");
+    check(heldOk, "replay: a second call on the same tick returns the held output for all 200 ticks");
+    static float direct[DRIVE_REPLAY_SMALL_N];
+    driveControllerReset(); resetDriveControlState();
+    for (int k = 0; k < DRIVE_REPLAY_SMALL_N; k++) direct[k] = driveControllerStep(DRIVE_REPLAY_SMALL_E[k]);
+    driveControllerReset(); resetDriveControlState();
+    bool same = true;
+    for (int k = 0; k < DRIVE_REPLAY_SMALL_N; k++) {
+        driveTickSeq++;
+        if (youlaController_Drive(DRIVE_REPLAY_SMALL_E[k]) != direct[k]) same = false;
+        if (driveCtrl_heldOut != direct[k]) same = false;
+    }
+    check(same, "replay: driveCtrl_heldOut equals driveControllerStep() called directly, bit for bit");
+}
+
 int main() {
     printf("teensy_controller.ino — unit tests\n");
     printf("===================================\n");
@@ -29399,6 +29702,15 @@ int main() {
     test_wq055_through_loop();
     test_wq055_status_dump_peeks();
     test_wq055_reset_completeness();
+
+    // WQ-050 Exact Drive Tick: deadline-grid cadence, token and writer discipline (every build).
+    test_wq050_grid_cadence_1136();
+    test_wq050_grid_cadence_wrap();
+    test_wq050_stall_no_burst();
+    test_wq050_min_gap_holds_without_moving_grid();
+    test_wq050_token_one_step_per_fire();
+    test_wq050_one_writer_per_tick();
+    test_wq050_wrapper_matches_controller_vectors();
 
     printf("\n===================================\n");
     printf("Results: %d passed, %d failed\n", g_tests_passed, g_tests_failed);
