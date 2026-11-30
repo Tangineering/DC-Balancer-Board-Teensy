@@ -737,6 +737,9 @@ def test_match_frontier_resolves_the_ftp75c_tuple_on_its_three_legs():
     assert ec.match_frontier({"ems-ftp75c-socband", "ems-ftp75c-dp"}) is None
 
 
+# WQ-058: the figure needs numpy + matplotlib like every other figure test here;
+# the mark was missing since 7afe6f7, so the stdlib interpreter failed it.
+@needs_plot
 def test_regret_figure_is_rendered_and_referenced_as_figure_three(tmp_path):
     """The lambda-free deviation figure: one bar per solved leg, the bound
     leg's own deviation as the floor, the table beneath; Figure N.3 in the

@@ -16,10 +16,21 @@ Covers:
       rms, and no comparable peak at an unrelated order.
   (c) a window that contains a fault flag is dropped.
 """
+import importlib.util
 import sys
 from pathlib import Path
 
-import numpy as np
+# WQ-058: under pytest on the stdlib interpreter this module failed COLLECTION
+# (no numpy).  Skip it cleanly there; run directly it still needs numpy + scipy.
+_UNDER_PYTEST = "pytest" in sys.modules
+try:
+    import numpy as np
+    import scipy  # noqa: F401  (rail_spectral.py imports scipy.signal/stats)
+except ImportError:
+    if not _UNDER_PYTEST:
+        raise
+    import pytest
+    pytest.skip("rail_spectral needs numpy + scipy", allow_module_level=True)
 
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent
@@ -31,7 +42,16 @@ import tempfile  # noqa: E402
 
 import decode_benchlog as D  # noqa: E402
 import make_test_blg as M  # noqa: E402
-import rail_spectral as RS  # noqa: E402
+# WQ-058: load the MODULE by file path.  Under pytest's default "prepend"
+# import mode this file is imported as `rail_spectral.test_rail_spectral`
+# (tools/rail_spectral/ has an __init__.py), so the empty PACKAGE is already in
+# sys.modules as `rail_spectral` and a plain `import rail_spectral` returned it
+# - every test then died on "module 'rail_spectral' has no attribute ..."
+# (since 9bc4c41).  The path ordering above only covers the direct-run case.
+_spec = importlib.util.spec_from_file_location("rail_spectral_module",
+                                               HERE / "rail_spectral.py")
+RS = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(RS)
 from blg_arrays import load_blg  # noqa: E402
 
 PASS = FAIL = 0
@@ -44,6 +64,9 @@ def check(cond, msg):
     else:
         FAIL += 1
         print(f"FAIL: {msg}")
+        # WQ-058: under pytest a failed check must fail the test; the counter
+        # alone made every pytest run of this file vacuous.
+        assert not _UNDER_PYTEST, msg
 
 
 def compare_with_decoder(label, blob):
