@@ -41,11 +41,11 @@ updated: 2026-11-30
 | WQ-002 | Minority Share Bench Gates | Run the fw v28 share ladder and the CAL-6 dropout sweep on the bench | P1 | M | blocked:owner-machine | — | bench |
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
-| WQ-004 | Delayed Reference Check | Verify the feedforward delayed reference against the real velocity estimator | P1 | M | queued | — | firmware |
-| WQ-007 | Feedforward Constant Generation | Generate the feedforward constants into drive_controller_coeffs.h | P1 | M | queued | — | tooling |
-| WQ-052 | Look-Ahead Command Packet | Parse the 33-byte look-ahead command packet beside the 22-byte packet | P1 | M | queued | — | firmware |
-| WQ-053 | Look-Ahead Signal Table | Revise the signal table for the 50 Hz look-ahead chain and the 33-byte packet | P1 | M | queued | WQ-052 | pi |
-| WQ-050 | Exact Drive Tick | Make the drive-law and shaper tick exactly 2 ms on hardware | P1 | L | queued | — | firmware |
+| WQ-004 | Delayed Reference Check | Verify the feedforward delayed reference against the real velocity estimator | P1 | M | claimed:round-20261130-1 | — | firmware |
+| WQ-007 | Feedforward Constant Generation | Generate the feedforward constants into drive_controller_coeffs.h | P1 | M | claimed:round-20261130-1 | — | tooling |
+| WQ-052 | Look-Ahead Command Packet | Parse the 33-byte look-ahead command packet beside the 22-byte packet | P1 | M | claimed:round-20261130-1 | — | firmware |
+| WQ-053 | Look-Ahead Signal Table | Revise the signal table for the 50 Hz look-ahead chain and the 33-byte packet | P1 | M | claimed:round-20261130-1 | WQ-052 | pi |
+| WQ-050 | Exact Drive Tick | Make the drive-law and shaper tick exactly 2 ms on hardware | P1 | L | claimed:round-20261130-1 | — | firmware |
 | WQ-008 | Drive Feedforward Firmware | Ship the FFL-18 look-ahead feedforward as fw v39 | P1 | L | queued | WQ-004, WQ-007, WQ-052, WQ-053, WQ-050 | firmware |
 | WQ-005 | BLG Version 10 | Define and ship the interim BLG v10 record in fw v39 | P1 | L | queued | WQ-008 | firmware |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | WQ-008 | firmware |
@@ -59,7 +59,7 @@ updated: 2026-11-30
 | WQ-014 | Regen Node Diagnostics | Run the V_rgn node lab plan to locate the 0.85x sink | P2 | S | blocked:owner-machine | — | bench |
 | WQ-015 | Droop Block Measurement | Measure the AD5443/OPA197 droop block with a DMM | P2 | S | blocked:owner-machine | — | bench |
 | WQ-045 | HIL Purge Scenarios | Add HIL scenarios that cover purge behaviour combinations | P2 | M | queued | WQ-044 | hil |
-| WQ-056 | EMS Tooling Mass Resolve | Re-solve the EMS tables and HIL hydrogen bands at the as-built mass | P2 | M | queued | — | tooling |
+| WQ-056 | EMS Tooling Mass Resolve | Re-solve the EMS tables and HIL hydrogen bands at the as-built mass | P2 | M | claimed:round-20261130-1 | — | tooling |
 | WQ-016 | Survivor Blanking Onset | Measure RT1987 conduction onset against the 30 ms survivor blanking | P3 | S | blocked:owner-machine | — | bench |
 | WQ-017 | Share Cut Latency Bench | Measure the share-staircase FC cut latency from a bench log | P3 | S | blocked:owner-machine | — | bench |
 | WQ-018 | Asymmetry Share Sweep | Run the open-loop share sweep above 0.60 A and re-test the +8.1 % residual | P3 | M | blocked:owner-machine | — | bench |
@@ -285,7 +285,7 @@ separately.
 
 ### WQ-050 Exact Drive Tick — Make the drive-law and shaper tick exactly 2 ms on hardware
 
-- **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
+- **Status:** claimed:round-20261130-1 · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
 - **Added:** 2026-11-25 by orchestration session (thesis hand-off intake; thesis D-549 Exact Drive Tick, FW-0a) · **Updated:** 2026-11-25 by orchestration session (D-129 Loop Measurement On Fw39: lands after fw v39; no longer blocks WQ-051) · **Updated:** 2026-11-25 by orchestration session (D-132 Exact Tick In Fw39: part of fw v39; no longer waits for WQ-049; blocks WQ-008 and WQ-049)
 - **Depends on:** — · **Blocks:** WQ-008, WQ-049
 
@@ -320,7 +320,7 @@ Share Noise Firmware Actions) touches the same scheduling code.
 
 ### WQ-004 Delayed Reference Check — Verify the feedforward delayed reference against the real velocity estimator
 
-- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
+- **Status:** claimed:round-20261130-1 · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
 - **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-4) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119)
 - **Depends on:** — · **Blocks:** WQ-008
 
@@ -451,7 +451,7 @@ the record size in `docs/firmware-versions.md`.
 
 ### WQ-007 Feedforward Constant Generation — Generate the feedforward constants into drive_controller_coeffs.h
 
-- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** tooling · **Env:** any
+- **Status:** claimed:round-20261130-1 · **Priority:** P1 · **Size:** M · **Track:** tooling · **Env:** any
 - **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-5) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: mass from `plant_mimo.py`, depends on WQ-051) · **Updated:** 2026-11-30 by orchestration session (owner-review intake, Review 1/2: D-138 Feedforward Matches Modeling; WQ-047 archived; the section 8 re-read to current thesis main is now this item's first scope step)
 - **Depends on:** — (WQ-047, archived) · **Blocks:** WQ-008
 
@@ -490,7 +490,7 @@ completion entry.
 
 ### WQ-052 Look-Ahead Command Packet — Parse the 33-byte look-ahead command packet beside the 22-byte packet
 
-- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
+- **Status:** claimed:round-20261130-1 · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
 - **Added:** 2026-11-25 by orchestration session (thesis hand-off intake; thesis D-532 Look-Ahead Packet Layout, FW-2) · **Updated:** 2026-11-30 by orchestration session (D-140 Signal Table Pi Hand-Off: the Pi lockstep for the 33-byte packet is the signal-table revision of WQ-053 Look-Ahead Signal Table, which reads this item's parse code and tests; write no Pi change request)
 - **Depends on:** — · **Blocks:** WQ-008
 
@@ -524,7 +524,7 @@ counts.
 
 ### WQ-053 Look-Ahead Signal Table — Revise the signal table for the 50 Hz look-ahead chain and the 33-byte packet
 
-- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** pi · **Env:** any
+- **Status:** claimed:round-20261130-1 · **Priority:** P1 · **Size:** M · **Track:** pi · **Env:** any
 - **Added:** 2026-11-25 by orchestration session (thesis hand-off intake; thesis D-545, D-546, D-547, D-551, D-518; FW-4, FW-5) · **Updated:** 2026-11-30 by orchestration session (D-140 Signal Table Pi Hand-Off: the deliverable is a new signal-table revision, not a `.md` change request against the deployed package; name changed from "Pi Look-Ahead Change Request" and title from "Write the Pi change request for the 50 Hz look-ahead chain and smoothed cycle"; no longer depends on WQ-012 Deployed Pi Package; now depends on WQ-052 Look-Ahead Command Packet for the implemented offsets)
 - **Depends on:** WQ-052 · **Blocks:** WQ-008 (flash only)
 
@@ -1322,7 +1322,7 @@ which WQ-023 HIL Tooling Housekeeping owns. The fifth, `test_hil_ems_comparison`
 
 ### WQ-056 EMS Tooling Mass Resolve — Re-solve the EMS tables and HIL hydrogen bands at the as-built mass
 
-- **Status:** queued · **Priority:** P2 · **Size:** M · **Track:** tooling · **Env:** any
+- **Status:** claimed:round-20261130-1 · **Priority:** P2 · **Size:** M · **Track:** tooling · **Env:** any
 - **Added:** 2026-11-25 by orchestration session (round-20261125-1, WQ-051 Drive Law Mass Resynthesis follow-up) · **Updated:** 2026-11-30 by orchestration session (owner-review intake, Review 1/2: Q-27 answered by D-135 EMS Mass Era, option (b); unblocked)
 - **Depends on:** — · **Blocks:** —
 
