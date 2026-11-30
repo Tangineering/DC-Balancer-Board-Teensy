@@ -3637,7 +3637,8 @@ V_batt (pack side of the fused bridge link, r6, D-125 D-BT-SQ Bridged). (**Super
    REG3B read taken at least T_VBAT after the edge (<= 44 ms). If criterion (b) holds, FR-51 sets the fault instead of
    `chgFull`. A healthy termination at ITERM leaves V_batt within 200 mA x 47 mOhm = 9 mV of REG3B.
 5. **Action.** When criterion (a) holds for 100 ms (at least four fresh conversions), or criterion (b) holds on one fresh
-   read, drop P5, set `chg_flags.bat_path_fault` and refuse charging until Idle. The worst-case latency of criterion (a)
+   read, drop P5, set `chg_flags.bat_path_fault` and refuse charging until a later ACK from 0x6B taken under the
+   Idle-probe conditions (every charger path LOW, V_chg below 3 V; D-133). The worst-case latency of criterion (a)
    is T_VBAT + 6 ms + 20 ms + 100 ms = 150 ms.
 6. **Published blind band.** Criterion (a) alone is blind for a pack OCV above VREG - `CHG_VBAT_AGREE_V` (8.20 V at
    VREG 8.40 V and 0.20 V; 8.12 V at the interim 8.32 V). Criterion (b) narrows the band to OCV above
