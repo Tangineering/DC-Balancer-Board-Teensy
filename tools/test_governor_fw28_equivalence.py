@@ -1148,6 +1148,20 @@ def test_port_matches_firmware(harness, name, builder):
             % (name, max(code_deltas), n_code_rows))
 
 
+# WQ-058 Tools Test Triage: the FIRMWARE moved by design, the port did not.
+# fw v29 (a5d4cec, "the Youla share controller's authority span follows the
+# command") bounds the controller output to [DROOP_R_MIN, DROOP_R_MAX] for an
+# in-band command, so this case's in-band 0.15 reference no longer walks the
+# ratio out of band and the firmware never cuts FC (fw=0 of 3000 ticks).
+# governor_model._youla_step() still uses the fw v3-v28 [0, 1] span and cuts on
+# 2652 ticks.  Measured with this file's own case against harnesses built from
+# a5d4cec^ (fw_cut 2652 = port_cut 2652) and a5d4cec (fw_cut 0, port_cut 2652).
+# Mirroring the span in the port is I-16 Share Span Tools Mirror, parked under
+# D-115 HIL Campaign Hold Rule, so the case is an expected failure until I-16
+# lands; strict, so the I-16 change that makes it pass must remove this mark.
+@pytest.mark.xfail(strict=True, reason=(
+    "fw v29 (a5d4cec) share span follows the command; governor_model keeps "
+    "the fw v28 [0, 1] span until I-16 Share Span Tools Mirror (parked, D-115)"))
 def test_the_closed_loop_trajectory_matches_at_the_greedy_operating_point(harness):
     """FIDELITY BOUNDARY 1, CLOSED (0f-1, 2026-09-09).
 

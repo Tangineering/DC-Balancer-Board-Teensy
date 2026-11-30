@@ -118,7 +118,7 @@ def test_repo_header_parses_to_a_four_state_two_ms_law():
 def test_repo_header_values_match_the_raw_text():
     """Cross-check the parse against an independent read of the header: DD and
     the first CD entry as written in the file."""
-    with open(dr.DRIVE_COEFF_HEADER) as fh:
+    with open(dr.DRIVE_COEFF_HEADER, encoding="utf-8") as fh:
         src = fh.read()
     c = dr.repo_drive_coeffs()
     m = re.search(r"DRIVE_CTRL_DD\s*=\s*([-0-9.eE+]+)f?", src)
@@ -611,7 +611,7 @@ def test_step_metrics_instant_settle_is_zero():
 # ─────────────────────────────────────────────────────────────────────────
 
 def test_drive_ripple_imports_nothing_outside_the_stdlib():
-    with open(os.path.join(HERE, "drive_ripple.py")) as fh:
+    with open(os.path.join(HERE, "drive_ripple.py"), encoding="utf-8") as fh:
         tree = ast.parse(fh.read())
     mods = set()
     for node in ast.walk(tree):
@@ -634,7 +634,7 @@ def test_hil_plant_sim_imports_drive_ripple_as_a_module_not_by_name():
                  "HIL_LOOP_DELAY_BAND_S", "PREDICTION_TOL_FRAC",
                  "V_SP_ZERO_THRESH_MPS", "DRIVE_COEFF_HEADER"):
         assert not hasattr(hil, name), name
-    with open(os.path.join(HERE, "hil_plant_sim.py")) as fh:
+    with open(os.path.join(HERE, "hil_plant_sim.py"), encoding="utf-8") as fh:
         tree = ast.parse(fh.read())
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):

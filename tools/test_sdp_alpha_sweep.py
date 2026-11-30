@@ -1004,8 +1004,20 @@ def _derive_simulated_header(electrical_hifi):
     else_at = block.index("else:", if_replay)
     block = block[:if_replay] + block[else_at + len("else:"):]
 
+    # WQ-058: the drive-ripple pair `v_true` / `fly_theta` (05a41fb,
+    # 2026-11-04) is appended only under `if not replay and plant.ripple_cfg:`,
+    # a SCENARIO-registry key that no sweep walk sets (it is not an
+    # --electrical choice), so it is never part of the header this module's
+    # walks reproduce.  The parser read it unconditionally and the exact-match
+    # test below failed with "Left contains 2 more items, first extra item:
+    # 'v_true'".  Drop the pair, and assert the guard is still where this
+    # parser expects it so a future unconditional append is not hidden.
+    assert "plant.ripple_cfg" in block, (
+        "the v_true/fly_theta guard moved; re-derive this parser")
     cols = []
     for line in block.splitlines():
+        if '"v_true"' in line or '"fly_theta"' in line:
+            continue  # drive-ripple-scenario-only branch (plant.ripple_cfg)
         if not electrical_hifi and ('"elec_substep_hz"' in line
                                     or '"elec_events"' in line):
             continue  # electrical-is-not-None-only branch
