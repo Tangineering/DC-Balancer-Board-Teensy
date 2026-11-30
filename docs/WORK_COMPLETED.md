@@ -35,6 +35,26 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-052 Look-Ahead Command Packet — Parse the 33-byte look-ahead command packet beside the 22-byte packet
+
+- **Closed:** 2026-11-30 · **Outcome:** done-with-deviations
+- **Executed by:** execution agent on Opus · **Round:** round-20261130-1
+- **Commits / PR:** 6a47913 (WQ-052: parse the 33-byte look-ahead command packet beside the 22-byte packet), merged in 655f041
+
+**What was done.** `receiveCommands()` now dispatches by datagram length: 22 B command, 33 B look-ahead command (`PI_CMD_LA_SIZE`), 40 B HIL injection; every other length is dropped unread. `processPiCommandPacket(int len)` parses the 33-byte layout of thesis D-532 (bytes 0-20 as the 22-byte packet; offset 21 `uint8` N = 2; 22 `uint16` frame index; 24 and 28 `float32` setpoints of frames j + 1 and j + 2; 32 XOR of bytes 1-31) into `driveFfLa_next[2]`, `driveFfLa_count`, `driveFfLa_frame` and `driveFfLa_micros`; no control path reads them yet. A 22-byte packet sets the count to 0 and advances the frame index. `PI_CMD_PROTOCOL_VERSION` 2 (command side only; telemetry stays v4 / 58 B). PLAN.md block "6b-WQ-052", ledger row "38 rev (WQ-052)", `.ino` changelog block, seven `test_la_cmd_*` groups in `test/test_main.cpp`.
+
+**Why.** The FFL-18 look-ahead feedforward (WQ-008 Drive Feedforward Firmware) needs the setpoints of the next two 20 ms frames (thesis D-532 Look-Ahead Packet Layout, `FF_RIPPLE_FIRMWARE_HANDOFF.md` section 6.2).
+
+**Deviations.** (1) The 22-byte checksum loop `for (int i = 1; i < 21; i++)` is kept verbatim in a length branch instead of the hand-off's general `i < len - 1`, because `tools/test_pi_bridge_v4.py::test_firmware_anchors_still_hold` pins that text; behaviour is identical. (2) `PI_CMD_PROTOCOL_VERSION` 2 is a compile-time constant only; the D-532 layout has no version byte, and length is the only wire discriminator. (3) The parse follows the hand-off exactly, including the boot value `driveFfLa_frame = 0xFFFF`, so a first 33-byte packet carrying frame 65535 reads as a repeat with arrival time 0; nothing resets the `driveFfLa_*` globals outside the host tests. Both are handed to WQ-008 Drive Feedforward Firmware (Updated line). (4) The protocol memory note was proposed as text; the orchestrator wrote it.
+
+**Verification.** Orchestrator re-run on main at 655f041 (MSYS2 UCRT64 g++, Makefile flags, fresh binaries, no compiler output): `run_tests` 5478 passed, 0 failed (was 5415); `run_tests_bench` 325 passed, 0 failed; `run_tests_hil` 5776 passed, 0 failed (was 5712); `run_tests_encoder` 51 passed, 0 failed. Agent ran the `.ino`-reading tools suites: test_pi_bridge_v4 24 passed, test_hil_plant_sim 809 passed / 34 skipped, test_hil_replay_suite 219 passed, test_governor_model 97 passed / 1 skipped; `test_governor_fw28_equivalence::test_the_closed_loop_trajectory_matches_at_the_greedy_operating_point` fails identically with the change stashed (pre-existing). Not run: a Teensy compile, the HIL rig, the Pi.
+
+**Follow-ups.** The look-ahead first-frame seed and reset rule: WQ-008 scope (Updated line). The 33-byte layout reaches the Pi through WQ-053 Look-Ahead Signal Table (D-140 Signal Table Pi Hand-Off). `tools/test_pi_bridge_v4.py` mirrors only the 22-byte anchors, and `docs/HIL_MODE.md` still says "22-byte command" only: both are small notes for the next edit of those files.
+
+---
+
+---
+
 ### WQ-047 Feedforward Model Reconciliation — Reconcile the feedforward with the thesis modeling repository
 
 - **Closed:** 2026-11-30 · **Outcome:** done-with-deviations
