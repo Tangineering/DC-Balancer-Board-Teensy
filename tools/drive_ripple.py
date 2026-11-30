@@ -126,6 +126,11 @@ HIL_LOOP_DELAY_BAND_S = (0.0, 3.0e-3)
 # time-scales the law (C evaluated at e^{j w Ts_eff}, ZOH Ts_eff/2).  The band
 # is [2.0, 2.1] ms - a 100 us mean overrun, the order of one loop() iteration
 # carrying a UDP drain; TODO(calibrate) against a BLG t_us census.
+# Since WQ-050 Exact Drive Tick (fw v38 revision, ships in fw v39) the text above is
+# historical: the motor gate is a deadline grid (deadlineDue(), anchor + 2000 us per
+# fire) and the inner gate is a once-per-tick token, so the hardware MEAN period is
+# exactly 2000 us on a 1136 / 2272 us interval mix; the 1 ms HIL loop fires every
+# 2000 us under either gate, so the band still holds.
 DRIVE_TS_EFF_BAND_S = (2.0e-3, 2.1e-3)
 
 # ─────────────────────────────────────────────────────────────────────────────

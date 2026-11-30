@@ -8130,7 +8130,8 @@ FAULT_EXPECTATIONS["pi-silence"] = {
 #     step-before-send lead cancels, plus a late-loop() tick): <= 4.1 % on
 #     the fw v35 law, <= 1.4 % on the fw v37 law.
 #   * the board's effective drive-law period, 2.0-2.1 ms (rateLimitDue()
-#     re-arms from `now`, .ino:3723): <= 1.1 % alone; the latency x period
+#     re-arms from `now`, .ino:3723; since WQ-050 a deadline grid with an
+#     exact 2000 us mean, so the band still holds): <= 1.1 % alone; the latency x period
 #     grid together stays <= 4.1 % (the two partly cancel).
 #   * predictor vs a tick-exact closed-loop simulation of the same Hanus
 #     recursion on the same mechanics: <= 0.022 % (both laws, both hooks,

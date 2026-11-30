@@ -29,7 +29,7 @@ How to use it:
   owner. Rules in `work-queue-add`, "Field rules".
 
 ```yaml
-next_id: WQ-058
+next_id: WQ-059
 updated: 2026-11-30
 ```
 
@@ -54,7 +54,7 @@ updated: 2026-11-30
 | WQ-014 | Regen Node Diagnostics | Run the V_rgn node lab plan to locate the 0.85x sink | P2 | S | blocked:owner-machine | — | bench |
 | WQ-015 | Droop Block Measurement | Measure the AD5443/OPA197 droop block with a DMM | P2 | S | blocked:owner-machine | — | bench |
 | WQ-045 | HIL Purge Scenarios | Add HIL scenarios that cover purge behaviour combinations | P2 | M | queued | WQ-044 | hil |
-| WQ-056 | EMS Tooling Mass Resolve | Re-solve the EMS tables and HIL hydrogen bands at the as-built mass | P2 | M | claimed:round-20261130-1 | — | tooling |
+| WQ-058 | Tools Test Triage | Triage the pre-existing tools pytest failures to a clean or documented baseline | P2 | M | queued | — | tooling |
 | WQ-016 | Survivor Blanking Onset | Measure RT1987 conduction onset against the 30 ms survivor blanking | P3 | S | blocked:owner-machine | — | bench |
 | WQ-017 | Share Cut Latency Bench | Measure the share-staircase FC cut latency from a bench log | P3 | S | blocked:owner-machine | — | bench |
 | WQ-018 | Asymmetry Share Sweep | Run the open-loop share sweep above 0.60 A and re-test the +8.1 % residual | P3 | M | blocked:owner-machine | — | bench |
@@ -1127,50 +1127,6 @@ which WQ-023 HIL Tooling Housekeeping owns. The fifth, `test_hil_ems_comparison`
 
 ---
 
-### WQ-056 EMS Tooling Mass Resolve — Re-solve the EMS tables and HIL hydrogen bands at the as-built mass
-
-- **Status:** claimed:round-20261130-1 · **Priority:** P2 · **Size:** M · **Track:** tooling · **Env:** any
-- **Added:** 2026-11-25 by orchestration session (round-20261125-1, WQ-051 Drive Law Mass Resynthesis follow-up) · **Updated:** 2026-11-30 by orchestration session (owner-review intake, Review 1/2: Q-27 answered by D-135 EMS Mass Era, option (b); unblocked)
-- **Depends on:** — · **Blocks:** —
-
-**Context.** WQ-051 moved the plant mass `M_EFF` to 3.54873559723 kg (`tools/hil_plant_sim.py:335`,
-`controller_design_MIMO/plant_mimo.py`). At that mass eight EMS/DP tests failed, because `gen_dp_ems_table`,
-`ems_walk` and `mpc_ems` drew the demand force from `hil_plant_sim.M_EFF` (for example a regen-charge figure 1.18734
-against the pinned 1.1729, the ftp75c demand 4.292 against 4.276, and the byte-for-byte regeneration of the archived
-tables). The orchestrator pinned the EMS demand force to an era constant instead: `EMS_DEMAND_M_EFF_KG = 3.5`
-(`tools/hil_plant_sim.py:345`), read by `derive_regen_windows()` (`:3640`), `gen_dp_ems_table.build_demand()`
-(`tools/gen_dp_ems_table.py:1007-1009`) and the `mpc_ems` stage demand (`tools/mpc_ems.py:1089`, `:1097`). The
-plant's `Plant.step()` runs at the new mass. The three tables in `tools/dp_tables/`, the SDP policies and the HIL
-hydrogen bands therefore stay on the 3.5 kg era while the simulated plant does not. One residual is not pinned: the
-`scaled-air-matched` drag mode's `K_AIR_MATCHED` (`tools/hil_plant_sim.py:437`, comment still "0.0133300") derives
-from the plant mass and moved to 0.0135156. The EMS rework and the HIL suite are on hold (CLAUDE.md addendum
-2026-09-16).
-
-**Decision.** D-135 EMS Mass Era (Ricky, 2026-11-30) answers Q-27 with option (b): "Use the reconciled effective mass
-everywhere". `K_AIR_MATCHED` follows the plant mass (thesis `modeling/docs/R001_FIRMWARE_HANDOFF.md` section 2: 0.0133300
-to 0.0135156 N/(m/s)^2); under thesis D-26 the air-drag term stays a selectable scenario option. D-115 HIL Campaign Hold
-Rule still holds the HIL suite itself; this item re-solves the tooling only. D-136 Test Re-pin Rule applies to the
-re-pinned tests. The options were: (a) keep the 3.5 kg EMS era until the EMS rework resumes (this item
-waits); (b) re-solve now: retire `EMS_DEMAND_M_EFF_KG`, regenerate `tools/dp_tables/` and the SDP policies at the new
-mass, re-pin the eight tests and re-derive the suite's hydrogen bands; (c) pin the HIL plant itself back to 3.5 kg for
-EMS campaigns. Each choice is reversible; (b) moves every hydrogen band.
-
-**Scope.** (Option (b), ruled by D-135.)
-- Retire `EMS_DEMAND_M_EFF_KG` and its readers (one commit); include the `K_AIR_MATCHED` dependence and correct its
-  comment.
-- Regenerate `tools/dp_tables/` with `gen_dp_ems_table.py` (era-fingerprint the new tables as the repo does for the
-  H-20 era), re-solve the SDP policies the frontier uses, re-pin the eight tests from measurement (never by widening a
-  tolerance), and re-derive the suite bands in `tools/run_hil_suite.py` from the new walks.
-- Out of scope: the drive law (WQ-051, archived); a HIL campaign (owner-machine, after this item).
-
-**Acceptance.** The full tools pytest (miniforge, `--ignore=tools/test_figures.py`) shows no new failure against the
-three pre-existing ones; no reader of the 3.5 kg era constant remains; the regenerated tables carry a mass fingerprint.
-
-**Verification.** Record the pytest counts, the table fingerprints and every re-pinned value with its old and new
-figure.
-
----
-
 ### WQ-057 MIMO Synthesis Gamma Abort — Make synthesize_mimo_controller.py complete again
 
 - **Status:** queued · **Priority:** P3 · **Size:** M · **Track:** tooling · **Env:** any
@@ -1199,11 +1155,48 @@ outputs are committed; the cause is stated with the commit that introduced it.
 
 ---
 
+### WQ-058 Tools Test Triage — Triage the pre-existing tools pytest failures to a clean or documented baseline
+
+- **Status:** queued · **Priority:** P2 · **Size:** M · **Track:** tooling · **Env:** any
+- **Added:** 2026-11-30 by orchestration session (round-20261130-1, WQ-056 EMS Tooling Mass Resolve follow-up)
+- **Depends on:** — · **Blocks:** —
+
+**Context.** WQ-056 EMS Tooling Mass Resolve took a tools pytest baseline at `33af39d` and found more failures than the
+"three pre-existing" its item assumed. Miniforge (`C:/Users/ricky/miniforge3/python.exe -m pytest tools/
+--ignore=tools/test_figures.py`): "8 failed, 3411 passed, 18 skipped, 2 xfailed, 1 error". Stdlib
+(`.venv_hil/Scripts/python.exe -m pytest tools/ --ignore=tools/test_figures.py`): "5 failed, 2654 passed, 97 skipped, 1
+xfailed, 2 errors". All reproduce in isolation and none is EMS-related: three `rail_spectral` tests (and a stdlib
+collection error there); `test_dp_results_db::test_every_stored_record_is_still_reachable_by_its_own_key` (75 vs 101,
+known since the 2026-11-04 addendum); two `test_drive_ripple` failures from reading `tools/*.py` with the cp1252 default
+(they pass with `PYTHONUTF8=1`); `test_governor_fw28_equivalence::test_the_closed_loop_trajectory_matches_at_the_greedy_operating_point`;
+`test_sdp_alpha_sweep::test_hil_csv_columns...`; `test_hil_ems_comparison::test_regret_figure...` (stdlib); a collection
+error in `tools/pcb/corridor_route/smd_ban_test.py` (no `shapely`). Known wall-clock flakes
+(`test_the_search_width_reads_no_clock`, `test_transition_roll_slices_and_completes`) fire under load and pass alone. A
+red baseline hides new regressions: every round has to diff failure sets by hand.
+
+**Scope.**
+- For each failure, find the cause and the commit that introduced it, then either fix it (a test or tool defect), mark it
+  `xfail` / `skipif` with the reason and the condition (a missing optional dependency, a gitignored local artifact), or
+  re-pin it from measurement (D-136 Test Re-pin Rule; never widen a tolerance to hide a change).
+- Fix the cp1252 reads in `tools/test_drive_ripple.py` by opening files with `encoding="utf-8"`.
+- Exclude or guard the `tools/pcb/` collection so the tools suite does not need `shapely`.
+- Record the resulting baseline (both interpreters) in the completion entry.
+- Out of scope: firmware and `test/`; the HIL campaign (D-115); EMS table or band changes (WQ-056, archived).
+
+**Acceptance.** Both tools suites run with 0 failures and 0 collection errors, apart from failures that are explicitly
+`xfail` with a stated reason; each change names its cause.
+
+**Verification.** Run both suites twice (once alone, to separate the wall-clock flakes); record the counts and the
+per-failure disposition table in the completion entry.
+
+---
+
 ## Parking lot
 
 Ideas noted but not yet turned into items (an exploratory session may
 promote one with `work-queue-add`):
 
+- **D16 Lever Mass Rewalk** (2026-11-30, from WQ-056): the walked H-20 lever constants `EMS_LEVER_H20_WALK_*` in `tools/sdp_ems_solver.py` re-walk at the as-built mass to L_share 0.5671181 (-60 ppm) and L_chg(0.88) 0.3810448 (+8 ppm), inside their +/- 2 % spread, so they were held; the measured-era charge lever was not re-walked. Promote if the EMS rework needs the levers at ppm precision.
 - **Charger Sim Mass Literal** (2026-11-25, from WQ-051): `hardware/charger_evm_r8/sim/regen_nocut/run.py` hard-codes `M_EFF = 3.5`; align it with the as-built 3.54873559723 kg or record it as an era value when the charger sim is next run.
 - FW-6 HIL PiCommander Frame Send (2026-11-25, thesis hand-off intake): `tools/hil_plant_sim.py` `PiCommander` must send
   one 33-byte look-ahead frame per 20 ms for WQ-003 Feedforward HIL Legs (`FIRMWARE_HANDOFF_PLAN.md` Table 2, FW-6).

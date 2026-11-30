@@ -35,6 +35,26 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-056 EMS Tooling Mass Resolve — Re-solve the EMS tables and HIL hydrogen bands at the as-built mass
+
+- **Closed:** 2026-11-30 · **Outcome:** done-with-deviations
+- **Executed by:** execution agent on Opus · **Round:** round-20261130-1
+- **Commits / PR:** 29a0dcd (retire EMS_DEMAND_M_EFF_KG; the EMS demand reads M_EFF), d820915 (regenerate the DP tables at 3.54873559723 kg; re-pin the mass-era tests), c167deb (re-derive the suite hydrogen bands), merged in 9477d39; the `tools/drive_ripple.py` / `tools/run_hil_suite.py` WQ-050 rationale comments in the archive commit
+
+**What was done.** `EMS_DEMAND_M_EFF_KG` is retired: `hil_plant_sim.derive_regen_windows()`, `gen_dp_ems_table.build_demand()` and the `mpc_ems` stage demand read `M_EFF` (3.54873559723 kg), and the `K_AIR_MATCHED` comment says 0.0135156. The mass era is fingerprinted like the H-20 era: a `# m_eff_kg:` header line in every DP table, a refusal in `DpReplayStrategy.bind_scenario()` for a table without it or with another mass, and an optional `m_eff_kg` key field in `dp_results_db` (absent means the 3.5 kg era). The three tables in `tools/dp_tables/` were regenerated from their own header commands. All 23 EMS legs were re-walked and the bands in `tools/run_hil_suite.py` re-derived (a mass-era column block separates the corrected-loop, HEAD 3.5 kg and 3.5487 kg walks); `docs/HIL_PLANT.md` section 12 records the era.
+
+**Why.** D-135 EMS Mass Era (Ricky, 2026-11-30): "Use the reconciled effective mass everywhere"; WQ-051 had moved the plant to the as-built mass while the EMS demand stayed pinned to 3.5 kg.
+
+**Deviations.** (1) The SDP policies were not re-solved into new files: `sdp_ems_solver.py` takes no mass input, and re-solving the v6 command line at the new mass gives a policy identical in every leaf, so `sdp_policy_v6.json` is unchanged. (2) The walked H-20 lever constants (D16) are held: they re-walk to L_share 0.5671181 (-60 ppm) and L_chg(0.88) 0.3810448 (+8 ppm), inside their +/- 2 % spread; `EMS_EQ_H2_LAMBDA_SOC_PER_G` stays 0.4673; the measured-era charge lever was not re-walked (parking lot). (3) The six MPC `walk_h2` values and the `ems-ftp75-sdp` band moved by more than the mass explains: their recorded walks predated the `8aeafb4` terminal price and the D-9 rebind to sdp-v6 (a re-walk at `f6c52a6` reproduces the recorded `ems-mpc` 0.0118067 exactly); the column block separates the two effects. (4) The tools baseline has more than the item's "three pre-existing" failures (listed under Verification); none is EMS-related; triage is WQ-058 Tools Test Triage.
+
+**Verification.** The mass moves each walked hydrogen total by at most 0.134 % and each DP-predicted total by under 0.002 % (`h2_g_physical` 0.0129102623 -> 0.0129101988, 0.0484692184 -> 0.0484689339, 0.0144910627 -> 0.0144912384). Table sha256: ems-dp-replay 25c833cd -> f53e76c4, ems-ftp75-dp f8556228 -> 0bea54c1, ems-ftp75c-dp d2bc1adc -> 14c3882c. Re-pins from measurement (D-136): ftp75c regen credit 1.1729 -> 1.1873 C; ftp75c demand p_dem max 4.276 -> 4.292 W, i_total max 0.271 -> 0.272 A; the lambda backward-pass and MPC coarsening pins; the MPC `walk_h2` bands (for example `ems-mpc` 0.0118067 -> 0.0099245, `ems-ftp75-mpc` 0.0522491 -> 0.0476619) and the sdpftp band (2.61e-2, 4.36e-2) -> (2.62e-2, 4.37e-2). Agent: miniforge baseline at 33af39d "8 failed, 3411 passed, 18 skipped, 2 xfailed, 1 error", after "9 failed, 3412 passed" (the extra failure is the known wall-clock flake `test_transition_roll_slices_and_completes`, which passes alone); stdlib baseline "5 failed, 2654 passed", after "5 failed, 2656 passed", same failure set. Orchestrator re-run on main at 9477d39 (miniforge, `PYTHONUTF8=1`): test_gen_dp_ems_table, test_run_hil_suite, test_ems_walk, test_mpc_ems, test_dp_results_db "1267 passed, 1 deselected, 2 xfailed" (deselected: the pre-existing `test_every_stored_record_is_still_reachable_by_its_own_key`). Not run: a HIL campaign (D-115 HIL Campaign Hold Rule).
+
+**Follow-ups.** WQ-058 Tools Test Triage (the stale baseline failures). Parking lot: D16 Lever Mass Rewalk. Proposed CLAUDE.md line folded into the 2026-11-30 addendum.
+
+---
+
+---
+
 ### WQ-050 Exact Drive Tick — Make the drive-law and shaper tick exactly 2 ms on hardware
 
 - **Closed:** 2026-11-30 · **Outcome:** done-with-deviations
