@@ -46,9 +46,8 @@ updated: 2026-11-30
 | WQ-005 | BLG Version 10 | Define and ship the interim BLG v10 record in fw v39 | P1 | L | queued | WQ-008 | firmware |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | WQ-008 | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | WQ-008, WQ-005 | bench |
-| WQ-003 | Feedforward HIL Legs | Run the HIL drive legs with the drive feedforward enabled | P1 | M | blocked:owner-machine | WQ-008, WQ-060, WQ-061 | hil |
-| WQ-060 | HIL Look-Ahead Frame Send | Make the HIL PiCommander send the 33-byte look-ahead command frame | P1 | M | claimed:round-20261130-2 | — | tooling |
-| WQ-061 | Fw39 HIL Suite Readiness | Prepare the HIL suite expectations and new legs for the fw v39 campaign | P1 | M | queued | WQ-060 | hil |
+| WQ-003 | Feedforward HIL Legs | Run the HIL drive legs with the drive feedforward enabled | P1 | M | blocked:owner-machine | WQ-008, WQ-061 | hil |
+| WQ-061 | Fw39 HIL Suite Readiness | Prepare the HIL suite expectations and new legs for the fw v39 campaign | P1 | M | queued | — | hil |
 | WQ-062 | Fw39 HIL Campaign | Run the partial fw v39 HIL campaign and hand the results to the thesis | P1 | M | blocked:owner-machine | WQ-008, WQ-005, WQ-059, WQ-061 | hil |
 | WQ-009 | Share Noise Bench Capture | Capture the 1 kHz share-noise BLG that settles the open noise questions | P2 | M | blocked:owner-machine | — | bench |
 | WQ-010 | Share Noise Firmware Actions | Implement the fw v37 noise-review firmware actions F1, F3, F4 and F7 | P2 | L | queued | WQ-009 | firmware |
@@ -428,7 +427,7 @@ entry.
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** hil · **Env:** hil-rig
 - **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-1) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119) · **Updated:** 2026-11-30 by orchestration session (D-141 HIL Campaign Goals Fw39: the hold no longer applies; this item runs as block B of WQ-062 Fw39 HIL Campaign, with the 33-byte frame send from WQ-060 HIL Look-Ahead Frame Send and the fw v39 expectations from WQ-061; the drive stimuli stay identical to fw v37 and the bench)
-- **Depends on:** WQ-008, WQ-060, WQ-061 · **Blocks:** —
+- **Depends on:** WQ-008, WQ-061 · **Blocks:** —
 
 **Context.** Commit `adc47c1` (merged in `68ca745`, 2026-11-23) added a 2-DOF drive reference feedforward on top of
 fw v38 behind `USE_DRIVE_FEEDFORWARD`, default OFF (`teensy_controller/teensy_controller.ino:4390`), so the default
@@ -1215,51 +1214,11 @@ the counts and the signal-table file name in the completion entry.
 
 ---
 
-### WQ-060 HIL Look-Ahead Frame Send — Make the HIL PiCommander send the 33-byte look-ahead command frame
-
-- **Status:** claimed:round-20261130-2 · **Priority:** P1 · **Size:** M · **Track:** tooling · **Env:** any
-- **Added:** 2026-11-30 by orchestration session (round-20261130-1 follow-up; D-141 to D-143 rulings); promoted from the parking-lot bullet FW-6 HIL PiCommander Frame Send
-- **Depends on:** — · **Blocks:** WQ-061, WQ-003
-
-**Context.** fw v39 runs the FFL-18 look-ahead feedforward (WQ-008 Drive Feedforward Firmware), which needs the 33-byte
-command packet that WQ-052 Look-Ahead Command Packet added to `receiveCommands()` (bytes 0-20 as the 22-byte packet;
-21 N = 2; 22 u16 frame index; 24 / 28 f32 setpoints j+1 / j+2; 32 XOR of bytes 1-31; command protocol 2; layout in
-`references/FCHEV_Signal_Table_2026-11-30A.xlsx`, WQ-053 Look-Ahead Signal Table). The HIL `PiCommander`
-(`tools/hil_plant_sim.py:3117`) sends only the 22-byte packet at `PI_CMD_HZ` 50 Hz through `pack_pi_command()`
-(`:3102`), so no HIL run exercises the look-ahead (thesis `FIRMWARE_HANDOFF_PLAN.md` FW-6). The thesis modeling session
-reports that its procedure item, thesis WQ-144 HIL PiCommander Frame Send, has no code and that the bench repo can
-implement it now, since the layout is fixed; it will check the result against its procedure. Its planned content: a
-`lookahead` switch (default off), one 33-byte packet per 20 ms frame (thesis D-532), the own frame index mod 65536,
-hold-present when no future value is known, end-of-profile and pi-silence behaviour, and a host byte check against FF
-Table 2. Under D-141 HIL Campaign Goals Fw39 the fw v39 campaign runs the drive legs with the look-ahead both off and on.
-
-**Scope.**
-- Add a `lookahead` option to `PiCommander` (default off: the 22-byte stream stays byte-identical) that sends one
-  33-byte packet per 20 ms frame with N = 2, the frame index, the setpoints of the next two frames from the scenario's
-  speed profile, and the XOR checksum; hold the present setpoint when no future value exists (profile end).
-- Keep pi-silence and comm-loss behaviour identical in both modes (no packet in a silence window).
-- Expose the option on the `run_hil_suite.py` / `hil_plant_sim.py` command lines and in the scenario definitions so
-  that a leg can run with it on or off; record the mode in the run metadata.
-- Add fault-injection hooks for the `lookahead-fallback` leg of WQ-061: a switch to 22-byte packets mid-run, dropped
-  frames, late frames.
-- Tests: a byte-level check of the packet against the signal-table layout (offsets, little-endian, checksum span 1-31);
-  the default-off byte identity against a captured constant; frame-index wrap at 65536.
-- Document it in `docs/HIL_USER_MANUAL.md` and `docs/HIL_SCENARIOS.md`.
-- Out of scope: firmware; new legs and expectations (WQ-061 Fw39 HIL Suite Readiness); the thesis procedure text.
-
-**Acceptance.** The stdlib and numpy tools suites pass with no new failures against the WQ-058 Tools Test Triage
-baseline; the new tests pass; with the option off, the command stream is byte-identical to the current one.
-
-**Verification.** Run both Python suite sets; record the counts and the new test names; report the packet layout check to
-the thesis modeling session (thesis WQ-144) through the completion entry's Follow-ups.
-
----
-
 ### WQ-061 Fw39 HIL Suite Readiness — Prepare the HIL suite expectations and new legs for the fw v39 campaign
 
 - **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** hil · **Env:** any
-- **Added:** 2026-11-30 by orchestration session (round-20261130-1 follow-up; D-141 to D-143 rulings)
-- **Depends on:** WQ-060 · **Blocks:** WQ-062, WQ-003
+- **Added:** 2026-11-30 by orchestration session (round-20261130-1 follow-up; D-141 to D-143 rulings) · **Updated:** 2026-11-30 by orchestration session (WQ-060 HIL Look-Ahead Frame Send archived: `PiCommander(lookahead=..., la_faults=...)`, `--lookahead`, `--la-*` flags and scenario keys `pi_lookahead` / `pi_lookahead_faults` exist (`docs/HIL_USER_MANUAL.md` section 8); also settle the profile-end / SAFE rule: the simulator holds the present setpoint in the future slots past the profile end and in SAFE, while the Pi bridge sends 0.0 (thesis D-546 / D-547); align the simulator with the bridge unless a leg needs otherwise, and record the choice)
+- **Depends on:** — (WQ-060 archived) · **Blocks:** WQ-062, WQ-003
 
 **Context.** D-141 HIL Campaign Goals Fw39 sets the campaign goals and makes the fw v39 campaign partial: every leg
 except those that need FC charging, which wait for fw v40 (D-143 FC Charging In Fw40). The plan is

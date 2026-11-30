@@ -35,6 +35,26 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-060 HIL Look-Ahead Frame Send — Make the HIL PiCommander send the 33-byte look-ahead command frame
+
+- **Closed:** 2026-11-30 · **Outcome:** done-with-deviations
+- **Executed by:** execution agent on Opus · **Round:** round-20261130-2
+- **Commits / PR:** bdc24be (the 33-byte frame send, fault hooks, suite plumbing, tests, docs), merged in the round's wq-060 merge commit
+
+**What was done.** `tools/hil_plant_sim.py` gained `pack_pi_command_la()` (bytes 0-20 as the 22-byte packet, 21 N = 2, 22 u16 frame index, 24 / 28 f32 setpoints j+1 / j+2, 32 XOR of bytes 1-31) and `PiCommander(lookahead=False, v_profile=None, la_faults=None)`: with the option on, each 50 Hz tick is one frame; the frame index counts frames modulo 65536, apart from the datagram counter; the two future setpoints come from the timeline or the scenario's `ems_v_profile`, else hold the present setpoint. Fault hooks for the WQ-061 `lookahead-fallback` leg: a 22-byte fallback window, `drop_every`, `late_every` / `late_ms` (late frames released by `release_late()`). Command line `--lookahead on|off`, `--la-fallback-at`, `--la-drop-every`, `--la-late-every`, `--la-late-ms`; scenario keys `pi_lookahead`, `pi_lookahead_faults`; the run sidecar records the mode, its source, the faults and the frame counts. `tools/run_hil_suite.py --lookahead scenario|on|off` (default adds nothing; the replay half never gets it). Tests in `tools/test_hil_lookahead.py`; docs `docs/HIL_USER_MANUAL.md` section 8, `docs/HIL_SCENARIOS.md` section 11.
+
+**Why.** No HIL run exercised the FFL-18 look-ahead: the commander sent only the 22-byte packet (thesis FW-6; WQ-003 and the D-141 fw v39 campaign need feedforward-on legs).
+
+**Deviations.** (1) Tests in a new file rather than `tools/test_hil_plant_sim.py`. (2) Past the profile end and in SAFE the simulator holds the present setpoint; the Pi bridge sends 0.0 there (thesis D-546 / D-547). Recorded in `docs/HIL_USER_MANUAL.md` section 8.2; WQ-061 Fw39 HIL Suite Readiness settles it before its legs are scored. (3) No scenario turns the look-ahead on (WQ-061 owns the legs). (4) During a comm-loss window the commander is not ticked, so the frame index pauses; a late frame due inside the window is dropped. (5) `--lookahead on` is refused with `--pi-live` and needs `--replay-commands` in `--replay` mode.
+
+**Verification.** Agent: `tools/test_hil_lookahead.py` 45 passed (byte layout field by field, frame index LE, checksum span, bytes 0-20 equal to the 22-byte packet, the firmware's layout comment rows, default-off stream pinned to a digest of the pre-change code over 499 packets, frame-index wrap, the fault hooks and refusals); full stdlib "5 failed, 2701 passed, 97 skipped, 1 xfailed, 2 errors" and numpy "8 failed, 3475 passed, 18 skipped, 2 xfailed, 1 error", every failure on WQ-058 / WQ-023's lists and the simulator-adjacent ones identical with the two tool files restored to `acd67a6`; a local-UDP smoke run with `--lookahead on --la-drop-every 10 --la-fallback-at 4:5` received 308 x 33 B + 43 x 22 B packets. Orchestrator re-run on main after the merge (.venv_hil, `PYTHONUTF8=1`): `tools/test_hil_lookahead.py tools/test_run_hil_suite.py tools/test_hil_plant_sim.py` "1670 passed, 35 skipped"; the packer's struct `<IHfffBBBHff` plus sync and XOR gives 33 bytes at the signal-table offsets. Not run: a rig or board run.
+
+**Follow-ups.** Thesis modeling session (thesis WQ-144 HIL PiCommander Frame Send): the commander's packet matches FF Table 2 / D-532 byte for byte; the two differences from the bridge (hold-present past the profile end and in SAFE; the frame index pausing during comm-loss) are in `docs/HIL_USER_MANUAL.md` section 8.2. WQ-061 settles the profile-end / SAFE rule.
+
+---
+
+---
+
 ### WQ-023 HIL Tooling Housekeeping — Fix the stale replay fw-version pin and the failing dp_results_db test
 
 - **Closed:** 2026-11-30 · **Outcome:** done-with-deviations
