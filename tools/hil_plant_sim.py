@@ -3107,6 +3107,172 @@ def pack_pi_command(timestamp_ms, counter, v_setpoint, power_share_setpoint,
     return bytes([SYNC_BYTE_RX]) + body + bytes([xor_checksum(body)])
 
 
+# ═════════════════════════════════════════════════════════════════════════════
+# Pi LOOK-AHEAD COMMAND PACKET — the firmware's 33-byte command datagram
+# (WQ-060 HIL Look-Ahead Frame Send; command protocol 2)
+#
+# Layout VERIFIED from teensy_controller/teensy_controller.ino, the 33-byte
+# layout comment above PI_CMD_LA_SIZE and processPiCommandPacket() (WQ-052
+# Look-Ahead Command Packet, fw v38 revision), PLAN.md block 6b-WQ-052 and the
+# signal table revision references/FCHEV_Signal_Table_2026-11-30A.xlsx (Packet
+# Format, Packet C; change log docs/signal_table_changes_2026-11-30.md), which
+# is thesis D-532 Look-Ahead Packet Layout / FF Table 2.  Little-endian:
+#
+#    0   u8    sync   SYNC_BYTE_RX = 0xBB
+#    1   u32   timestamp [ms]
+#    5   u16   pkt_counter_Pi (per datagram)
+#    7   f32   v_setpoint of the present frame j
+#   11   f32   power_share_setpoint
+#   15   f32   charge_goal
+#   19   u8    mode_cmd
+#   20   u8    droop_enable (reserved, discarded)
+#   21   u8    look-ahead count N (PI_CMD_LA_N = 2; any other value = none)
+#   22   u16   frame index j (+1 per 20 ms frame, modulo 65536)
+#   24   f32   v_setpoint of frame j + 1
+#   28   f32   v_setpoint of frame j + 2
+#   32   u8    XOR checksum over bytes 1..31
+#
+# Bytes 0-20 are identical to the 22-byte packet.  The firmware dispatches by
+# datagram length (22 / 33 / 40 B), so this packet goes to the same socket.
+# ═════════════════════════════════════════════════════════════════════════════
+PI_CMD_LA_N = 2
+PI_CMD_LA_SIZE = PI_CMD_SIZE + 1 + 2 + 4 * PI_CMD_LA_N   # 33 bytes
+assert PI_CMD_LA_SIZE == 33
+
+
+def pack_pi_command_la(timestamp_ms, counter, v_setpoint, power_share_setpoint,
+                       charge_goal, mode_cmd, droop_enable, frame_index,
+                       v_next1, v_next2, la_count=PI_CMD_LA_N) -> bytes:
+    """Build the 33-byte look-ahead command packet (layout in the block above).
+
+    `frame_index` is masked to 16 bits (the wrap at 65536 is the wire rule);
+    `la_count` defaults to PI_CMD_LA_N and is a parameter only so that a test
+    can build a packet the firmware must read as "no look-ahead"."""
+    body = struct.pack("<IHfffBBBHff", timestamp_ms & 0xFFFFFFFF,
+                       counter & 0xFFFF, v_setpoint, power_share_setpoint,
+                       charge_goal, mode_cmd & 0xFF, droop_enable & 0xFF,
+                       la_count & 0xFF, frame_index & 0xFFFF,
+                       v_next1, v_next2)
+    return bytes([SYNC_BYTE_RX]) + body + bytes([xor_checksum(body)])
+
+
+# The fault-injection hooks of the look-ahead stream (WQ-061 `lookahead-fallback`
+# leg).  Every key is optional; see PiCommander for the semantics.
+PI_LA_FAULT_KEYS = frozenset(
+    {"fallback_from_s", "fallback_until_s", "drop_every", "late_every",
+     "late_ms"})
+
+
+def validate_la_faults(faults, period_s):
+    """Return a normalised copy of a look-ahead fault dict, or raise ValueError.
+
+    Keys (all optional):
+      fallback_from_s / fallback_until_s : send 22-byte packets for frames due
+          in [from, until); `until` None or absent = to the end of the run.
+      drop_every N  : frame k (counted from 0) is not transmitted when
+          (k + 1) % N == 0.  N >= 2.
+      late_every N, late_ms X : frame k is transmitted X ms after its due time
+          when (k + 1) % N == 0 (and it is not dropped).  N >= 2 and
+          0 < X < the frame period, so a late frame still arrives before the
+          next one."""
+    if not faults:
+        return {}
+    unknown = set(faults) - PI_LA_FAULT_KEYS
+    if unknown:
+        raise ValueError("look-ahead faults: unknown key(s) %s (allowed: %s)"
+                         % (", ".join(sorted(unknown)),
+                            ", ".join(sorted(PI_LA_FAULT_KEYS))))
+    out = {}
+    if faults.get("fallback_from_s") is not None:
+        out["fallback_from_s"] = float(faults["fallback_from_s"])
+        until = faults.get("fallback_until_s")
+        out["fallback_until_s"] = None if until is None else float(until)
+        if (out["fallback_until_s"] is not None
+                and out["fallback_until_s"] <= out["fallback_from_s"]):
+            raise ValueError("look-ahead faults: fallback_until_s must be "
+                             "after fallback_from_s")
+    elif faults.get("fallback_until_s") is not None:
+        raise ValueError("look-ahead faults: fallback_until_s needs "
+                         "fallback_from_s")
+    for key in ("drop_every", "late_every"):
+        if faults.get(key) is not None:
+            n = int(faults[key])
+            if n != faults[key] or n < 2:
+                raise ValueError("look-ahead faults: %s must be an integer "
+                                 ">= 2 (got %r)" % (key, faults[key]))
+            out[key] = n
+    if out.get("late_every") is not None:
+        late_ms = faults.get("late_ms")
+        if late_ms is None:
+            raise ValueError("look-ahead faults: late_every needs late_ms")
+        late_ms = float(late_ms)
+        if not (0.0 < late_ms < period_s * 1000.0):
+            raise ValueError("look-ahead faults: late_ms must lie in (0, %g) "
+                             "ms (got %g)" % (period_s * 1000.0, late_ms))
+        out["late_ms"] = late_ms
+    elif faults.get("late_ms") is not None:
+        raise ValueError("look-ahead faults: late_ms needs late_every")
+    return out
+
+
+def la_faults_from_cli(fallback_at=None, drop_every=None, late_every=None,
+                       late_ms=None):
+    """The --la-* flags as a raw fault dict (None when no flag is given).
+
+    `fallback_at` is "T0" or "T0:T1" in seconds."""
+    raw = {}
+    if fallback_at is not None:
+        parts = str(fallback_at).split(":")
+        if len(parts) not in (1, 2) or not parts[0]:
+            raise ValueError("--la-fallback-at wants T0 or T0:T1 (got %r)"
+                             % fallback_at)
+        raw["fallback_from_s"] = float(parts[0])
+        if len(parts) == 2 and parts[1]:
+            raw["fallback_until_s"] = float(parts[1])
+    if drop_every is not None:
+        raw["drop_every"] = drop_every
+    if late_every is not None:
+        raw["late_every"] = late_every
+    if late_ms is not None:
+        raw["late_ms"] = late_ms
+    return raw or None
+
+
+def resolve_lookahead(cli_mode, cli_faults, meta, pi_live=False,
+                      period_s=1.0 / 50.0):
+    """Resolve the look-ahead mode and faults of one run.
+
+    Precedence: `--lookahead on|off` over the scenario key `pi_lookahead`,
+    else off.  Faults: the --la-* flags (as a whole) over the scenario key
+    `pi_lookahead_faults`.  Returns (lookahead, faults, source) with `source`
+    one of "cli", "scenario", "default".  Raises ValueError on a fault set
+    without the look-ahead, or on --lookahead on with --pi-live (no
+    commander exists to send it)."""
+    meta = meta or {}
+    if cli_mode is not None:
+        on, source = (cli_mode == "on"), "cli"
+    elif meta.get("pi_lookahead") is not None:
+        on, source = bool(meta["pi_lookahead"]), "scenario"
+    else:
+        on, source = False, "default"
+    if pi_live:
+        # No PiCommander exists under --pi-live.  An explicit request is an
+        # error; a scenario key is moot and resolves to off.
+        if source == "cli" and on:
+            raise ValueError("--lookahead on has no effect with --pi-live: "
+                             "the real Pi owns the command link and no "
+                             "PiCommander is created")
+        if cli_faults:
+            raise ValueError("--la-* faults have no effect with --pi-live")
+        return False, {}, ("pi-live" if source == "scenario" else source)
+    raw = cli_faults if cli_faults is not None else meta.get("pi_lookahead_faults")
+    faults = validate_la_faults(raw, period_s)
+    if faults and not on:
+        raise ValueError("look-ahead faults (--la-* or pi_lookahead_faults) "
+                         "need the look-ahead on")
+    return on, faults, source
+
+
 # F10: the four fields an EMS policy may set — see PiCommander.tick(). Deliberately
 # narrower than PiCommander.state's key set, which also carries droop_enable (the
 # reserved/discarded byte, .ino:4880-4881).
@@ -3132,7 +3298,8 @@ class PiCommander:
     PI_CMD_HZ = 50.0
 
     def __init__(self, timeline, rate_hz=PI_CMD_HZ, policy=None, policy_name=None,
-                 always_active=False, mute_after=None):
+                 always_active=False, mute_after=None, lookahead=False,
+                 v_profile=None, la_faults=None):
         self.timeline = sorted(timeline or [], key=lambda e: e[0])
         self.period = 1.0 / rate_hz
         self.next_tx = 0.0
@@ -3179,6 +3346,42 @@ class PiCommander:
         # `next_tx`, `counter` or `sent` — the commander goes silent, it does not
         # accumulate a backlog to burst out later.
         self.mute_after = None if mute_after is None else float(mute_after)
+        # ── Look-ahead frame send (WQ-060, command protocol 2) ───────────────
+        # lookahead False (the default) keeps the 22-byte stream byte-identical:
+        # none of the state below is read on that path.  With it True, each due
+        # tick is one 20 ms FRAME and sends one 33-byte packet
+        # (pack_pi_command_la): N = 2, the commander's own frame index (starts
+        # at 0, +1 per frame, modulo 65536; distinct from `counter`, which
+        # counts datagrams) and the setpoints of frames j + 1 and j + 2.
+        #
+        # FUTURE-SETPOINT RULE (see future_setpoints()):
+        #   * timeline commander: the v_setpoint the timeline will hold at
+        #     t + period and t + 2 period (a peek; nothing is applied early);
+        #   * EMS policy with a scenario `v_profile`: piecewise(v_profile, ...)
+        #     at those times, but ONLY when this frame's v_setpoint IS the
+        #     profile value at t (a strategy that generates its own speed, or
+        #     overrides the profile on this frame, gets the hold rule);
+        #   * otherwise (policy without a profile, --replay-commands): HOLD the
+        #     present setpoint in both slots (FF section 6.3 "no look-ahead").
+        #   Past the end of a profile or timeline the result is the same hold:
+        #   piecewise() clamps at the last point and a timeline holds its last
+        #   value.
+        #
+        # SILENCE: a muted tick (pi-silence) returns before any of this, so the
+        # frame index does not advance and no packet leaves, in both modes;
+        # comm-loss never calls tick() at all (tx_enabled), likewise in both.
+        self.lookahead = bool(lookahead)
+        self.v_profile = v_profile or None
+        self.la_faults = validate_la_faults(la_faults, self.period)
+        if self.la_faults and not self.lookahead:
+            raise ValueError("look-ahead faults need lookahead=True")
+        self.frame_index = 0          # index of the NEXT frame (16-bit on the wire)
+        self.la_frames = 0            # frames produced (all lengths, drops included)
+        self.la_sent_33 = 0           # 33-byte packets handed to the caller
+        self.la_sent_22 = 0           # 22-byte fallback packets handed to the caller
+        self.la_dropped = 0           # frames not transmitted (drop_every / stale late)
+        self.la_late = 0              # frames transmitted late
+        self._late_queue = []         # [(release_t, packet)], oldest first
 
     def muted(self, t):
         """True once this commander has gone permanently silent (`mute_after`)."""
@@ -3204,6 +3407,10 @@ class PiCommander:
             # at whatever it last sent, which is what the cmd_* CSV columns
             # should show ("what this process last commanded"), and `sent` stops
             # rising so the exit summary reports the real packet count.
+            # Look-ahead: a dead Pi delivers no delayed packet either.
+            if self._late_queue:
+                self.la_dropped += len(self._late_queue)
+                self._late_queue = []
             return None
         while self.idx < len(self.timeline) and self.timeline[self.idx][0] <= t:
             self.state.update(self.timeline[self.idx][1])
@@ -3233,11 +3440,110 @@ class PiCommander:
                 self.state[k] = v
         self.next_tx = t + self.period
         self.counter = (self.counter + 1) & 0xFFFF
+        if self.lookahead:
+            return self._la_frame(t)
         self.sent += 1
         return pack_pi_command(
             int(t * 1000.0), self.counter, self.state["v_setpoint"],
             self.state["power_share_setpoint"], self.state["charge_goal"],
             self.state["mode_cmd"], self.state["droop_enable"])
+
+    # ── Look-ahead helpers (WQ-060) ──────────────────────────────────────────
+    def _timeline_v_at(self, tf):
+        """v_setpoint the timeline will hold at time tf (a peek: no state moves)."""
+        v = self.state["v_setpoint"]
+        i = self.idx
+        while i < len(self.timeline) and self.timeline[i][0] <= tf:
+            if "v_setpoint" in self.timeline[i][1]:
+                v = self.timeline[i][1]["v_setpoint"]
+            i += 1
+        return v
+
+    def future_setpoints(self, t):
+        """(v of frame j + 1, v of frame j + 2) for the frame sent at t.
+
+        See the FUTURE-SETPOINT RULE in __init__.  Returned as floats; the
+        present value is self.state["v_setpoint"]."""
+        present = float(self.state["v_setpoint"])
+        t1, t2 = t + self.period, t + 2.0 * self.period
+        if self.policy is None and self.timeline:
+            return (float(self._timeline_v_at(t1)),
+                    float(self._timeline_v_at(t2)))
+        if self.policy is not None and self.v_profile:
+            if present == piecewise(self.v_profile, t):
+                return (piecewise(self.v_profile, t1),
+                        piecewise(self.v_profile, t2))
+        return present, present
+
+    def _la_frame(self, t):
+        """Produce frame `self.frame_index` at t; return the packet or None."""
+        k = self.la_frames
+        frame = self.frame_index & 0xFFFF
+        self.frame_index = (self.frame_index + 1) & 0xFFFF
+        self.la_frames += 1
+        f = self.la_faults
+        fb_from = f.get("fallback_from_s")
+        fb_until = f.get("fallback_until_s")
+        fallback = (fb_from is not None and t >= fb_from
+                    and (fb_until is None or t < fb_until))
+        if fallback:
+            pkt = pack_pi_command(
+                int(t * 1000.0), self.counter, self.state["v_setpoint"],
+                self.state["power_share_setpoint"], self.state["charge_goal"],
+                self.state["mode_cmd"], self.state["droop_enable"])
+        else:
+            v1, v2 = self.future_setpoints(t)
+            pkt = pack_pi_command_la(
+                int(t * 1000.0), self.counter, self.state["v_setpoint"],
+                self.state["power_share_setpoint"], self.state["charge_goal"],
+                self.state["mode_cmd"], self.state["droop_enable"],
+                frame, v1, v2)
+        if f.get("drop_every") and (k + 1) % f["drop_every"] == 0:
+            # Lost on the wire: the Pi sent it (counter and frame index moved),
+            # the board never sees it.
+            self.la_dropped += 1
+            return None
+        if f.get("late_every") and (k + 1) % f["late_every"] == 0:
+            self._late_queue.append((t + f["late_ms"] / 1000.0, pkt))
+            return None
+        self._count_sent(pkt)
+        return pkt
+
+    def _count_sent(self, pkt):
+        self.sent += 1
+        if len(pkt) == PI_CMD_LA_SIZE:
+            self.la_sent_33 += 1
+        else:
+            self.la_sent_22 += 1
+
+    def release_late(self, t):
+        """Return a delayed look-ahead packet whose release time has come, or
+        None.  Call once per sim tick BEFORE tick(), so a late frame always goes
+        out ahead of the next one.  A packet held past one full frame period
+        (a comm-loss window swallowed its release) is discarded as dropped:
+        a stale frame is not replayed after the link returns.  A muted
+        commander (pi-silence) releases nothing."""
+        if self.muted(t):
+            self.la_dropped += len(self._late_queue)
+            self._late_queue = []
+            return None
+        while self._late_queue and self._late_queue[0][0] <= t:
+            release_t, pkt = self._late_queue.pop(0)
+            if t - release_t > self.period:
+                self.la_dropped += 1
+                continue
+            self.la_late += 1
+            self._count_sent(pkt)
+            return pkt
+        return None
+
+    def lookahead_summary(self):
+        """Counters for the run metadata / exit print (None when off)."""
+        if not self.lookahead:
+            return None
+        return {"frames": self.la_frames, "sent_33": self.la_sent_33,
+                "sent_22": self.la_sent_22, "dropped": self.la_dropped,
+                "late": self.la_late, "next_frame_index": self.frame_index}
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -9450,6 +9756,16 @@ def ems_frontier_eligible(strategy_name):
 #                running at full rate, isolating the firmware's Pi watchdog from
 #                the HIL link's own staleness clock.  ABSENT means "never mute".
 #                See PiCommander.mute_after.
+#   pi_lookahead : optional bool (WQ-060) — the commander sends the 33-byte
+#                look-ahead command packet (command protocol 2) instead of the
+#                22-byte one.  ABSENT means off; `--lookahead on|off` overrides
+#                it.  See PiCommander (FUTURE-SETPOINT RULE) and
+#                resolve_lookahead().
+#   pi_lookahead_faults : optional dict (WQ-060) — fault hooks of the
+#                look-ahead stream, keys PI_LA_FAULT_KEYS (fallback_from_s,
+#                fallback_until_s, drop_every, late_every, late_ms); needs
+#                pi_lookahead.  Any `--la-*` flag replaces it as a whole.  See
+#                validate_la_faults().
 #   warm_resets_expected : optional int — how many MID-RUN HIL warm resets
 #                (mainState 99 -> 0) this scenario legitimately produces.  Absent
 #                means zero, and run_hil_suite.py marks any run that shows one
@@ -13327,6 +13643,27 @@ def main(argv=None):
                          "injection frames and receives observation frames only — no "
                          "PiCommander is created. Not with --ems, and refused on a "
                          "scenario that carries its own pi_timeline.")
+    # ── WQ-060: the 33-byte look-ahead command frame ────────────────────────
+    ap.add_argument("--lookahead", default=None, choices=["on", "off"],
+                    help="send the 33-byte look-ahead command packet (command "
+                         "protocol 2: N=2, frame index, setpoints of frames j+1 "
+                         "and j+2) instead of the 22-byte packet, one per 20 ms "
+                         "frame. Default: the scenario's `pi_lookahead` key, "
+                         "else off (off = the 22-byte stream, byte-identical "
+                         "to before). Not with --pi-live.")
+    ap.add_argument("--la-fallback-at", default=None, metavar="T0[:T1]",
+                    help="look-ahead fault: send 22-byte packets for frames due "
+                         "in [T0, T1) s (T1 omitted = to the end). Needs the "
+                         "look-ahead on. Any --la-* flag replaces the "
+                         "scenario's `pi_lookahead_faults` as a whole.")
+    ap.add_argument("--la-drop-every", type=int, default=None, metavar="N",
+                    help="look-ahead fault: do not transmit every Nth frame "
+                         "(N >= 2); the frame index still advances")
+    ap.add_argument("--la-late-every", type=int, default=None, metavar="N",
+                    help="look-ahead fault: transmit every Nth frame late by "
+                         "--la-late-ms (N >= 2)")
+    ap.add_argument("--la-late-ms", type=float, default=None, metavar="MS",
+                    help="delay of a late frame, 0 < MS < 20 ms")
     ap.add_argument("--electrical", default="simple", choices=["simple", "hifi"],
                     help="electrical engine: 'simple' droop node (default) or 'hifi' "
                          "(tools/hil_electrical.py — TPS61288 average model, RT1987 "
@@ -13639,6 +13976,20 @@ def main(argv=None):
         ap.error("--soc0 must be in [0, 1]")
     if args.capacity_ah <= 0.0:
         ap.error("--capacity-ah must be > 0")
+    # ── WQ-060: look-ahead command frame (mode + fault hooks) ───────────────
+    try:
+        la_on, la_faults, la_source = resolve_lookahead(
+            args.lookahead,
+            la_faults_from_cli(args.la_fallback_at, args.la_drop_every,
+                               args.la_late_every, args.la_late_ms),
+            None if args.replay else meta,
+            pi_live=args.pi_live,
+            period_s=1.0 / PiCommander.PI_CMD_HZ)
+    except ValueError as exc:
+        ap.error(str(exc))
+    if la_on and args.replay and not args.replay_commands:
+        ap.error("--lookahead on needs a command stream: in --replay mode pass "
+                 "--replay-commands")
 
     replay = None
     replay_derive_v_rgn = False
@@ -13962,7 +14313,8 @@ def main(argv=None):
         # Empty timeline, no policy: every field of `state` is written by the
         # main loop from THIS tick's replay record before commander.tick() runs,
         # so `always_active` is what makes it transmit at all (see PiCommander).
-        commander = PiCommander(None, always_active=True)
+        commander = PiCommander(None, always_active=True, lookahead=la_on,
+                                la_faults=la_faults)
         print(f"[hil] replay commands: recorded v_sp/share_sp at "
               f"{PiCommander.PI_CMD_HZ:.0f} Hz")
     if not args.replay and not args.pi_live:
@@ -14095,7 +14447,9 @@ def main(argv=None):
                       f"'{scenario}''s pi_timeline ({len(meta['pi_timeline'])} "
                       f"entries) — the timeline is not played at all")
             commander = PiCommander(None, policy=ems_policy, policy_name=ems_name,
-                                    mute_after=pi_mute_after)
+                                    mute_after=pi_mute_after, lookahead=la_on,
+                                    v_profile=meta.get("ems_v_profile"),
+                                    la_faults=la_faults)
             print(f"[hil] EMS strategy: {ems_name} at "
                   f"{PiCommander.PI_CMD_HZ:.0f} Hz"
                   + (f", v_setpoint profile: {len(meta['ems_v_profile'])} points"
@@ -14109,7 +14463,8 @@ def main(argv=None):
                      if meta.get("aux_preload_a") else ""))
         else:
             commander = PiCommander(meta.get("pi_timeline"),
-                                    mute_after=pi_mute_after)
+                                    mute_after=pi_mute_after, lookahead=la_on,
+                                    la_faults=la_faults)
 
             if commander.timeline:
                 print(f"[hil] pi-command timeline: {len(commander.timeline)} entries, "
@@ -14144,6 +14499,12 @@ def main(argv=None):
               f"PERMANENTLY while the injection stream keeps running at full "
               f"rate. The board's Pi watchdog (PI_TIMEOUT_MS 500, armed in "
               f"State 2/3) is the thing under test.")
+    if commander is not None and commander.lookahead:
+        print("[hil] LOOK-AHEAD on (%s): one 33-byte command packet per %.0f ms "
+              "frame (N=%d, frame index, v_sp of frames j+1/j+2)%s"
+              % (la_source, 1000.0 * commander.period, PI_CMD_LA_N,
+                 (", faults %r" % (commander.la_faults,))
+                 if commander.la_faults else ""))
     if args.pi_live:
         print("[hil] PI-LIVE: no commands are sent by this process. A real Pi must "
               "drive the 22-byte command packet, or the board stays in Idle "
@@ -14734,6 +15095,19 @@ def main(argv=None):
                 "replay_i_fc_clamp_a": args.replay_i_fc_clamp,
                 "replay_i_bt_clamp_a": args.replay_i_bt_clamp,
                 "replay_commands": bool(args.replay_commands) if args.replay else None,
+                # WQ-060: THE COMMAND PACKET THIS RUN SENT.  Recorded
+                # UNCONDITIONALLY on `droop_mode`'s rule (an absent key reads as
+                # "old tool", not as "22-byte").  `pi_lookahead` is False on
+                # every run without a commander (pi-live, replay without
+                # --replay-commands); `pi_lookahead_source` says where the mode
+                # came from (cli / scenario / default / pi-live).
+                "pi_lookahead": bool(commander is not None
+                                     and commander.lookahead),
+                "pi_lookahead_source": la_source,
+                "pi_lookahead_faults": (dict(commander.la_faults)
+                                        if (commander is not None
+                                            and commander.la_faults)
+                                        else None),
                 "dash": bool(args.dash),
                 # MED-2 (review, 2026-08-31) — WHICH BAKED POLICY DROVE THIS RUN.
                 # Present ONLY for an SDP-policy run and absent otherwise, so no
@@ -14820,6 +15194,9 @@ def main(argv=None):
             "rx_malformed": rx_bad,
             "send_errors": send_errors,
             "pi_frames": pi_frames,
+            # WQ-060: look-ahead frame counters (None when the look-ahead is off).
+            "pi_lookahead_counts": (commander.lookahead_summary()
+                                    if commander is not None else None),
             "final_state": obs["state"] if obs else None,
             "final_switch": obs["switch"] if obs else None,
             "final_aux": obs["aux"] if obs else None,
@@ -15213,9 +15590,21 @@ def main(argv=None):
                                          else None,
                         }
                         return fb
+                    late_pkt = (commander.release_late(t)
+                                if commander.lookahead else None)
                     pkt = commander.tick(t, _fb)
                 else:
+                    late_pkt = (commander.release_late(t)
+                                if commander.lookahead else None)
                     pkt = commander.tick(t, None)
+                # WQ-060 late-frame hook: a delayed look-ahead frame goes out
+                # ahead of this tick's own frame (always None when off).
+                if late_pkt is not None:
+                    try:
+                        sock.sendto(late_pkt, dest)
+                        pi_frames += 1
+                    except OSError as exc:
+                        print(f"[hil] pi command send failed: {exc}", file=sys.stderr)
                 if pkt is not None:
                     try:
                         sock.sendto(pkt, dest)

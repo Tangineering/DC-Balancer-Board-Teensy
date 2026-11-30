@@ -11410,6 +11410,17 @@ def build_plan(args):
                        RT_RAMP_SHAPE_DEFAULT) != RT_RAMP_SHAPE_DEFAULT:
                 argv += ["--rt1987-ramp", getattr(args, "rt1987_ramp",
                                                   RT_RAMP_SHAPE_DEFAULT)]
+            # -- WQ-060: LOOK-AHEAD COMMAND FRAME ------------------------------
+            # "scenario" (the default) passes nothing, so each child resolves
+            # its own scenario key `pi_lookahead` (absent = off) and every
+            # existing command line is unchanged. "on" / "off" force the mode
+            # on every scenario leg; provenance rides `config.pi_lookahead` in
+            # each CSV meta sidecar. Not passed to the replay half, whose
+            # entries carry their own command source. Under --pi-live the
+            # child would refuse an explicit "on", so the flag is not passed.
+            _la = getattr(args, "lookahead", "scenario")
+            if _la in ("on", "off") and not getattr(args, "pi_live", False):
+                argv += ["--lookahead", _la]
             plan.append({
                 "kind": "scenario", "name": name, "mode": mode,
                 "electrical_required": need,
@@ -17284,6 +17295,14 @@ def main(argv=None):
                          "half is never passed this flag (its bands are "
                          "design-calibrated), and the mode does NOT explain the "
                          "~4x design-vs-bench gap")
+    ap.add_argument("--lookahead", default="scenario",
+                    choices=["scenario", "on", "off"],
+                    help="command packet for the SCENARIO half (WQ-060): "
+                         "'scenario' (default) lets each leg use its own "
+                         "`pi_lookahead` key (absent = the 22-byte packet); "
+                         "'on' / 'off' force the 33-byte look-ahead packet or "
+                         "the 22-byte packet on every scenario leg. The replay "
+                         "half is never passed this flag.")
     ap.add_argument("--settle-s", type=float, default=DEFAULT_SETTLE_S,
                     help="pause between runs so the board unbinds the host (default %.0f s)"
                          % DEFAULT_SETTLE_S)
