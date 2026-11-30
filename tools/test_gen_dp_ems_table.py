@@ -961,6 +961,12 @@ def test_old_era_regeneration_reproduces_the_pre_change_table_byte_for_byte(
     # solve - instead of silently tracking the live constant.
     old_aux_sim, old_aux_he = _sim.I_AUX_A, _he.I_AUX_A
     _sim.I_AUX_A = _he.I_AUX_A = 0.15
+    # ⚠️ THE OLD MASS IS RESTORED FOR THE DURATION (WQ-056, D-135 EMS Mass
+    # Era), for the I_AUX_A reason above: the demand force is M_EFF*a +
+    # F_road(v), the fixture was solved at 3.5 kg, and the shipped M_EFF is
+    # 3.54873559723 kg since WQ-051.
+    old_m_eff = _sim.M_EFF
+    _sim.M_EFF = 3.5
     try:
         # --h2-map gfc-linear (2026-09-08 fix round): this fixture predates
         # the H-20 map entirely, so its hydrogen figures -- and the banner
@@ -982,6 +988,7 @@ def test_old_era_regeneration_reproduces_the_pre_change_table_byte_for_byte(
         gen.DP_SHARE_MIN, gen.DP_SHARE_MAX = old_min, old_max
         gen.DP_CHARGE_SHARE = old_chg
         _sim.I_AUX_A, _he.I_AUX_A = old_aux_sim, old_aux_he
+        _sim.M_EFF = old_m_eff
 
     # TWO CLASSES OF LINE ARE MASKED. `profile_fingerprint` for the reason in
     # the docstring; and the plant-constant provenance block, which was added to
@@ -1001,7 +1008,11 @@ def test_old_era_regeneration_reproduces_the_pre_change_table_byte_for_byte(
         # itself now runs under the H-20 map either way -- this test's
         # invariant is about `eta_chg`/the share grid/I_AUX_A, not the
         # hydrogen law).
-        "# h2_map:")
+        "# h2_map:",
+        # WQ-056 (D-135): the EMS mass-era line and its two comment lines,
+        # which the fixture predates. The solve itself runs at the restored
+        # 3.5 kg, so the line records a value the fixture's era also used.
+        "# m_eff_kg:", "#   WQ-056 / D-135", "#   A table with NO m_eff_kg")
 
     def _mask(text):
         return [ln for ln in text.split("\n")
@@ -1182,7 +1193,7 @@ def test_loss_map_free_demand_is_byte_identical_to_the_pre_round_model():
     i_aux = np.array([gen.scenario_drain_a(_LM_SCEN, t, 0.0) for t in times])
     f_coul = np.where(v > hil.V_STICTION, hil.F_COULOMB,
                       np.where(v < -hil.V_STICTION, -hil.F_COULOMB, 0.0))
-    p_mech = np.maximum(0.0, (hil.EMS_DEMAND_M_EFF_KG * a + f_coul + hil.B_EFF * v) * v)
+    p_mech = np.maximum(0.0, (hil.M_EFF * a + f_coul + hil.B_EFF * v) * v)
     vb = np.full(len(times), hil.V_BUS_DROOP_V0)
     for _ in range(4):
         it = p_mech / (hil.ETA_BOOST * vb) + i_aux
@@ -1204,7 +1215,7 @@ def test_the_loss_map_demand_satisfies_its_own_fixed_point_at_every_stage():
     i_aux = np.array([gen.scenario_drain_a(_LM_SCEN, t, 0.0) for t in times])
     f_coul = np.where(v > hil.V_STICTION, hil.F_COULOMB,
                       np.where(v < -hil.V_STICTION, -hil.F_COULOMB, 0.0))
-    p_mech = np.maximum(0.0, (hil.EMS_DEMAND_M_EFF_KG * a + f_coul + hil.B_EFF * v) * v)
+    p_mech = np.maximum(0.0, (hil.M_EFF * a + f_coul + hil.B_EFF * v) * v)
     g_oth = lm["g_node_other"]
     i_motor = p_mech / (hil.ETA_BOOST * v_bus)
     v_mot = ((v_bus - lm["rt_v_fwd"] - lm["rt_r_on"] * i_motor)
@@ -1462,9 +1473,9 @@ def test_the_compensated_road_load_mirrors_the_plants_own_two_arm_branch():
         if k_air == 0.0:
             f_c = np.where(v > hil.V_STICTION, hil.F_COULOMB,
                            np.where(v < -hil.V_STICTION, -hil.F_COULOMB, 0.0))
-            want = hil.EMS_DEMAND_M_EFF_KG * a + f_c + hil.B_EFF * v
+            want = hil.M_EFF * a + f_c + hil.B_EFF * v
         else:
-            want = hil.EMS_DEMAND_M_EFF_KG * a + k_air * v * np.abs(v)
+            want = hil.M_EFF * a + k_air * v * np.abs(v)
         # The force is not returned, so it is checked through the quantity that
         # is: the positive-power branch that becomes the bus draw.
         got_pos = np.maximum(0.0, want * v)

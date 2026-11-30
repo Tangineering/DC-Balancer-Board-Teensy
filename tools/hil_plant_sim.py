@@ -333,16 +333,15 @@ MDAC_RES = 4095
 # f898813; the worked examples further down that quote 3.5 kg are left as written.
 # ─────────────────────────────────────────────────────────────────────────────
 M_EFF = 3.54873559723 # kg    flywheel 3.5 kg plus the reflected rotor term (thesis VD-20, D-414)
-# Mass era of the archived DP/SDP tables and the HIL hydrogen bands (pre-R-001).
-# The plant simulator moved to 3.54873559723 kg in WQ-051; re-solving the EMS
-# tooling at the new mass is a separate queue item. Do not change without
-# regenerating tools/dp_tables/ and re-deriving the suite bands.
-# (WQ-051 orchestrator ruling, 2026-11-25.)  The ONE home of this constant: the
-# EMS demand-force models read it - derive_regen_windows() here,
-# gen_dp_ems_table.build_demand() and mpc_ems's stage demand - while Plant.step()
-# integrates M_EFF.  It lives in this module because derive_regen_windows() does
-# and gen_dp_ems_table / mpc_ems already import this module.
-EMS_DEMAND_M_EFF_KG = 3.5
+# THE EMS MASS ERA (WQ-056, D-135 EMS Mass Era, 2026-11-30).  From WQ-051
+# (2026-11-25) to WQ-056 the EMS demand-force models read a separate era
+# constant, `EMS_DEMAND_M_EFF_KG = 3.5`, so the DP tables, the SDP policies and
+# the HIL hydrogen bands stayed on the 3.5 kg era while Plant.step() ran at
+# M_EFF.  D-135 retired it: derive_regen_windows() here,
+# gen_dp_ems_table.build_demand() and mpc_ems's stage demand all read M_EFF, and
+# the DP tables record it as `# m_eff_kg:` (checked by
+# DpReplayStrategy.bind_scenario() and keyed by dp_results_db).  A table or a
+# dp_db record without that field is a 3.5 kg-era artifact.
 K_F = 0.7538         # N/A     motor current -> tractive force (PHI 6.86, r_tire 0.033 m)
 F_COULOMB = 2.00     # N       thermal Coulomb friction (2.00 +/- 0.42 N)
 B_EFF = 0.534        # N*s/m   viscous drag
@@ -434,7 +433,11 @@ DRAG_SCALE_LENGTH = 3.0 / 25.3472
 # the registered TIME_FACTOR of 0.5 (see the derivation above).
 DRAG_INERTIA_RESIDUAL = DRAG_SCALE_LENGTH ** 2 * 2242.0 * 0.5 / M_EFF
 K_AIR = 0.5 * 1.225 * 0.33 * 2.5 * DRAG_SCALE_LENGTH   # N/(m/s)^2, 0.0598069
-K_AIR_MATCHED = K_AIR / DRAG_INERTIA_RESIDUAL          # N/(m/s)^2, 0.0133300
+# K_AIR_MATCHED FOLLOWS THE PLANT MASS through DRAG_INERTIA_RESIDUAL (D-135;
+# thesis modeling/docs/R001_FIRMWARE_HANDOFF.md section 2, note after Table 4):
+# 0.0133300 at the pre-WQ-051 3.5 kg, 0.0135156 N/(m/s)^2 at M_EFF
+# 3.54873559723 kg (residual 4.4866 -> 4.4250).
+K_AIR_MATCHED = K_AIR / DRAG_INERTIA_RESIDUAL          # N/(m/s)^2, 0.0135156
 
 
 def drag_k_air(drag_mode):
@@ -3637,7 +3640,7 @@ def derive_regen_windows(profile, drag_mode=None,
     f_level = -float(i_margin) * float(i_active_a) * K_F
 
     def force_at(t0, v0, a, t):
-        return EMS_DEMAND_M_EFF_KG * a + f_road(v0 + a * (t - t0))
+        return M_EFF * a + f_road(v0 + a * (t - t0))
 
     def cross(t0, v0, a, t_in, t_out):
         """The time between `t_in` (force < f_level) and `t_out` (force >=
@@ -5783,6 +5786,14 @@ class DpReplayStrategy:
                 ("chg_ceiling_a", dp_chg_ceiling_a(meta),
                  "scenario constant chg_i_ceiling_a"),
                 ("eta_boost", float(ETA_BOOST), "model constant ETA_BOOST"),
+                # THE EMS MASS ERA (WQ-056, D-135, 2026-11-30).  The demand
+                # force the DP solved against is M_EFF*a + F_road(v), so a
+                # table solved at another mass is the optimum of a different
+                # demand.  A table WITHOUT the line is a 3.5 kg-era table
+                # (pre-WQ-056) and is refused like any table that predates a
+                # check.
+                ("m_eff_kg", float(M_EFF),
+                 "model constant M_EFF (the EMS demand-force mass, D-135)"),
                 # ⚠️ NO LONGER THE STAGE COST (2026-09-08).  The DP's hydrogen
                 # law is `h2_map` now; this line stays in the header and in the
                 # guard because Gfc's DC gain still SHAPES nothing but is still

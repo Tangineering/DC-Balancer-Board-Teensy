@@ -12719,7 +12719,7 @@ def test_the_offline_consumers_agree_with_regen_power_stage_for_stage():
     for k in range(n + 1):
         v = float(g[0][k])
         a = float(g[1][k])
-        force = hil.EMS_DEMAND_M_EFF_KG * a + k_air * v * abs(v)
+        force = hil.M_EFF * a + k_air * v * abs(v)
         want = _regen.regen_pack_current_from_force_a(
             force, v, eta_regen=float(hil.ETA_REGEN),
             eta_chg=chg.ETA_CHG_DEFAULT, v_pack_v=v_pack, k_f=hil.K_F,

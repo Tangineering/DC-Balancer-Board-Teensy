@@ -134,8 +134,9 @@ D6. SOC DYNAMICS ARE THE SIMULATOR'S, NOT THE MATLAB'S LOSSLESS MODEL.
 D7. DEMAND IS DERIVED FROM THE SCENARIO, READ FROM hil_plant_sim.py.
     Nothing about the profile or the drain load is hand-copied: the scenario
     entry, `SOC_BAND_DRAIN_*`, `SOC_LOAD_RAMP_S`, `I_AUX_A`, `ETA_BOOST`,
-    `EMS_DEMAND_M_EFF_KG` (the 3.5 kg table-era mass; the plant's own `M_EFF` moved to
-    3.54873559723 kg in WQ-051)/`K_F`/`F_COULOMB`/`B_EFF` and the droop constants are all IMPORTED
+    `M_EFF` (3.54873559723 kg since WQ-051; the EMS demand reads it since
+    WQ-056 / D-135, and the header records it as `m_eff_kg`)/`K_F`/
+    `F_COULOMB`/`B_EFF` and the droop constants are all IMPORTED
     at generation time.  If the scenario is retuned, regenerating the table
     picks the change up and the fingerprint (D9) changes with it.
 
@@ -922,7 +923,7 @@ def build_demand(scenario, meta, times, dt, aux_preload_a=None, loss_map=None,
 
     MECHANICS (Plant.step's model, without the stiction deadband — the profile
     never dwells inside V_STICTION while commanding force):
-        F      = EMS_DEMAND_M_EFF_KG*a + F_COULOMB*sgn(v) + B_EFF*v   (3.5 kg era, WQ-051)
+        F      = M_EFF*a + F_COULOMB*sgn(v) + B_EFF*v   (the plant mass, D-135)
         p_mech = max(0, F*v)            one-signed, matching Plant.step's floor
                                         (regen is a torque clip on this rig, not
                                         a dump path — CLAUDE.md 2026-08-17b)
@@ -1004,9 +1005,9 @@ def build_demand(scenario, meta, times, dt, aux_preload_a=None, loss_map=None,
     if k_air == 0.0:
         f_coul = np.where(v > sim.V_STICTION, sim.F_COULOMB,
                           np.where(v < -sim.V_STICTION, -sim.F_COULOMB, 0.0))
-        force = sim.EMS_DEMAND_M_EFF_KG * a + f_coul + sim.B_EFF * v
+        force = sim.M_EFF * a + f_coul + sim.B_EFF * v
     else:
-        force = sim.EMS_DEMAND_M_EFF_KG * a + k_air * v * np.abs(v)
+        force = sim.M_EFF * a + k_air * v * np.abs(v)
     p_mech = np.maximum(0.0, force * v)
 
     # ── THE BRAKING CREDIT (2026-09-02) ─────────────────────────────────────
@@ -2153,6 +2154,13 @@ def render_table(scenario, meta, args, fingerprint, times, share, charge,
     # a table cannot be silently read as either era: the pre-2026-09-08 tables
     # have this line and NOT `h2_map`, and this one has both.
     A("# gfc_dc_gain_gps_per_w: %r" % sim.H2_GFC_DC_GAIN_GPS_PER_W)
+    # THE EMS MASS ERA (WQ-056, D-135 EMS Mass Era, 2026-11-30).  The demand
+    # force is M_EFF*a + F_road(v), so the mass shapes every stage's demand.
+    # Emitted unconditionally and checked by DpReplayStrategy.bind_scenario():
+    # a table without this line was solved at the retired 3.5 kg EMS era.
+    A("# m_eff_kg: %r" % float(sim.M_EFF))
+    A("#   WQ-056 / D-135 - the demand force's mass (the plant's M_EFF).")
+    A("#   A table with NO m_eff_kg line was solved at the 3.5 kg EMS era.")
     A("# eta_boost: %r" % sim.ETA_BOOST)
     A("# limit_i_fc_max_a: %r" % LIMIT_I_FC_MAX_A)
     A("# charge_share_value: %r" % DP_CHARGE_SHARE)

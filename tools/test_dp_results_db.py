@@ -72,6 +72,10 @@ def _fields(**over):
         # records keep their pre-change keys. `drag` is carried as its MODE
         # STRING, never as a k_air value.
         drag=None, eta_regen=None,
+        # m_eff_kg (WQ-056, D-135): the fifth OPTIONAL key field. None names
+        # the 3.5 kg EMS era every shipped record was solved at and is OMITTED
+        # from the canonical form; a live lookup carries hil_plant_sim.M_EFF.
+        m_eff_kg=None,
         # h2_map (2026-09-08): the hydrogen-law fingerprint, a REQUIRED (not
         # optional) key field -- unlike eta_chg/loss_map/drag/eta_regen there
         # is no "None means the old era" reading, because every record ever
@@ -106,6 +110,8 @@ def _fields(**over):
     base["drag"] = None if dg is None else str(dg)
     er = base.pop("eta_regen")
     base["eta_regen"] = None if er is None else float(er)
+    me = base.pop("m_eff_kg")
+    base["m_eff_kg"] = None if me is None else float(me)
     for name in ("soc0", "capacity_ah", "stage_dt", "n_share", "soc_step",
                 "chg_a", "lambda_dev", "gfc_dc_gain", "eta_boost",
                 "limit_i_fc_max_a", "charge_share_value", "share_span",
