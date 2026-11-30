@@ -384,6 +384,12 @@ static void reset_test_state() {
     udpDrainedLastTick = 0;
     udpDrainedMaxTick  = 0;
     udpDrainCapHits    = 0;
+    // WQ-052 look-ahead command state (boot values of the .ino globals).
+    driveFfLa_next[0] = 0.0f;
+    driveFfLa_next[1] = 0.0f;
+    driveFfLa_count   = 0;
+    driveFfLa_frame   = 0xFFFF;
+    driveFfLa_micros  = 0;
 
     // .ino fw v22 HIL dead-link auto-recovery (doState99() phase-3 block + hilWarmReset()).
     // hilWarmResetCount mirrors hilFramesAccepted above: a diagnostic counter that is boot-
@@ -1711,6 +1717,285 @@ static void test_hil_dispatch_40byte_dropped_in_nonhil_build() {
           "the 22-byte command parser");
 }
 #endif
+
+// ═════════════════════════════════════════════════════════════════════════════
+// WQ-052 LOOK-AHEAD COMMAND PACKET (33 bytes; thesis D-532, FF hand-off section 6.2 Table 2)
+// ═════════════════════════════════════════════════════════════════════════════
+// The Pi-side reader (WQ-053 Look-Ahead Signal Table) takes the layout from these fixtures, so
+// the builder writes every field at its literal offset and computes the XOR with the independent
+// xor_checksum_span() helper over bytes 1..31 (the checksum at offset 32):
+//   0 sync 0xBB | 1 uint32 timestamp | 5 uint16 pkt_counter_Pi | 7 float v_sp(j) |
+//   11 float share | 15 float charge | 19 uint8 mode | 20 uint8 reserved | 21 uint8 N |
+//   22 uint16 frame j | 24 float v_sp(j+1) | 28 float v_sp(j+2) | 32 uint8 XOR(1..31)
+// All multi-byte fields are little-endian (memcpy on the little-endian host and Teensy).
+static void build_la_cmd_packet(uint8_t* pkt, float v_sp, float share, float charge, uint8_t mode,
+                                uint8_t n, uint16_t frame, float v_next1, float v_next2,
+                                uint16_t counter = 1) {
+    memset(pkt, 0, 33);
+    pkt[0] = 0xBB;
+    uint32_t ts = 1000;
+    memcpy(&pkt[1], &ts, 4);
+    memcpy(&pkt[5], &counter, 2);
+    memcpy(&pkt[7], &v_sp, 4);
+    memcpy(&pkt[11], &share, 4);
+    memcpy(&pkt[15], &charge, 4);
+    pkt[19] = mode;
+    pkt[20] = 0;
+    pkt[21] = n;
+    memcpy(&pkt[22], &frame, 2);
+    memcpy(&pkt[24], &v_next1, 4);
+    memcpy(&pkt[28], &v_next2, 4);
+    pkt[32] = xor_checksum_span(pkt, 1, 32);
+}
+
+static void build_plain_cmd_packet(uint8_t* pkt, float v_sp, uint8_t mode) {
+    memset(pkt, 0, 22);
+    pkt[0] = 0xBB;
+    float share = 0.5f, charge = 0.0f;
+    memcpy(&pkt[7], &v_sp, 4);
+    memcpy(&pkt[11], &share, 4);
+    memcpy(&pkt[15], &charge, 4);
+    pkt[19] = mode;
+    pkt[21] = xor_checksum_span(pkt, 1, 21);
+}
+
+static void test_la_cmd_constants() {
+    test_group("WQ-052 look-ahead command: length constants");
+    reset_test_state();
+    check(PI_CMD_SIZE == 22, "look-ahead: PI_CMD_SIZE == 22 (the 22-byte packet is unchanged)");
+    check(PI_CMD_LA_SIZE == 33, "look-ahead: PI_CMD_LA_SIZE == 33 (D-532)");
+    check(DRIVE_FF_LA_N == 2, "look-ahead: DRIVE_FF_LA_N == 2 future setpoints");
+    check(PI_CMD_PROTOCOL_VERSION == 2, "look-ahead: command protocol version 2");
+    check(TELEMETRY_VERSION == 4, "look-ahead: telemetry stays v4");
+    check(driveFfLa_frame == 0xFFFF && driveFfLa_count == 0,
+          "look-ahead: reset (boot) state frame 0xFFFF, count 0");
+}
+
+static void test_la_cmd_valid_packet() {
+    test_group("WQ-052 look-ahead command: a valid 33-byte packet");
+    reset_test_state();
+    mainState = 1;
+    g_mock_micros = 123456;
+    uint8_t pkt[33];
+    build_la_cmd_packet(pkt, 1.25f, 0.35f, 0.75f, 0, 2, 4660, 1.29f, 1.33f);
+    Udp.queue_packet(pkt, 33);
+    receiveCommands();
+
+    check(fabsf(v_setpoint - 1.25f) < 1e-6f, "look-ahead valid: v_setpoint from offset 7");
+    check(fabsf(power_share_setpoint - 0.35f) < 1e-6f, "look-ahead valid: share from offset 11");
+    check(fabsf(charge_goal - 0.75f) < 1e-6f, "look-ahead valid: charge_goal from offset 15");
+    check(mode_cmd == 0, "look-ahead valid: mode_cmd from offset 19");
+    check(changeToRun == true, "look-ahead valid: mode 0 in State 1 requests Run, as the 22-byte packet");
+    check(pi_ever_connected == true, "look-ahead valid: pi_ever_connected set");
+    check(driveFfLa_count == 2, "look-ahead valid: count == DRIVE_FF_LA_N");
+    check(driveFfLa_frame == 4660, "look-ahead valid: frame index from offset 22 (uint16 LE)");
+    check(fabsf(driveFfLa_next[0] - 1.29f) < 1e-6f, "look-ahead valid: frame j+1 setpoint from offset 24");
+    check(fabsf(driveFfLa_next[1] - 1.33f) < 1e-6f, "look-ahead valid: frame j+2 setpoint from offset 28");
+    check(driveFfLa_micros == 123456u, "look-ahead valid: arrival stamped with micros()");
+
+    // Byte-order pin: frame index 0x1234 is bytes 0x34, 0x12 at offsets 22, 23.
+    check(pkt[22] == 0x34 && pkt[23] == 0x12, "look-ahead valid: frame index little-endian on the wire");
+
+    // A future setpoint beyond V_SETPOINT_MAX is constrained, as v_sp is.
+    reset_test_state();
+    build_la_cmd_packet(pkt, 0.0f, 0.5f, 0.0f, 4, 2, 7, 25.0f, -25.0f);
+    Udp.queue_packet(pkt, 33);
+    receiveCommands();
+    check(fabsf(driveFfLa_next[0] - V_SETPOINT_MAX) < 1e-6f &&
+          fabsf(driveFfLa_next[1] + V_SETPOINT_MAX) < 1e-6f,
+          "look-ahead valid: future setpoints constrained to +/- V_SETPOINT_MAX");
+    check(driveFfLa_count == 2, "look-ahead valid: a constrained value still counts as look-ahead");
+}
+
+static void test_la_cmd_bad_checksum_and_sync() {
+    test_group("WQ-052 look-ahead command: bad checksum / bad sync dropped whole");
+    reset_test_state();
+    v_setpoint = 9.0f;
+    g_mock_micros = 500;
+    uint8_t pkt[33];
+    build_la_cmd_packet(pkt, 1.0f, 0.4f, 0.0f, 0, 2, 10, 1.1f, 1.2f);
+    pkt[32] ^= 0x01;
+    Udp.queue_packet(pkt, 33);
+    receiveCommands();
+    check(fabsf(v_setpoint - 9.0f) < 1e-6f, "look-ahead bad XOR: v_setpoint unchanged");
+    check(driveFfLa_frame == 0xFFFF && driveFfLa_count == 0 && driveFfLa_micros == 0,
+          "look-ahead bad XOR: look-ahead state unchanged");
+    check(!pi_ever_connected, "look-ahead bad XOR: not counted as a Pi contact");
+
+    // The 22-byte span (XOR of 1..20 placed at offset 32) is NOT a valid 33-byte checksum.
+    build_la_cmd_packet(pkt, 1.0f, 0.4f, 0.0f, 0, 2, 10, 1.1f, 1.2f);
+    pkt[32] = xor_checksum_span(pkt, 1, 21);
+    if (pkt[32] == xor_checksum_span(pkt, 1, 32)) pkt[32] ^= 0x80;   // keep the case meaningful
+    Udp.queue_packet(pkt, 33);
+    receiveCommands();
+    check(fabsf(v_setpoint - 9.0f) < 1e-6f, "look-ahead bad XOR: a 1..20 span is rejected");
+
+    // A payload byte in the look-ahead tail is covered by the XOR.
+    build_la_cmd_packet(pkt, 1.0f, 0.4f, 0.0f, 0, 2, 10, 1.1f, 1.2f);
+    pkt[30] ^= 0x10;
+    Udp.queue_packet(pkt, 33);
+    receiveCommands();
+    check(fabsf(v_setpoint - 9.0f) < 1e-6f && driveFfLa_count == 0,
+          "look-ahead bad XOR: a flipped bit at offset 30 drops the packet");
+
+    build_la_cmd_packet(pkt, 1.0f, 0.4f, 0.0f, 0, 2, 10, 1.1f, 1.2f);
+    pkt[0] = 0xAA;
+    Udp.queue_packet(pkt, 33);
+    receiveCommands();
+    check(fabsf(v_setpoint - 9.0f) < 1e-6f && driveFfLa_frame == 0xFFFF,
+          "look-ahead bad sync: dropped whole");
+}
+
+static void test_la_cmd_count_not_two() {
+    test_group("WQ-052 look-ahead command: N != 2 means no look-ahead");
+    reset_test_state();
+    g_mock_micros = 1000;
+    uint8_t pkt[33];
+    build_la_cmd_packet(pkt, 0.8f, 0.6f, 0.0f, 4, 2, 100, 0.82f, 0.84f);
+    Udp.queue_packet(pkt, 33);
+    receiveCommands();
+    check(driveFfLa_count == 2, "look-ahead N: valid packet first (count 2)");
+
+    const uint8_t badN[3] = {0, 1, 3};
+    for (int k = 0; k < 3; k++) {
+        g_mock_micros = 2000 + 1000 * k;
+        build_la_cmd_packet(pkt, 0.9f + 0.1f * k, 0.6f, 0.0f, 4, badN[k], (uint16_t)(101 + k), 1.0f, 1.1f);
+        Udp.queue_packet(pkt, 33);
+        receiveCommands();
+        check(driveFfLa_count == 0, "look-ahead N: count 0 when N != DRIVE_FF_LA_N");
+        check(driveFfLa_frame == (uint16_t)(101 + k), "look-ahead N: frame index still taken");
+        check(driveFfLa_micros == (uint32_t)(2000 + 1000 * k), "look-ahead N: a new frame restamps arrival");
+        check(fabsf(v_setpoint - (0.9f + 0.1f * k)) < 1e-6f, "look-ahead N: the 22-byte fields still apply");
+    }
+
+    // A non-finite future setpoint rejects the look-ahead of the packet; the bad slot holds.
+    reset_test_state();
+    build_la_cmd_packet(pkt, 0.5f, 0.5f, 0.0f, 4, 2, 5, 0.51f, 0.52f);
+    Udp.queue_packet(pkt, 33);
+    receiveCommands();
+    build_la_cmd_packet(pkt, 0.5f, 0.5f, 0.0f, 4, 2, 6, NAN, 0.56f);
+    Udp.queue_packet(pkt, 33);
+    receiveCommands();
+    check(driveFfLa_count == 0, "look-ahead NaN: count 0");
+    check(fabsf(driveFfLa_next[0] - 0.51f) < 1e-6f, "look-ahead NaN: the NaN slot holds its previous value");
+    check(fabsf(driveFfLa_next[1] - 0.56f) < 1e-6f, "look-ahead NaN: the finite slot is stored");
+    check(driveFfLa_frame == 6, "look-ahead NaN: frame index taken");
+    build_la_cmd_packet(pkt, 0.5f, 0.5f, 0.0f, 4, 2, 7, 0.6f, INFINITY);
+    Udp.queue_packet(pkt, 33);
+    receiveCommands();
+    check(driveFfLa_count == 0 && isfinite(driveFfLa_next[1]),
+          "look-ahead Inf: count 0 and the stored value stays finite");
+}
+
+static void test_la_cmd_repeated_frame_index() {
+    test_group("WQ-052 look-ahead command: a repeated frame index keeps the first arrival");
+    reset_test_state();
+    uint8_t pkt[33];
+    g_mock_micros = 40000;
+    build_la_cmd_packet(pkt, 1.0f, 0.5f, 0.0f, 4, 2, 300, 1.02f, 1.04f, 10);
+    Udp.queue_packet(pkt, 33);
+    receiveCommands();
+    check(driveFfLa_frame == 300 && driveFfLa_micros == 40000u, "look-ahead repeat: first packet of frame 300");
+
+    // Same frame index, a new pkt_counter_Pi (the Pi counts datagrams, not frames), 7 ms later.
+    g_mock_micros = 47000;
+    build_la_cmd_packet(pkt, 1.0f, 0.45f, 0.0f, 4, 2, 300, 1.03f, 1.05f, 11);
+    Udp.queue_packet(pkt, 33);
+    receiveCommands();
+    check(driveFfLa_frame == 300, "look-ahead repeat: frame index unchanged");
+    check(driveFfLa_micros == 40000u, "look-ahead repeat: arrival NOT restamped by the repeat");
+    check(driveFfLa_count == 2 && fabsf(driveFfLa_next[0] - 1.03f) < 1e-6f,
+          "look-ahead repeat: the repeat's look-ahead values are stored");
+    check(fabsf(power_share_setpoint - 0.45f) < 1e-6f, "look-ahead repeat: the EMS fields still apply");
+
+    // The next index restamps; the uint16 index wraps 65535 -> 0 as a new frame.
+    g_mock_micros = 60000;
+    build_la_cmd_packet(pkt, 1.0f, 0.5f, 0.0f, 4, 2, 301, 1.04f, 1.06f, 12);
+    Udp.queue_packet(pkt, 33);
+    receiveCommands();
+    check(driveFfLa_frame == 301 && driveFfLa_micros == 60000u, "look-ahead repeat: next index restamps");
+    build_la_cmd_packet(pkt, 1.0f, 0.5f, 0.0f, 4, 2, 65535, 1.0f, 1.0f, 13);
+    Udp.queue_packet(pkt, 33);
+    g_mock_micros = 61000;
+    receiveCommands();
+    build_la_cmd_packet(pkt, 1.0f, 0.5f, 0.0f, 4, 2, 0, 1.0f, 1.0f, 14);
+    Udp.queue_packet(pkt, 33);
+    g_mock_micros = 62000;
+    receiveCommands();
+    check(driveFfLa_frame == 0 && driveFfLa_micros == 62000u, "look-ahead repeat: index wrap is a new frame");
+}
+
+static void test_la_cmd_22_after_33() {
+    test_group("WQ-052 look-ahead command: a 22-byte packet after a 33-byte one");
+    reset_test_state();
+    uint8_t la[33];
+    g_mock_micros = 10000;
+    build_la_cmd_packet(la, 1.0f, 0.5f, 0.0f, 4, 2, 500, 1.02f, 1.04f);
+    Udp.queue_packet(la, 33);
+    receiveCommands();
+    check(driveFfLa_count == 2 && driveFfLa_frame == 500, "look-ahead 22-after-33: 33-byte frame 500 first");
+
+    uint8_t plain[22];
+    g_mock_micros = 30000;
+    build_plain_cmd_packet(plain, 1.7f, 4);
+    Udp.queue_packet(plain, 22);
+    receiveCommands();
+    check(fabsf(v_setpoint - 1.7f) < 1e-6f, "look-ahead 22-after-33: 22-byte v_setpoint parsed");
+    check(driveFfLa_count == 0, "look-ahead 22-after-33: count 0 (a frame without look-ahead)");
+    check(driveFfLa_frame == 501, "look-ahead 22-after-33: frame index advances by 1");
+    check(driveFfLa_micros == 30000u, "look-ahead 22-after-33: arrival restamped");
+
+    // Each 22-byte packet is one frame; from the boot value 0xFFFF the first one wraps to 0.
+    reset_test_state();
+    build_plain_cmd_packet(plain, 0.3f, 4);
+    Udp.queue_packet(plain, 22);
+    receiveCommands();
+    check(driveFfLa_frame == 0 && driveFfLa_count == 0, "look-ahead 22-only: boot 0xFFFF + 1 wraps to frame 0");
+
+    // Mixed drain in one tick: 33 B then 22 B dispatch in arrival order.
+    reset_test_state();
+    build_la_cmd_packet(la, 1.1f, 0.5f, 0.0f, 4, 2, 40, 1.2f, 1.3f);
+    Udp.queue_packet(la, 33);
+    build_plain_cmd_packet(plain, 1.4f, 4);
+    Udp.queue_packet(plain, 22);
+    receiveCommands();
+    check(udpDrainedLastTick == 2, "look-ahead mixed drain: both lengths drained in one tick");
+    check(fabsf(v_setpoint - 1.4f) < 1e-6f && driveFfLa_frame == 41 && driveFfLa_count == 0,
+          "look-ahead mixed drain: arrival order kept (the 22-byte packet is the newer frame)");
+}
+
+static void test_la_cmd_hil_frame_still_dispatched() {
+    test_group("WQ-052 look-ahead command: a 40-byte HIL frame is dispatched as before");
+    reset_test_state();
+    uint8_t la[33];
+    g_mock_micros = 1000;
+    build_la_cmd_packet(la, 0.7f, 0.5f, 0.0f, 4, 2, 77, 0.72f, 0.74f);
+    Udp.queue_packet(la, 33);
+    uint8_t buf[HIL_INJECT_SIZE];
+    build_golden_hil_inject_frame(buf, 5, 10, 7, 16, 5, 13, 1, 2, 3);
+    Udp.queue_packet(buf, HIL_INJECT_SIZE);
+    g_mock_micros = 2000;
+    receiveCommands();
+#if HIL_SIM
+    check(hilFramesAccepted == 1 && hilHaveFrame, "look-ahead + HIL: the 40-byte frame is accepted (HIL build)");
+    check(hilFramesRejected == 0, "look-ahead + HIL: the 33-byte packet never reaches the HIL parser");
+#else
+    check(hilFramesAccepted == 0 && !hilHaveFrame, "look-ahead + HIL: the 40-byte frame stays inert (non-HIL build)");
+#endif
+    check(driveFfLa_frame == 77 && driveFfLa_count == 2 && driveFfLa_micros == 2000u,
+          "look-ahead + HIL: the 40-byte frame does not touch the look-ahead state");
+    check(fabsf(v_setpoint - 0.7f) < 1e-6f, "look-ahead + HIL: the 40-byte frame is never read as a command");
+
+    // Other lengths near the new one stay dropped unread.
+    const int sizes[4] = {21, 23, 32, 34};
+    for (int k = 0; k < 4; k++) {
+        uint8_t junk[40] = {0xBB};
+        Udp.queue_packet(junk, sizes[k]);
+    }
+    receiveCommands();
+    check(driveFfLa_frame == 77 && fabsf(v_setpoint - 0.7f) < 1e-6f,
+          "look-ahead + HIL: 21/23/32/34-byte datagrams are dropped");
+}
 
 // ═════════════════════════════════════════════════════════════════════════════
 // HIL WIRING — fw v21, only compiled in the third (-DHIL_SIM=1 -DUSE_ETHERNET=1) build.
@@ -28522,6 +28807,14 @@ int main() {
 #if !HIL_SIM
     test_hil_dispatch_40byte_dropped_in_nonhil_build();
 #endif
+    // WQ-052 look-ahead command packet (33 bytes).
+    test_la_cmd_constants();
+    test_la_cmd_valid_packet();
+    test_la_cmd_bad_checksum_and_sync();
+    test_la_cmd_count_not_two();
+    test_la_cmd_repeated_frame_index();
+    test_la_cmd_22_after_33();
+    test_la_cmd_hil_frame_still_dispatched();
 #if HIL_SIM
     test_hil_wiring_dispatch_accepts_and_learns_host();
     test_hil_wiring_injection_reaches_globals();
