@@ -35,6 +35,26 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-053 Look-Ahead Signal Table — Revise the signal table for the 50 Hz look-ahead chain and the 33-byte packet
+
+- **Closed:** 2026-11-30 · **Outcome:** done-with-deviations
+- **Executed by:** execution agent on Opus · **Round:** round-20261130-1
+- **Commits / PR:** 93c2269 (WQ-053: signal table revision 2026-11-30A for the 33-byte look-ahead packet and the 50 Hz chain), merged in the archive's parent merge commit
+
+**What was done.** `references/FCHEV_Signal_Table_2026-11-30A.xlsx`, copied from the 2026-08-17A revision (five sheets, column widths and merges kept; the Fuel Cell Efficiency chart parts copied back byte-for-byte after the openpyxl save). Packet Format: Packet C, the 33-byte look-ahead command (rows 41-56: offsets 0, 1, 5, 7, 11, 15, 19, 20 as Packet B; 21 `lookahead_count`; 22 `frame_index`; 24 / 28 `v_setpoint_next1/2`; 32 XOR of bytes 1-31), and row 57 on dispatch by length (22 / 33 / 40 B, no version byte). Signal Table: `v_setpoint` and `v_ref` at 50 Hz, four new Pi-to-Teensy rows, two Pi-internal rows (the smoothed cycle file of FF section 7.3.1, the held EMS fields), 250 ms SAFE fallbacks, `pkt_counter_Pi` corrected (the Teensy watchdog is time-based). Safety & Timeouts: S-05, S-06, S-22 at the fw v30 values; S-01, S-11, S-15, S-16, S-17, S-20, S-24 reconciled to the code; new S-26 (bridge SAFE age 250 ms), S-27 (D-551 live-command path), S-28 (watchdog keyed on the newest stream). Interface Config: 50 Hz / 33 B command rate, the `lookahead` bridge parameter, checksum spans. `docs/signal_table_changes_2026-11-30.md`: one line per changed or added cell (283) with its source.
+
+**Why.** The FFL-18 feedforward needs the Pi to send the look-ahead packet at 50 Hz (`FF_RIPPLE_FIRMWARE_HANDOFF.md` section 7.3.2); under D-140 Signal Table Pi Hand-Off the interface reaches the Pi as a signal-table revision.
+
+**Deviations.** (1) Signal Table cells beyond the listed fields were edited where they contradicted the reconciled rows (A2, N6, J30 mode fallback to 4 SAFE, K28, N29); Interface Config A1 drops the stale "W5500". (2) Packet A keeps "~50 Hz" and adds the actual gate (`millis() - lastSend > 20`). (3) S-11 (SAFE on any `fault_flags` bit) is left unchanged as an owner decision, with the transient bits documented: raised as Q-29 Pi Fault Bit Rule. (4) Packet Format H35 / Signal Table N29 record that no charge path opens for any `charge_goal` on the vehicle board (`FC_CHARGE_ALLOWED` 0, `AG105_VBATN_ISOLATED` 0). (5) Thesis files read at `1c026f5b`, not `bc4a299`; FF section 6.2 already contains D-551. The sheet tells the Pi author to keep `lookahead` False until fw v38 or later is flashed (the vehicle runs fw v37 rev 2, which drops 33-byte packets).
+
+**Verification.** Agent: a stdlib reader re-read both workbooks (sheet order, widths, merges, row heights, fills and chart parts preserved); cell diff 283 = 51 changed + 232 added + 0 removed, each matched to one change-log record with a source; Packet C offsets equal the FF section 7.3.2 struct, `build_la_cmd_packet()` and the `.ino` layout comment; older revisions byte-identical. Orchestrator: re-read Packet C on main with the stdlib reader and checked the offsets against PLAN.md block 6b-WQ-052. No firmware change. Not done: a visual check in Excel; Ricky may open the workbook once (Packet Format rows 41-57, the Fuel Cell Efficiency charts).
+
+**Follow-ups.** Q-29 Pi Fault Bit Rule (owner question). WQ-011 Telemetry Protocol V5 revises the table next and also updates the stale telemetry and command rates (Updated line).
+
+---
+
+---
+
 ### WQ-004 Delayed Reference Check — Verify the feedforward delayed reference against the real velocity estimator
 
 - **Closed:** 2026-11-30 · **Outcome:** done
