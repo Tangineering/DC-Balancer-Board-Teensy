@@ -35,6 +35,26 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-004 Delayed Reference Check — Verify the feedforward delayed reference against the real velocity estimator
+
+- **Closed:** 2026-11-30 · **Outcome:** done
+- **Executed by:** execution agent on Opus · **Round:** round-20261130-1
+- **Commits / PR:** 7f897e3 (WQ-004: measure the real estimator lag against Td_est(v) (encoder harness --ff-lag)), merged in dd4523f; harness "How to run" line and the section 7 item 2 pointer in the archive commit
+
+**What was done.** `test/encoder_defect_harness.cpp` gained a report-only `--ff-lag` mode (section 9b: `lag_hold_case()`, `lag_ramp_case()`, `run_ff_lag()`, and two `run_case()` hooks that are empty in every existing run). A `-DUSE_DRIVE_FEEDFORWARD=1` build closes the drive loop through `youlaController_DriveFF()` on the real ISRs and `updateWheelSpeed()` and measures the estimator lag two independent ways (inverse interpolation of the true-speed history; the averaging-window centroid from the ISR time stamps), which agree within 0.022 ms. `docs/drive_ff_prototype.md` section 9, Table 10: nine speeds 0.3-2.7 m/s, holds and ramps at 0.5 / 1 / 2 m/s^2 in both directions, at Ts = 2 ms (`MOTOR_CTRL_PERIOD_US` = `DRIVE_CTRL_TS_US` = 2000 us at `e90f8c4`). A `.gitignore` block for the `run_tests_encoder_ff` binary.
+
+**Why.** `docs/drive_ff_prototype.md` section 7 item 2: the simulation's measurement delay is the same Td_est model the firmware compensates, so the simulated benefit was a best case.
+
+**Deviations.** None against the item. The four `--ff-lag` checks are measurement sanity checks that run only in that mode, so the default `run_tests_encoder` count stays 51; the `.gitignore` append is a hub-file block headed by the item id.
+
+**Verification.** Result: at constant speed the measured mean lag is within 0.012 ms of Td_est(v) at every speed; the main error is the whole-tick rounding of `driveFfErrorDelayTicks()` (up to about +/-1 ms; worst -0.98 ms at 1.6 m/s), and on ramps the delay computed from v_traj(t) is +3.60 ms long at 0.3 m/s and 2 m/s^2 decelerating, -1.06 to -1.26 ms short accelerating. From 0.5 m/s up the mean reference error is at most 0.0025 m/s per bin (about 2 % of the feedforward current at 2 m/s^2 through `DRIVE_CTRL_KI`): not material, so no correction item; the fractional-delay and delayed-speed corrections are recorded in section 9.3. Orchestrator re-run on main at dd4523f: default `run_tests_encoder` 51 passed, 0 failed; feature-ON build `--ff-lag` 4 passed, 0 failed. Agent: `run_tests` 5498, `run_tests_bench` 325, `run_tests_hil` 5796, all 0 failed, 0 warnings. Limits: the harness wheel has no defects or once-per-rev ripple and the plant has no VESC delay (section 9.3).
+
+**Follow-ups.** Re-run Table 10 if WQ-050 Exact Drive Tick changes the realized drive-tick intervals (`./run_tests_encoder_ff --ff-lag`).
+
+---
+
+---
+
 ### WQ-007 Feedforward Constant Generation — Generate the feedforward constants into drive_controller_coeffs.h
 
 - **Closed:** 2026-11-30 · **Outcome:** done-with-deviations

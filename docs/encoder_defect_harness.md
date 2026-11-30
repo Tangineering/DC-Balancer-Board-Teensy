@@ -116,6 +116,13 @@ The generator's own suite:
 
     .venv_hil/Scripts/python.exe -m pytest tools/test_encoder_edge_script.py
 
+Feedforward lag mode, which is report-only and needs a feature-ON build (add
+`-DUSE_DRIVE_FEEDFORWARD=1` to the build command above and write `-o run_tests_encoder_ff`). It
+measures the estimator lag against Td_est(v); the results are in `docs/drive_ff_prototype.md`
+section 9:
+
+    ./run_tests_encoder_ff --ff-lag
+
 Note that `main()` is guarded by `ENCODER_HARNESS_NO_MAIN`, and the regression cases are reached
 through the single function `run_encoder_defect_regression()`. A later round can therefore call
 that function from `test_main.cpp` without a symbol collision.

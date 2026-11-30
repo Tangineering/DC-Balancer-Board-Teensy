@@ -301,7 +301,7 @@ itself to 1e-4 A.
 1. Calibrate `DRIVE_FF_K_F` (ETA_DT), `DRIVE_FF_F_C` (thermal) and `DRIVE_FF_GAIN` on the
    bench, with fw v38 as the A/B control. Measure the braking-side force per amp (Section 4.4).
 2. Verify the delayed reference against the real estimator: the simulation's measurement
-   delay is the same Td_est model that the firmware compensates.
+   delay is the same Td_est model that the firmware compensates. Closed by Section 9.
 3. Generate the feedforward constants from `plant_mimo.py` into `drive_controller_coeffs.h` so
    that the model and the firmware cannot diverge.
 4. Add a BLG field for the feedforward current before bench evaluation, or accept the offline
