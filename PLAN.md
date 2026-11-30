@@ -601,6 +601,51 @@ Add a compile-time constant (not an in-packet byte) to let the Pi detect version
 
 Document the full layout in a block comment directly above `sendTelemetry()`.
 
+#### 6b-WQ-052. Look-ahead command packet (33 bytes, command protocol 2)
+
+WQ-052 Look-Ahead Command Packet (2026-11-30, fw v38 revision) adds a second Pi-to-Teensy
+command length for the FFL-18 look-ahead feedforward (thesis D-532 Look-Ahead Packet Layout;
+`FF_RIPPLE_FIRMWARE_HANDOFF.md` section 6.2, Table 2). Telemetry is unchanged (v4, 58 bytes).
+The 22-byte command packet stays valid and is unchanged. `receiveCommands()` dispatches by
+datagram length: 22 bytes is a command without look-ahead, 33 bytes (`PI_CMD_LA_SIZE`) is a
+command with look-ahead, and 40 bytes (`HIL_INJECT_SIZE`) is a HIL injection frame. Every other
+length is dropped unread. The length is the version discriminator on the wire; the firmware
+constant `PI_CMD_PROTOCOL_VERSION` is 2.
+
+**33-byte layout, little-endian, checksum span bytes 1-31:**
+
+| Offset | Bytes | Type | Field |
+|--------|-------|------|-------|
+| 0 | 1 | uint8 | SYNC `0xBB` |
+| 1 | 4 | uint32 | timestamp [ms] |
+| 5 | 2 | uint16 | `pkt_counter_Pi` (per datagram) |
+| 7 | 4 | float32 | `v_sp` of frame j [m/s] |
+| 11 | 4 | float32 | `power_share_setpoint` |
+| 15 | 4 | float32 | `charge_goal` |
+| 19 | 1 | uint8 | `mode_cmd` |
+| 20 | 1 | uint8 | `droop_enable` (reserved, discarded) |
+| 21 | 1 | uint8 | look-ahead count N (2; any other value means no look-ahead) |
+| 22 | 2 | uint16 | frame index j (+1 per 20 ms frame, modulo 65536) |
+| 24 | 4 | float32 | `v_sp` of frame j + 1 [m/s] |
+| 28 | 4 | float32 | `v_sp` of frame j + 2 [m/s] |
+| 32 | 1 | uint8 | checksum (XOR of bytes 1-31) |
+
+In the 22-byte packet, offset 21 is the checksum (XOR of bytes 1-20). The parser stores the
+look-ahead in `driveFfLa_next[2]`, `driveFfLa_count`, `driveFfLa_frame` and `driveFfLa_micros`
+for WQ-008 Drive Feedforward Firmware; no control path reads them in fw v38. The parse rules are
+as follows:
+
+- A bad sync byte or checksum drops the whole packet, as for the 22-byte packet.
+- N other than 2, or a non-finite future setpoint, sets `driveFfLa_count` to 0. A non-finite
+  slot keeps its previous value; a finite value is constrained to +/- `V_SETPOINT_MAX`.
+- A new frame index sets `driveFfLa_frame` and stamps `driveFfLa_micros`. A repeated frame index
+  keeps the arrival time of the first packet of that frame.
+- A 22-byte packet sets `driveFfLa_count` to 0, increments `driveFfLa_frame` by 1 and stamps
+  `driveFfLa_micros`.
+
+The Pi-side lockstep is the signal-table revision of WQ-053 Look-Ahead Signal Table (D-140),
+which reads this block, the parse code and `test_la_cmd_*` in `test/test_main.cpp`.
+
 ### 6c. Commands
 
 The 22-byte command packet is structurally unchanged. The `droop_enable` byte remains reserved

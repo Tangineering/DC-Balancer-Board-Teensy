@@ -11,6 +11,14 @@
  *   the default 0 the build is fw v38 bit-for-bit (FW_VERSION 38). A flashed build with 1 needs
  *   its own FW_VERSION. Record: docs/drive_ff_prototype.md, controller_design_MIMO/drive_ff_study.py.
  *
+ * fw v38 REV (WQ-052, 2026-11-30; FW_VERSION stays 38, D-131) - LOOK-AHEAD COMMAND PACKET (thesis
+ *   D-532 Look-Ahead Packet Layout, FFL-18). receiveCommands() now dispatches a second command
+ *   length, PI_CMD_LA_SIZE = 33 B, beside the 22-byte packet (PI_CMD_PROTOCOL_VERSION 2). Bytes 0-20
+ *   keep the 22-byte offsets; 21 uint8 N (2), 22 uint16 frame index, 24/28 float32 setpoints of
+ *   frames j+1/j+2, 32 XOR of bytes 1-31. processPiCommandPacket(len) stores driveFfLa_next[2],
+ *   driveFfLa_count, driveFfLa_frame and driveFfLa_micros for WQ-008; no control path reads them.
+ *   A 22-byte packet is a frame without look-ahead (frame += 1, count 0) and parses as before.
+ *   Telemetry v4 / 58 B, BLG and HIL frames unchanged. PLAN.md section 6b (WQ-052 block).
  * fw v38 REV (WQ-055, 2026-11-25; FW_VERSION stays 38, D-131) - LOOP-PERIOD AND TELEMETRY-INTERVAL
  *   TRACKING (D-130). Instrumentation only: loopStatsOnLoopStart() first in loop(), driveTickOnExecute()
  *   at each drive-law execution, telemAvgOnSend() before each send, a 'S' dump "Loop timing" section.
@@ -7651,19 +7659,65 @@ void checkPiWatchdog() {
 // ═════════════════════════════════════════════════════════════════════════════
 // UDP COMMUNICATION
 // ═════════════════════════════════════════════════════════════════════════════
-// Consumes and applies ONE queued 22-byte Pi command datagram. Split out of receiveCommands()
-// in fw v21 so the drain loop can dispatch several datagrams per tick without the body's early
-// `return`s aborting the whole drain. The body below is BYTE-IDENTICAL to fw ≤ v20 — the Pi
-// bridge parses fixed offsets, so nothing about it may move.
-static void processPiCommandPacket() {
-    uint8_t buffer[22];
-    Udp.read(buffer, 22);
+// LOOK-AHEAD COMMAND PACKET (WQ-052, fw v38 revision; FFL-18, thesis D-532 Look-Ahead Packet
+// Layout; FF_RIPPLE_FIRMWARE_HANDOFF.md section 6.2 Table 2 at thesis 5b4fb9ae).
+// Two command lengths share the Pi command port; receiveCommands() dispatches by datagram length.
+// Command protocol 1 = the 22-byte packet (unchanged since fw v2). Command protocol 2 adds the
+// 33-byte packet. Both stay valid; the length IS the version on the wire (no version byte).
+// Telemetry is unaffected (TELEMETRY_VERSION 4, 58 B).
+//
+//   33-byte look-ahead packet, little-endian (bytes 0-20 identical to the 22-byte packet):
+//   off  size type     field
+//     0   1   uint8    SYNC 0xBB (SYNC_BYTE_RX)
+//     1   4   uint32   timestamp [ms]
+//     5   2   uint16   pkt_counter_Pi (incremented per datagram, watchdog packets included)
+//     7   4   float32  v_sp of the present frame j [m/s]
+//    11   4   float32  power_share_setpoint
+//    15   4   float32  charge_goal
+//    19   1   uint8    mode_cmd
+//    20   1   uint8    droop_enable (reserved, parsed and discarded)
+//    21   1   uint8    look-ahead count N: DRIVE_FF_LA_N (2); any other value = no look-ahead
+//    22   2   uint16   frame index j of the present setpoint (+1 per 20 ms frame, mod 65536)
+//    24   4   float32  v_sp of frame j + 1 [m/s]
+//    28   4   float32  v_sp of frame j + 2 [m/s]
+//    32   1   uint8    XOR of bytes 1-31 (sync and checksum byte excluded)
+//   22-byte packet: offset 21 is the XOR of bytes 1-20; it is read as a NEW frame without
+//   look-ahead (driveFfLa_frame += 1, driveFfLa_count = 0).
+// The driveFfLa_* fields are stored for WQ-008 Drive Feedforward Firmware; no control path reads
+// them in this revision.
+#define PI_CMD_PROTOCOL_VERSION 2   // command side only: 1 = 22 B, 2 = 22 B + 33 B look-ahead
+constexpr int DRIVE_FF_LA_N  = 2;    // future setpoints per frame
+constexpr int PI_CMD_SIZE    = 22;   // command packet without look-ahead
+constexpr int PI_CMD_LA_SIZE = PI_CMD_SIZE + 1 + 2 + 4 * DRIVE_FF_LA_N;   // 33 bytes
+static_assert(PI_CMD_LA_SIZE == 33, "D-532 fixes the look-ahead packet at 33 bytes");
+static_assert(PI_CMD_LA_SIZE != HIL_INJECT_SIZE, "receiveCommands() dispatches by length");
+static_assert(PI_CMD_SIZE != HIL_INJECT_SIZE, "receiveCommands() dispatches by length");
+float    driveFfLa_next[DRIVE_FF_LA_N] = {0};   // received future setpoints [m/s] (frames j+1, j+2)
+uint8_t  driveFfLa_count  = 0;        // DRIVE_FF_LA_N when the last packet carried a valid look-ahead, else 0
+uint16_t driveFfLa_frame  = 0xFFFF;   // frame index of the present setpoint
+uint32_t driveFfLa_micros = 0;        // arrival time of the first packet of that frame [us]
+
+// Consumes and applies ONE queued Pi command datagram of PI_CMD_SIZE (22) or PI_CMD_LA_SIZE (33)
+// bytes. Split out of receiveCommands() in fw v21 so the drain loop can dispatch several datagrams
+// per tick without the body's early `return`s aborting the whole drain. Bytes 0-20 keep the fixed
+// offsets that the Pi bridge parses; the 33-byte packet adds the look-ahead (FFL-18) and moves the
+// XOR to its last byte. For len == 22 the parse is byte-identical to fw <= v38.
+static void processPiCommandPacket(int len) {
+    uint8_t buffer[PI_CMD_LA_SIZE];
+    if (len != PI_CMD_SIZE && len != PI_CMD_LA_SIZE) return;   // caller filters; defensive
+    Udp.read(buffer, len);
 
     if (buffer[0] != SYNC_BYTE_RX) return;
 
+    // XOR span: bytes 1-20 for 22 B (checksum at 21), bytes 1-31 for 33 B (checksum at 32). The
+    // 22-byte loop is kept literally as fw <= v38 wrote it (tools/test_pi_bridge_v4.py anchors it).
     uint8_t checksum = 0;
-    for (int i = 1; i < 21; i++) checksum ^= buffer[i];
-    if (checksum != buffer[21]) {
+    if (len == PI_CMD_SIZE) {
+        for (int i = 1; i < 21; i++) checksum ^= buffer[i];
+    } else {
+        for (int i = 1; i < PI_CMD_LA_SIZE - 1; i++) checksum ^= buffer[i];
+    }
+    if (checksum != buffer[len - 1]) {
         // Suppressed under the State-98 plot stream: with a corrupt Pi link this repeats at the
         // packet rate and would shred the plotter parse (review 2026-08-07 F6). Rarely relevant
         // (plotting is a USB-bench activity, usually USE_ETHERNET=0), but cheap to close.
@@ -7703,6 +7757,30 @@ static void processPiCommandPacket() {
     uint8_t droop_enable_reserved = buffer[idx++];   // reserved — not yet wired to hardware
     (void)droop_enable_reserved;
 
+    // Look-ahead (FFL-18, WQ-052). idx is 21 here. A 22-byte packet is a new frame without
+    // look-ahead. A non-finite future setpoint or N != DRIVE_FF_LA_N rejects the look-ahead of
+    // the packet (count 0); a finite value is constrained to V_SETPOINT_MAX as v_sp_rx is. A
+    // repeated frame index keeps the arrival time of the frame's first packet (D-533 / D-621:
+    // a repeat is a late frame for the phase clock, so its arrival must not restamp).
+    if (len == PI_CMD_LA_SIZE) {
+        const uint8_t n = buffer[idx++];
+        uint16_t frame;
+        memcpy(&frame, &buffer[idx], 2); idx += 2;
+        bool ok = (n == DRIVE_FF_LA_N);
+        for (int j = 0; j < DRIVE_FF_LA_N; j++) {
+            float v;
+            memcpy(&v, &buffer[idx], 4); idx += 4;
+            if (isfinite(v)) driveFfLa_next[j] = constrain(v, -V_SETPOINT_MAX, V_SETPOINT_MAX);
+            else ok = false;
+        }
+        driveFfLa_count = ok ? DRIVE_FF_LA_N : 0;
+        if (frame != driveFfLa_frame) { driveFfLa_frame = frame; driveFfLa_micros = micros(); }
+    } else {
+        driveFfLa_count = 0;
+        driveFfLa_frame++;
+        driveFfLa_micros = micros();
+    }
+
     last_rx_ms        = millis();
     pi_ever_connected = true;
 
@@ -7731,7 +7809,8 @@ static void processPiCommandPacket() {
 //     the LAST accepted one is committed. They are a state SNAPSHOT, not an event stream: applying
 //     the older ones would just be a burst of superseded work, and committing the newest is what
 //     "run on the freshest plant state" means.
-// Anything else is dropped unread, exactly as the old `packetSize != 22` return did.
+// Anything else is dropped unread, exactly as the old `packetSize != 22` return did; since WQ-052
+// the 33-byte look-ahead command (PI_CMD_LA_SIZE) is dispatched like the 22-byte one.
 void receiveCommands() {
     if (!networkUp) return;   // UDP socket not initialized — calling Udp.* would hard-fault
 
@@ -7783,9 +7862,11 @@ void receiveCommands() {
             // command parser). The read is skipped; parsePacket() discards it on the next call.
             continue;
         }
-        if (packetSize != 22) continue;   // unknown length: dropped unread, as before
+        // Command lengths (WQ-052): 22 B (no look-ahead) and 33 B (look-ahead). Anything else
+        // that is not a HIL frame is dropped unread, as before.
+        if (packetSize != PI_CMD_SIZE && packetSize != PI_CMD_LA_SIZE) continue;
 
-        processPiCommandPacket();
+        processPiCommandPacket(packetSize);
     }
 
 #if HIL_SIM
