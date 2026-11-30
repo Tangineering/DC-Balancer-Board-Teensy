@@ -786,7 +786,7 @@ pairing, the encoder/current-noise analysis, the v37 scope), WORK_QUEUE 0j / 0k.
   `D` regen branch - **no regen charging on this board revision**. Tests 5238 / 210 / 5549 / 51. The bench PC now
   has MSYS2 UCRT64 g++ (set TMP/TEMP; g++ cannot write to C:\WINDOWS).
 
-## Status & session addendum (2026-11-30: fw v38 revisions PENDING FLASH; owner-review rulings D-133 to D-139)
+## Status & session addendum (2026-11-30: fw v38 revisions PENDING FLASH; owner-review rulings D-133 to D-140; round-20261130-1)
 
 The board runs fw v37 rev 2. fw v38 (ledger row 38) is not flashed on its own: under D-131 Firmware Version Plan its
 revisions ship inside fw v39, the feedforward build (WQ-008 Drive Feedforward Firmware), and the charger round (WQ-043
@@ -801,13 +801,29 @@ BQ25798 Charger Firmware) takes fw v40 or later. Live work is in `docs/WORK_QUEU
   - WQ-055 Loop Period Tracking (D-130): per-loop period, drive-tick and telemetry-interval tracking; the State-98 `S`
     dump prints "Loop timing". The BLG v10 and telemetry v5 fields are defined in `docs/loop_period_tracking.md` and are
     laid out by WQ-005 BLG Version 10 and WQ-011 Telemetry Protocol V5.
+- **fw v38 revisions (round-20261130-1, tests 5652 / 438 / 5913 / 51, 0 warnings):**
+  - WQ-052 Look-Ahead Command Packet: `receiveCommands()` dispatches by length 22 / 33 / 40 (HIL); the 33-byte packet
+    (bytes 0-20 as the 22-byte one; 21 N = 2, 22 u16 frame index, 24 / 28 f32 setpoints j+1 / j+2, 32 XOR of 1-31) fills
+    `driveFfLa_*`, which no control path reads yet. Command side protocol 2; telemetry stays v4 / 58 B.
+  - WQ-007 Feedforward Constant Generation: every `DRIVE_FF_*` constant is generated into `drive_controller_coeffs.h` by
+    `controller_design_MIMO/synthesize_drive_siso.py` (never hand-edit); `DRIVE_FF_K_F` 0.75378925; the FFL-18
+    phase-clock constants are emitted but unused until WQ-008.
+  - WQ-050 Exact Drive Tick (Ricky: "Use the deadline-locked loop"): every motor writer gates on `deadlineDue()` (anchor
+    + 2000 us per fire, 800 us minimum gap, re-anchor only at two or more periods late); the drive wrappers step once per
+    `driveTickSeq` change. Mean drive tick exactly 2000 us, intervals 1136 / 2272 us at the measured loop; no timer
+    interrupt. WQ-049 Loop Period Measurement checks it on hardware.
 - **Feedforward (D-138 Feedforward Matches Modeling):** the firmware feedforward matches the thesis modeling repository's
   current `main` (FFL-18 with the phase clock of thesis D-620 to D-625), with only the extensions a firmware build needs;
-  each extension relevant to the modeling is reported back to the thesis modeling session. WQ-007 Feedforward Constant
-  Generation first reconciles `docs/drive_ff_prototype.md` section 8 to current thesis `main`.
-- **EMS mass (D-135 EMS Mass Era):** the reconciled mass is used everywhere. Until WQ-056 EMS Tooling Mass Resolve lands,
-  `EMS_DEMAND_M_EFF_KG = 3.5` still holds the DP tables, SDP policies and HIL hydrogen bands on the 3.5 kg era.
-  D-115 HIL Campaign Hold Rule still holds the HIL suite.
+  each extension relevant to the modeling is reported back to the thesis modeling session. `docs/drive_ff_prototype.md`
+  section 8 is reconciled to thesis `main` `1c026f5`; section 9 (WQ-004) shows Td_est(v) matches the real estimator lag.
+  WQ-008 Drive Feedforward Firmware (fw v39) has every dependency archived.
+- **EMS mass (D-135 EMS Mass Era):** since WQ-056 the EMS demand reads `M_EFF` 3.54873559723 kg (`EMS_DEMAND_M_EFF_KG`
+  is retired); the DP tables carry a `# m_eff_kg:` header and `DpReplayStrategy.bind_scenario()` refuses a table without
+  it; `sdp_policy_v6` is unchanged. D-115 HIL Campaign Hold Rule still holds the HIL suite.
+- **Pi interface (D-140 Signal Table Pi Hand-Off):** the Pi copies under `references/EMS/` are stale references; an
+  interface change reaches the Pi as a new dated signal-table revision copied from the newest one (now
+  `references/FCHEV_Signal_Table_2026-11-30A.xlsx`, change log `docs/signal_table_changes_2026-11-30.md`), and the Pi is
+  assumed to follow it. Q-29 Pi Fault Bit Rule (S-11 SAFE on any fault bit vs only a latched fault) is open.
 - **D-BT-SQ bridge (D-125, D-133, D-139):** the bridge rework is NOT done. The fuse is the unbranded 5 A ATM mini blade
   of the MuHize 16 AWG MINI in-line holder, bridged with 18 AWG bodge wire; its interrupting rating is
   `TODO(verify: fuse datasheet / T-A-05c)`. The approved bodge record (WQ-048 follow-up, with the D-139 fuse sentence)
