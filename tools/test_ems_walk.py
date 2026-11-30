@@ -878,7 +878,10 @@ def test_the_regen_manager_is_applied_to_every_scenario_that_declares_it():
     # show up as a spread here and nowhere else.
     vals = set(charges.values())
     assert len(vals) == 1, charges
-    assert vals.pop() == pytest.approx(1.1729, abs=1e-4)
+    # MASS-ERA RE-PIN (WQ-056, D-135): 1.1729 -> 1.1873 C at M_EFF
+    # 3.54873559723 kg (measured 1.1873441257); the heavier rig brings more
+    # kinetic energy into each commanded window.
+    assert vals.pop() == pytest.approx(1.1873, abs=1e-4)
 
 
 def test_the_walks_credit_equals_the_dp_generators_own_column():
@@ -958,7 +961,8 @@ def test_the_walk_credits_only_stages_inside_a_commanded_regen_window():
     assert res.regen_stages <= inside, (res.regen_stages, inside)
 
     # And the ungated total is strictly larger, so the gate is not inert.
-    assert res.regen_charge_c == pytest.approx(1.1729, abs=1e-3)
+    # MASS-ERA RE-PIN (WQ-056, D-135): 1.1729 -> 1.1873 C (see above).
+    assert res.regen_charge_c == pytest.approx(1.1873, abs=1e-3)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

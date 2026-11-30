@@ -961,6 +961,12 @@ def test_old_era_regeneration_reproduces_the_pre_change_table_byte_for_byte(
     # solve - instead of silently tracking the live constant.
     old_aux_sim, old_aux_he = _sim.I_AUX_A, _he.I_AUX_A
     _sim.I_AUX_A = _he.I_AUX_A = 0.15
+    # ⚠️ THE OLD MASS IS RESTORED FOR THE DURATION (WQ-056, D-135 EMS Mass
+    # Era), for the I_AUX_A reason above: the demand force is M_EFF*a +
+    # F_road(v), the fixture was solved at 3.5 kg, and the shipped M_EFF is
+    # 3.54873559723 kg since WQ-051.
+    old_m_eff = _sim.M_EFF
+    _sim.M_EFF = 3.5
     try:
         # --h2-map gfc-linear (2026-09-08 fix round): this fixture predates
         # the H-20 map entirely, so its hydrogen figures -- and the banner
@@ -982,6 +988,7 @@ def test_old_era_regeneration_reproduces_the_pre_change_table_byte_for_byte(
         gen.DP_SHARE_MIN, gen.DP_SHARE_MAX = old_min, old_max
         gen.DP_CHARGE_SHARE = old_chg
         _sim.I_AUX_A, _he.I_AUX_A = old_aux_sim, old_aux_he
+        _sim.M_EFF = old_m_eff
 
     # TWO CLASSES OF LINE ARE MASKED. `profile_fingerprint` for the reason in
     # the docstring; and the plant-constant provenance block, which was added to
@@ -1001,7 +1008,11 @@ def test_old_era_regeneration_reproduces_the_pre_change_table_byte_for_byte(
         # itself now runs under the H-20 map either way -- this test's
         # invariant is about `eta_chg`/the share grid/I_AUX_A, not the
         # hydrogen law).
-        "# h2_map:")
+        "# h2_map:",
+        # WQ-056 (D-135): the EMS mass-era line and its two comment lines,
+        # which the fixture predates. The solve itself runs at the restored
+        # 3.5 kg, so the line records a value the fixture's era also used.
+        "# m_eff_kg:", "#   WQ-056 / D-135", "#   A table with NO m_eff_kg")
 
     def _mask(text):
         return [ln for ln in text.split("\n")
@@ -1116,8 +1127,10 @@ def test_backward_pass_prices_the_charger_in_the_solved_era_at_lambda_3_5():
     # feasibility ceiling (disabling the ceiling on this same scenario still
     # gives 154).
     assert charge_new == 154, charge_new
-    assert round(old.h2_g, 9) == 0.014372178
-    assert round(new.h2_g, 9) == 0.016623197
+    # MASS-ERA RE-PIN (WQ-056, D-135): 0.014372178 -> 0.014372045 at M_EFF
+    # 3.54873559723 kg.
+    assert round(old.h2_g, 9) == 0.014372045
+    assert round(new.h2_g, 9) == 0.016623063  # WQ-056 mass era: was 0.016623197
 
 
 def test_backward_pass_prices_the_charger_in_the_legacy_era_at_lambda_3_5():
@@ -1138,8 +1151,10 @@ def test_backward_pass_prices_the_charger_in_the_legacy_era_at_lambda_3_5():
     assert charge_new == 159, charge_new
     assert new.soc_final > old.soc_final
     assert new.h2_g > old.h2_g
-    assert round(old.h2_g, 9) == 0.013168363
-    assert round(new.h2_g, 9) == 0.015790789
+    # MASS-ERA RE-PIN (WQ-056, D-135): 0.013168363 -> 0.013168365 at M_EFF
+    # 3.54873559723 kg.
+    assert round(old.h2_g, 9) == 0.013168365
+    assert round(new.h2_g, 9) == 0.015790790  # WQ-056 mass era: was 0.015790789
 
 
 def test_old_era_backward_pass_charge_cost_is_exactly_the_bus_expression():
@@ -1182,7 +1197,7 @@ def test_loss_map_free_demand_is_byte_identical_to_the_pre_round_model():
     i_aux = np.array([gen.scenario_drain_a(_LM_SCEN, t, 0.0) for t in times])
     f_coul = np.where(v > hil.V_STICTION, hil.F_COULOMB,
                       np.where(v < -hil.V_STICTION, -hil.F_COULOMB, 0.0))
-    p_mech = np.maximum(0.0, (hil.EMS_DEMAND_M_EFF_KG * a + f_coul + hil.B_EFF * v) * v)
+    p_mech = np.maximum(0.0, (hil.M_EFF * a + f_coul + hil.B_EFF * v) * v)
     vb = np.full(len(times), hil.V_BUS_DROOP_V0)
     for _ in range(4):
         it = p_mech / (hil.ETA_BOOST * vb) + i_aux
@@ -1204,7 +1219,7 @@ def test_the_loss_map_demand_satisfies_its_own_fixed_point_at_every_stage():
     i_aux = np.array([gen.scenario_drain_a(_LM_SCEN, t, 0.0) for t in times])
     f_coul = np.where(v > hil.V_STICTION, hil.F_COULOMB,
                       np.where(v < -hil.V_STICTION, -hil.F_COULOMB, 0.0))
-    p_mech = np.maximum(0.0, (hil.EMS_DEMAND_M_EFF_KG * a + f_coul + hil.B_EFF * v) * v)
+    p_mech = np.maximum(0.0, (hil.M_EFF * a + f_coul + hil.B_EFF * v) * v)
     g_oth = lm["g_node_other"]
     i_motor = p_mech / (hil.ETA_BOOST * v_bus)
     v_mot = ((v_bus - lm["rt_v_fwd"] - lm["rt_r_on"] * i_motor)
@@ -1462,9 +1477,9 @@ def test_the_compensated_road_load_mirrors_the_plants_own_two_arm_branch():
         if k_air == 0.0:
             f_c = np.where(v > hil.V_STICTION, hil.F_COULOMB,
                            np.where(v < -hil.V_STICTION, -hil.F_COULOMB, 0.0))
-            want = hil.EMS_DEMAND_M_EFF_KG * a + f_c + hil.B_EFF * v
+            want = hil.M_EFF * a + f_c + hil.B_EFF * v
         else:
-            want = hil.EMS_DEMAND_M_EFF_KG * a + k_air * v * np.abs(v)
+            want = hil.M_EFF * a + k_air * v * np.abs(v)
         # The force is not returned, so it is checked through the quantity that
         # is: the positive-power branch that becomes the bus draw.
         got_pos = np.maximum(0.0, want * v)
@@ -1495,14 +1510,20 @@ def test_the_ftp75c_demand_and_credit_columns_are_the_shipped_figures():
     # check worth keeping: regen is a braking-side term and carries no bus
     # load. provisional_note: re-walked for the I_AUX_A 0.09 A era,
     # 2026-09-03; pin on campaign G.
-    assert p.p_dem.max() == pytest.approx(4.276, abs=1e-3)
-    assert p.i_total.max() == pytest.approx(0.271, abs=1e-3)
-    # THE CREDIT.  329 of 1800 stages carry one; the peak is 0.1441 A and the
-    # whole cycle banks 1.3852 C -- which is 1.4 % of a ~96.8 A s pack draw,
+    # MASS-ERA RE-PIN (WQ-056, D-135 EMS Mass Era, 2026-11-30): the demand
+    # force reads M_EFF 3.54873559723 kg (was the 3.5 kg EMS era). Measured:
+    # peak demand 4.276 -> 4.292 W, peak source total 0.271 -> 0.272 A, credit
+    # stages 329 -> 333, credit peak 0.1441 -> 0.1465 A, banked 1.3852 ->
+    # 1.4071 C. A heavier rig carries more kinetic energy into each braking
+    # segment, so the credit column moves this time (it is a braking-side term).
+    assert p.p_dem.max() == pytest.approx(4.292, abs=1e-3)
+    assert p.i_total.max() == pytest.approx(0.272, abs=1e-3)
+    # THE CREDIT.  333 of 1800 stages carry one; the peak is 0.1465 A and the
+    # whole cycle banks 1.4071 C -- which is 1.5 % of a ~96.8 A s pack draw,
     # the "small against the drain" caption the registry carries.
-    assert int((p.i_regen[:n] > 0.0).sum()) == 329
-    assert p.i_regen.max() == pytest.approx(0.1441, abs=1e-4)
-    assert float(p.i_regen[:n].sum() * p.stage_dt) == pytest.approx(1.3852,
+    assert int((p.i_regen[:n] > 0.0).sum()) == 333
+    assert p.i_regen.max() == pytest.approx(0.1465, abs=1e-4)
+    assert float(p.i_regen[:n].sum() * p.stage_dt) == pytest.approx(1.4071,
                                                                     abs=1e-3)
     # It is bounded by the Ag105 ceiling and by the VESC clip, in that order.
     assert p.i_regen.max() < p.chg_a

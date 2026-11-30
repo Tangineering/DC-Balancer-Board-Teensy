@@ -1417,6 +1417,74 @@ _FW28_ERA_PROVISIONAL = (
 # board's 71, a factor 97 in the WRONG direction. The census band stays (0, 6)
 # and stays pointed at load-guard cuts. Re-pointing it at the r-based cut would
 # be pointing a check at a quantity the walk over-predicts by two orders.
+#
+# -----------------------------------------------------------------------------
+# THE MASS-ERA RE-WALK, ALL 23 LEGS (WQ-056, D-135 EMS Mass Era, 2026-11-30)
+#
+# A FOURTH COLUMN. D-135 retired `EMS_DEMAND_M_EFF_KG = 3.5`: the EMS demand
+# force now reads `hil_plant_sim.M_EFF` = 3.54873559723 kg (+1.39 %), and the
+# three DP tables were regenerated at that mass. Same invocation as the
+# corrected-loop column (miniforge, one process per leg, governor on,
+# `loss_map=S.plant_loss_map(), dv0_v=0.013522, droop_scale_fc=0.9434,
+# r_series_ohm=0.033`), walked serially on an otherwise idle host because the
+# MPC legs' search is wall-clock budgeted. That invocation at commit f6c52a6
+# reproduces the corrected-loop column's `ems-mpc` 0.0118067 g exactly.
+#
+# TWO COLUMNS ARE NEEDED TO READ THE DELTA. "HEAD 3.5 kg" is the shipped tooling
+# immediately before WQ-056 (the 3.5 kg EMS era); "3.5487 kg" is the mass era.
+# The mass itself moves every leg's hydrogen by at most 0.134 %. Where the
+# corrected-loop figure differs from "HEAD 3.5 kg", the difference is OLDER
+# than this item and is not the mass: the six MPC legs moved with the
+# 8aeafb4 terminal price (lambda 0.4673), and `ems-ftp75-sdp` moved when D-9
+# rebound the leg from `sdp-v7` to `sdp-v6` (d753237). The bands below are
+# re-derived from the "3.5487 kg" column, so they absorb both effects; each
+# site states its old and new figure.
+#
+#   leg                    corrected loop   HEAD 3.5 kg    3.5487 kg   mass d   FC/BT falls
+#   ems-mpc                     0.0118067     0.0099237    0.0099245  +0.008 %      1 / 1
+#   ems-mpc-det                 0.0104827     0.0094362    0.0094353  -0.009 %      0 / 2
+#   ems-mpc-cross               0.0212995     0.0211286    0.0211416  +0.062 %     80 / 1
+#   ems-mpc-single              0.0106317     0.0095453    0.0095442  -0.011 %      0 / 5
+#   ems-sdp (sdp-v6)            0.0161093     0.0161092    0.0161081  -0.007 %      0 / 2
+#   ems-sdp-alpha-cal           0.0071107     0.0071107    0.0071100  -0.010 %      0 / 2
+#   ems-sdp-alpha-charge        0.0176486     0.0176486    0.0176475  -0.006 %      3 / 4
+#   ems-sdp-alpha-greedy        0.0059219     0.0059219    0.0059227  +0.014 %   2660 / 0
+#   ems-sdp-braking             0.0250743     0.0250743    0.0250796  +0.021 %      3 / 10
+#   ems-sdp-cross               0.0280846     0.0280846    0.0280829  -0.006 %     80 / 9
+#   ems-soc-band                0.0131579     0.0131579    0.0131582  +0.002 %      4 / 2
+#   ems-dp-replay               0.0126317     0.0126317    0.0126307  -0.008 %      3 / 4
+#   ems-drive-cycle             0.0059635     0.0059635    0.0059649  +0.023 %      1 / 0
+#   ems-ftp75-5050              0.0405125     0.0405125    0.0405126  +0.000 %      1 / 0
+#   ems-ftp75-sdp               0.0348439     0.0349680    0.0349651  -0.008 %   6872 / 1
+#   ems-ftp75-socband           0.0532039     0.0532039    0.0532039  -0.000 %      1 / 8
+#   ems-ftp75-mpc               0.0522491     0.0477071    0.0476619  -0.095 %      1 / 3
+#   ems-ftp75-dp                0.0463096     0.0463096    0.0463105  +0.002 %      0 / 3
+#   ems-ftp75c-5050             0.0133227     0.0133227    0.0133242  +0.012 %      1 / 0
+#   ems-ftp75c-sdp              0.0169905     0.0169905    0.0169918  +0.008 %      0 / 5
+#   ems-ftp75c-mpc              0.0160218     0.0164517    0.0164738  +0.134 %      1 / 4
+#   ems-ftp75c-dp               0.0133167     0.0133167    0.0133184  +0.013 %      1 / 0
+#   ems-ftp75c-socband          0.0154171     0.0154171    0.0154324  +0.099 %      1 / 3
+#
+# (`ems-sdp` in the corrected-loop column above is the `sdp-v7` walk 0.0105412;
+# 0.0161093 is the `sdp-v6` figure D-9 cites, and v6 is what the leg plays.)
+#
+# WHAT MOVED IN THE CENSUS. The FC_BUS fall counts fell on five 61 s legs
+# (`ems-mpc-cross` and `ems-sdp-cross` 84 -> 80; `ems-sdp-alpha-charge`,
+# `ems-sdp-braking`, `ems-dp-replay` 7 -> 3; `ems-soc-band` 8 -> 4): the heavier
+# rig draws a slightly larger acceleration current, which keeps the share loop
+# off its cut threshold on a few more ticks. No census band in this file is
+# keyed to these walked counts (0f-3 left `sdpftp_en_low_census` on the board's
+# load-guard cuts).
+#
+# THE SDP POLICIES DO NOT MOVE. `tools/sdp_ems_solver.py` imports nothing that
+# carries the mass (its demand is the normalized TPM of
+# references/EMS/generated/TPM_dt1_hil.mat, and `sdp_policy_v6`'s alpha is the
+# MEASURED lever pair): re-solving v6's argv at HEAD and at the mass era gives
+# policy bodies that agree in every leaf, so the committed v6 artifact stands.
+# The walked H-20 levers (sdp_ems_solver D16) re-walk to L_share 0.5671181
+# (was 0.5671522, -60 ppm) and L_chg(0.88) 0.3810448 (was 0.3810417, +8 ppm),
+# far inside the +/- 2 % SoC-quantization spread the D16 block states; the
+# constants are held, and EMS_EQ_H2_LAMBDA_SOC_PER_G stays 0.4673.
 # =============================================================================
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -2328,7 +2396,7 @@ FAULT_EXPECTATIONS = {
              # floor, so on the whole-run basis a board that burned nothing in
              # Run would have passed.
              "label": "the H2 consumption metric accumulated over the RUN "
-                      "WINDOW (corrected-loop re-walk 1.31579e-2 g)"},
+                      "WINDOW (mass-era re-walk 1.31582e-2 g, WQ-056)"},
         ],
     },
     "ems-dp-replay": {
@@ -2418,7 +2486,7 @@ FAULT_EXPECTATIONS = {
              # delta - see ems-soc-band h2_accounted for the argument.
              # Corrected-loop re-walk on this leg: 1.26317e-2 g (6.3x margin).
              "label": "the H2 consumption metric accumulated over the RUN "
-                      "WINDOW (corrected-loop re-walk 1.26317e-2 g)"},
+                      "WINDOW (mass-era re-walk 1.26307e-2 g, WQ-056)"},
         ],
     },
     "ems-sdp": {
@@ -2903,7 +2971,7 @@ FAULT_EXPECTATIONS = {
              # certify. The FLOOR is unchanged: it is a plumbing assertion and
              # both walks clear it by more than an order of magnitude.
              "label": "the H2 consumption metric accumulated over the RUN "
-                      "WINDOW (corrected-loop re-walk 1.61093e-2 g)"},
+                      "WINDOW (mass-era re-walk 1.61081e-2 g, WQ-056)"},
             # 8. THE STUDENT'S AXIS WAS PLUMBED. `min_value: 0.0` is a DELIBERATE
             #    plumbing assertion, not a magnitude one: an absent or unparseable
             #    column measures "peak unmeasured" and FAILS (_judge_signal_leaf),
@@ -3784,6 +3852,9 @@ _FTP_SURVIVE_T = 300.0
 # ⚠️ D-6 PROVISIONAL: campaign II is the first campaign on this axis and is the
 # calibration source. Re-pin from its own `h2_run_g`; do not widen this band
 # toward a board reading in the meantime.
+# WQ-056 (D-135 EMS Mass Era, 2026-11-30): RE-DERIVED FROM THE MASS-ERA RE-WALK
+# AND UNCHANGED. The walk reads 0.0405126 g (was 0.0405125), and +/- 25 % of it
+# rounds to the same (0.0304, 0.0506).
 _FTP_H2_BAND_5050 = (0.0304, 0.0506)
 # soc-band: a TWO-SIDED band, [0.070, 0.115] around the measured 9.159e-2
 # (-24 % / +26 %, the same shape as the 5050 band above).
@@ -3913,6 +3984,9 @@ _FTP_H2_FLOOR = 5.0e-3          # the 5050 variant's own conservative floor
 # axis. The band's SHAPE (+/- 20 %, a scale-and-accumulation tripwire) is
 # unchanged; only its basis and its centre move, and it is judged as a
 # Run-window delta.
+# WQ-056 (D-135 EMS Mass Era, 2026-11-30): RE-DERIVED FROM THE MASS-ERA RE-WALK
+# AND UNCHANGED. The walk reads 0.0532039 g to seven figures at both masses, and
+# +/- 20 % of it rounds to the same (0.0426, 0.0638).
 _FTP_H2_FLOOR_SOCBAND = 0.0426
 _FTP_H2_CEILING_SOCBAND = 0.0638
 
@@ -3981,7 +4055,7 @@ FAULT_EXPECTATIONS["ems-ftp75-5050"] = {
          "delta_min_value": _FTP_H2_BAND_5050[0],
          "provisional_note": _FTP_H2_PROVISIONAL,
          "label": "the H2 consumption metric accumulated over the cycle "
-                  "(RUN-WINDOW delta >= %.4f g; corrected-loop re-walk 4.05125e-2 g on "
+                  "(RUN-WINDOW delta >= %.4f g; mass-era re-walk 4.05126e-2 g on "
                   "the H-20 axis, D-7 2026-09-09. The 2.809e-2 governor walk and "
                   "the 0.0290697451 g board re-pin this band used to carry are "
                   "gfc-linear-era figures and do not describe this axis)"
@@ -3990,7 +4064,7 @@ FAULT_EXPECTATIONS["ems-ftp75-5050"] = {
          "delta_max_value": _FTP_H2_BAND_5050[1],
          "provisional_note": _FTP_H2_PROVISIONAL,
          "label": "... and stayed under %.4f g (RUN-WINDOW delta) — 25 %% above "
-                  "the corrected-loop re-walk 4.05125e-2 g, so a scale or "
+                  "the mass-era re-walk 4.05126e-2 g, so a scale or "
                   "accumulation error in the metric fails here instead of "
                   "being read as a result" % _FTP_H2_BAND_5050[1]},
     ],
@@ -4327,7 +4401,7 @@ FAULT_EXPECTATIONS["ems-ftp75-socband"] = {
         {"name": "ftp_h2_accounted", "column": "h2_cum_g", "sample_state_in": (2,),
          "delta_min_value": _FTP_H2_FLOOR_SOCBAND,
          "label": "the H2 consumption metric accumulated over the cycle "
-                  "(RUN-WINDOW delta >= %.4f g; corrected-loop re-walk 5.32039e-2 g on "
+                  "(RUN-WINDOW delta >= %.4f g; mass-era re-walk 5.32039e-2 g on "
                   "the H-20 axis, D-7 2026-09-09. The 0.042427 g campaign "
                   "measurement this band used to carry is a gfc-linear-era "
                   "figure). A SCALE/ACCUMULATION tripwire — it does not "
@@ -4335,7 +4409,7 @@ FAULT_EXPECTATIONS["ems-ftp75-socband"] = {
         {"name": "ftp_h2_bounded", "column": "h2_cum_g", "sample_state_in": (2,),
          "delta_max_value": _FTP_H2_CEILING_SOCBAND,
          "label": "... and stayed under %.4f g (RUN-WINDOW delta) — 20 %% above "
-                  "the corrected-loop re-walk 5.32039e-2 g, so a scale or "
+                  "the mass-era re-walk 5.32039e-2 g, so a scale or "
                   "accumulation error in the metric fails here instead of "
                   "being read as a result (a constant-0.50 board passes this "
                   "band: see `socband_fc_carried`)"
@@ -4735,18 +4809,22 @@ FAULT_EXPECTATIONS["ems-ftp75-sdp"] = {
         #    measured in the 0.45 A era (campaign 024231). Band = walk +/-25 %,
         #    the same shape as the two sibling entries' — [0.0149, 0.0249].
         {"name": "sdpftp_h2_accounted", "column": "h2_cum_g",
-         "delta_min_value": 2.61e-2, "sample_state_in": (2,),
+         # WQ-056 (D-135): 2.61e-2 -> 2.62e-2 and 4.36e-2 -> 4.37e-2, +/- 25 %
+         # of the mass-era re-walk 3.49651e-2 g. Almost all of the move is the
+         # D-9 rebind to sdp-v6 (the 3.48439e-2 g walk was sdp-v7); the mass
+         # contributes -0.008 %.
+         "delta_min_value": 2.62e-2, "sample_state_in": (2,),
          "provisional_note": _FTP_H2_PROVISIONAL,
          "label": "the H2 consumption metric accumulated over the cycle "
-                  "(RUN-WINDOW delta; corrected-loop re-walk 3.48439e-2 g on the H-20 "
-                  "axis, band +/- 25 % of it, D-7 2026-09-09. The 0.019918 g "
+                  "(RUN-WINDOW delta; mass-era re-walk 3.49651e-2 g on the H-20 "
+                  "axis, band +/- 25 % of it, WQ-056 2026-11-30. The 0.019918 g "
                   "M2-equivalent walk this band used to carry is a "
                   "gfc-linear-era figure)"},
         {"name": "sdpftp_h2_bounded", "column": "h2_cum_g",
-         "delta_max_value": 4.36e-2, "sample_state_in": (2,),
+         "delta_max_value": 4.37e-2, "sample_state_in": (2,),
          "provisional_note": _FTP_H2_PROVISIONAL,
-         "label": "... and stayed under 0.0436 g (RUN-WINDOW delta), 25 % above "
-                  "the corrected-loop re-walk 3.48439e-2 g, so a scale or "
+         "label": "... and stayed under 0.0437 g (RUN-WINDOW delta), 25 % above "
+                  "the mass-era re-walk 3.49651e-2 g, so a scale or "
                   "accumulation error in the metric fails here instead of "
                   "reading as a result"},
         # 11. THE en_low CHATTER CENSUS (M-4, 2026-09-04).
@@ -4994,7 +5072,7 @@ FAULT_EXPECTATIONS["ems-ftp75-dp"] = {
          "label": "the H2 consumption metric accumulated over the cycle "
                   "(RUN-WINDOW delta >= %.4f g, the `ems-ftp75-5050` floor - both "
                   "siblings restated on the H-20 axis, D-7 2026-09-09; the "
-                  "corrected-loop re-walk of this leg is 4.63096e-2 g and sits "
+                  "mass-era re-walk of this leg is 4.63105e-2 g and sits "
                   "inside the union band)" % _FTP75_DP_H2_BAND[0]},
         {"name": "ftpdp_h2_bounded", "column": "h2_cum_g", "sample_state_in": (2,),
          "delta_max_value": _FTP75_DP_H2_BAND[1],
@@ -5819,8 +5897,8 @@ def _mpc_expectation(*, scenario, walk_h2, duration_s, survive_t,
          "provisional_note": _MPC_PROVISIONAL,
          "informational": bool(h2_floor_informational),
          "label": "the H2 consumption metric accumulated over the cycle "
-                  "(RUN-WINDOW delta >= %.6f g = corrected-loop re-walk "
-                  "%.6f g -25 %%, restated on the H-20 axis, D-7 2026-09-09)%s"
+                  "(RUN-WINDOW delta >= %.6f g = mass-era re-walk "
+                  "%.6f g -25 %%, on the H-20 axis, WQ-056 2026-11-30)%s"
                   % (lo, walk_h2,
                      "" if not h2_floor_informational else
                      (h2_informational_note or _MPC_H2_INFORMATIONAL_SPREAD))},
@@ -5956,7 +6034,8 @@ def _mpc_expectation(*, scenario, walk_h2, duration_s, survive_t,
 
 # ── ems-mpc: the frontier candidate ─────────────────────────────────────────
 FAULT_EXPECTATIONS["ems-mpc"] = _mpc_expectation(
-    scenario="ems-mpc", walk_h2=0.0118067, duration_s=61.0, survive_t=50.0,
+    # WQ-056 (D-135 EMS Mass Era): walk_h2 0.0118067 -> 0.0099245, the mass-era re-walk.
+    scenario="ems-mpc", walk_h2=0.0099245, duration_s=61.0, survive_t=50.0,
     # RE-DERIVED 2026-09-02: the leg binds `mpc-sto`, whose walk commands a
     # 0.2500 share range on this stimulus (the pre-swap `mpc-det` walk was
     # wider). The floor is ~0.6x that, which is a degenerate-constant guard
@@ -5981,7 +6060,8 @@ FAULT_EXPECTATIONS["ems-mpc"] = _mpc_expectation(
 
 # ── ems-mpc-det: the stochastic variant, NOT a frontier leg ─────────────────
 FAULT_EXPECTATIONS["ems-mpc-det"] = _mpc_expectation(
-    scenario="ems-mpc-det", walk_h2=0.0104827, duration_s=61.0, survive_t=50.0,
+    # WQ-056 (D-135 EMS Mass Era): walk_h2 0.0104827 -> 0.0094353, the mass-era re-walk.
+    scenario="ems-mpc-det", walk_h2=0.0094353, duration_s=61.0, survive_t=50.0,
     # RE-DERIVED 2026-09-02: the leg binds `mpc-det`, whose walk commands a
     # 0.4167 share range here — the widest of the four legs, because the
     # deterministic law reads the stimulus it is driving. Floor ~0.6x.
@@ -6032,7 +6112,8 @@ FAULT_EXPECTATIONS["ems-mpc-det"] = _mpc_expectation(
 FAULT_EXPECTATIONS["ems-mpc-single"] = _mpc_expectation(
     # RE-WALKED 2026-09-03 (H2): 0.004770 -> 0.004945, the shadow governor's
     # battery-only arm. Band is walk x [0.75, 1.25] and remains informational.
-    scenario="ems-mpc-single", walk_h2=0.0106317, duration_s=61.0,
+    # WQ-056 (D-135 EMS Mass Era): walk_h2 0.0106317 -> 0.0095442, the mass-era re-walk.
+    scenario="ems-mpc-single", walk_h2=0.0095442, duration_s=61.0,
     survive_t=50.0, run_window=(5.0, 58.0),
     # The walk's commanded range is 0.675 here against `ems-mpc-det`'s 0.525:
     # the low rail is now 0.0, not 0.15.  Floor ~0.6x, the family's rule.
@@ -6084,7 +6165,8 @@ FAULT_EXPECTATIONS["ems-mpc-single"] = _mpc_expectation(
 
 # ── ems-mpc-cross: the switching-surface stimulus ───────────────────────────
 FAULT_EXPECTATIONS["ems-mpc-cross"] = _mpc_expectation(
-    scenario="ems-mpc-cross", walk_h2=0.0212995, duration_s=200.0,
+    # WQ-056 (D-135 EMS Mass Era): walk_h2 0.0212995 -> 0.0211416, the mass-era re-walk.
+    scenario="ems-mpc-cross", walk_h2=0.0211416, duration_s=200.0,
     # ⚠️ RE-DERIVED 2026-09-02 AND LOWERED, 0.12 -> 0.05. The leg binds
     # `mpc-sto` now, and the stochastic law walks a share range of only
     # 0.0875 on this two-level cruise — BELOW the pre-swap 0.12 floor, which
@@ -6688,7 +6770,8 @@ FAULT_EXPECTATIONS["ems-ftp75c-dp"] = _ftp75c_expectation(
 
 # ── ems-ftp75c-mpc: the compressed-cycle MPC candidate, behind --with-ftp75c
 FAULT_EXPECTATIONS["ems-ftp75c-mpc"] = _mpc_expectation(
-    scenario="ems-ftp75c-mpc", walk_h2=0.0160218, duration_s=180.0,
+    # WQ-056 (D-135 EMS Mass Era): walk_h2 0.0160218 -> 0.0164738, the mass-era re-walk.
+    scenario="ems-ftp75c-mpc", walk_h2=0.0164738, duration_s=180.0,
     survive_t=150.0, run_window=(5.0, 175.0),
     # NO DEGENERATE-CONSTANT GUARD, and the absence is deliberate rather than
     # an omission.  The walk commands a CONSTANT 0.1500 for the whole cycle -
@@ -6769,7 +6852,8 @@ FAULT_EXPECTATIONS["ems-ftp75c-mpc"].setdefault("events_require", []).extend(
 
 # ── ems-ftp75-mpc: the drive-cycle candidate, behind --with-ftp75 ───────────
 FAULT_EXPECTATIONS["ems-ftp75-mpc"] = _mpc_expectation(
-    scenario="ems-ftp75-mpc", walk_h2=0.0522491, duration_s=350.0,
+    # WQ-056 (D-135 EMS Mass Era): walk_h2 0.0522491 -> 0.0476619, the mass-era re-walk.
+    scenario="ems-ftp75-mpc", walk_h2=0.0476619, duration_s=350.0,
     # RE-DERIVED 2026-09-02 for the `mpc-sto` binding: walk range 0.2500,
     # floor ~0.6x.
     survive_t=330.0, run_window=(10.0, 340.0), share_range_min=0.15,
@@ -6941,8 +7025,8 @@ def _alpha_expectation(walk_h2_g, share_spec, charge_edges, note):
             {"name": "alpha_h2_accounted", "column": "h2_cum_g", "sample_state_in": (2,),
              "delta_min_value": lo,
              "label": "the H2 total accumulated to the walk's band "
-                      "(RUN-WINDOW delta >= %.5f g; corrected-loop re-walk "
-                      "%.5f g on the H-20 axis, D-7 2026-09-09)"
+                      "(RUN-WINDOW delta >= %.5f g; mass-era re-walk "
+                      "%.5f g on the H-20 axis, WQ-056 2026-11-30)"
                       % (lo, walk_h2_g)},
             {"name": "alpha_h2_bounded", "column": "h2_cum_g", "sample_state_in": (2,),
              "delta_max_value": hi,
@@ -7011,7 +7095,9 @@ FAULT_EXPECTATIONS["ems-sdp-alpha-greedy"] = _alpha_expectation(
     # low share rail, where the modelled loop cuts the fuel cell ~75x more
     # often than the board (0f-15), so its hydrogen is the least trustworthy
     # figure in the table. A campaign-II FAIL here reads as CALIBRATION.
-    walk_h2_g=0.0059219,
+    # WQ-056 (D-135 EMS Mass Era): 0.0059219 -> 0.0059227, the mass-era re-walk;
+    # the band is still walk +/- 25 %.
+    walk_h2_g=0.0059227,
     # THE DEGENERACY, asserted as a CEILING over the whole post-command span.
     # At alpha 0.073936 the sweep's share map is 0 in every cell, so the policy
     # requests the battery rail everywhere and `cmd_share_sp` must never reach
@@ -7046,7 +7132,9 @@ FAULT_EXPECTATIONS["ems-sdp-alpha-cal"] = _alpha_expectation(
     # walk that produced it substituted an `sdp-v2` / `ems-sdp` run for this
     # leg. The corrected column walks the real `sdp-sweep` / `ems-sdp-alpha-cal`
     # leg. Band still walk +/- 25 %; not a widening.
-    walk_h2_g=0.0071107,
+    # WQ-056 (D-135 EMS Mass Era): 0.0071107 -> 0.0071100, the mass-era re-walk;
+    # the band is still walk +/- 25 %.
+    walk_h2_g=0.0071100,
     # The FC rail IS reached: same 0.84 floor and same window as `ems-sdp`'s
     # `sdp_clamped_rail_commanded`, because this leg's policy block IS
     # sdp_policy_v4's. A disagreement between this check and `ems-sdp`'s is
@@ -7076,7 +7164,9 @@ FAULT_EXPECTATIONS["ems-sdp-alpha-charge"] = _alpha_expectation(
     # (the leg walks to 0.0176486 at both R_f values) and is UNRESOLVED. The
     # +/- 25 % band swallows it 14x over, so the disagreement does not reach
     # the verdict; it is named here rather than averaged away.
-    walk_h2_g=0.0176486,
+    # WQ-056 (D-135 EMS Mass Era): 0.0176486 -> 0.0176475, the mass-era re-walk;
+    # the band is still walk +/- 25 %.
+    walk_h2_g=0.0176475,
     # A HIGHER alpha prices SoC more dearly, so this leg asks for at least as
     # much fuel cell as the calibrated one: the same rail floor holds.
     share_spec={"name": "alpha_share_high_rail", "column": "cmd_share_sp",

@@ -3997,3 +3997,68 @@ the *magnitudes* are plausible rather than measured.
 | **A physical Ag105 CV loop and MPPT tracking** | ⚠️ Corrected 2026-09-02 — this row used to say a stateful SoC model "would let `AG105_ST_FULL` and a genuine CV taper appear". SoC **is** modelled (§4.2) and the FULL/CV branch **is** reached (`soc >= 0.995`, `charge-to-full`), so what remains open is different: the branch is a **synthetic** status + `AG105_TAU_S` taper rather than a regulated constant-voltage loop, and the MPPT **tracking** dynamics above the threshold are still unmodelled (§4.6). Closing either needs a bench charge cycle, not a simulator state. |
 | **Bench-measured transient realization** | Place the board inside the [≈ 1.49, ≤ 1.68] A bracket noted in §11.1 (:1055-1072): a τ_r step test on one boost channel (measured turn-on/turn-off current slew, against the plant's assumed 7–300 µs), and a `W 4.0 0.15` (State-98) joint current-and-share-step run reproducing the `fw26-clamp-sweep` stimulus on hardware without the HIL plant's algebraic re-split. |
 
+## 12. EMS mass era (WQ-056, D-135 EMS Mass Era, 2026-11-30)
+
+This section records the mass that the EMS demand models use. Since 2026-11-30 the demand
+force of every EMS tool is `M_EFF*a + F_road(v)` with the plant's own `M_EFF` = 3.54873559723 kg
+(the flywheel 3.5 kg plus the reflected rotor term of WQ-051). The table in §3 still quotes the
+fw v14 3.5 kg figure for the flywheel alone.
+
+### 12.1 What changed
+
+Between WQ-051 (2026-11-25) and WQ-056 the EMS demand force read a separate era constant,
+`EMS_DEMAND_M_EFF_KG = 3.5`, while `Plant.step()` integrated `M_EFF`. D-135 retired that
+constant. The three readers now use `M_EFF`:
+
+- `hil_plant_sim.derive_regen_windows()`;
+- `gen_dp_ems_table.build_demand()`;
+- the `mpc_ems` stage demand.
+
+`K_AIR_MATCHED` (`scaled-air-matched`) already followed the plant mass through
+`DRAG_INERTIA_RESIDUAL`; its value is 0.0135156 N/(m/s)² (0.0133300 at 3.5 kg), as the thesis
+`modeling/docs/R001_FIRMWARE_HANDOFF.md` section 2 states.
+
+### 12.2 How the mass era is fingerprinted
+
+The mass era is recorded the way the H-20 hydrogen-map era is recorded:
+
+- every DP table header carries `# m_eff_kg: 3.54873559723`;
+- `DpReplayStrategy.bind_scenario()` checks that line against `M_EFF` and refuses a table that
+  does not carry it (a 3.5 kg-era table) or that records another value;
+- `dp_results_db` keys a record by the optional field `m_eff_kg`. A record without the field
+  is a 3.5 kg-era record. It keeps its key, but a current lookup cannot return it.
+
+The profile fingerprint does not hash the mass, so the three table fingerprints are unchanged.
+
+### 12.3 Regenerated artifacts
+
+The three tables in `tools/dp_tables/` were regenerated from their own header commands with
+`--force`. Table 12-1 shows the effect on the DP-predicted totals.
+
+**Table 12-1.** DP-predicted totals at 3.5 kg and at 3.54873559723 kg.
+
+| Table | `h2_g_physical` 3.5 kg | `h2_g_physical` 3.5487 kg | `delta_soc` 3.5 kg | `delta_soc` 3.5487 kg |
+|---|---|---|---|---|
+| `ems-dp-replay` | 0.0129102623 | 0.0129101988 | −0.001872215 | −0.001872205 |
+| `ems-ftp75-dp` | 0.0484692184 | 0.0484689339 | −0.005933671 | −0.005933869 |
+| `ems-ftp75c-dp` | 0.0144910627 | 0.0144912384 | −0.001470759 | −0.001472447 |
+
+The mass changes each DP total by less than 0.002 %. On the compressed FTP-75 cycle the regen
+credit moves more: the heavier rig carries more kinetic energy into each braking segment, so
+the credit column banks 1.4071 C over 333 stages, against 1.3852 C over 329 stages at 3.5 kg.
+
+The SDP policies do not depend on the mass. `tools/sdp_ems_solver.py` imports no module that
+carries `M_EFF`, and a re-solve of the `sdp_policy_v6` command line at the 3.5 kg era and at
+the mass era gives policy bodies that agree in every leaf. The committed `sdp_policy_v6.json`
+therefore stands.
+
+### 12.4 Re-derived hydrogen bands
+
+All 23 EMS legs were re-walked with the suite's anchor configuration (the "mass-era re-walk"
+block in `tools/run_hil_suite.py`). The mass moves each walked hydrogen total by at most
+0.134 %. The bands of `ems-ftp75-5050`, `ems-ftp75-socband` and the three plumbing floors are
+unchanged at their rounding; the three alpha legs move by the mass alone (at most 0.014 %). The bands of the six MPC legs and
+`ems-ftp75-sdp` moved further than the mass explains, because their recorded walks predated
+two earlier tooling changes: the 8aeafb4 terminal price for the MPC legs, and the D-9 rebind
+to `sdp-v6` for `ems-ftp75-sdp`. Each band site states its old and new figure. Every hydrogen
+band stays provisional under overnight D-6; no HIL campaign has run at the new mass (D-115).

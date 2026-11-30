@@ -49,6 +49,9 @@
 #   and is not comparable. See hil_plant_sim's loss-map block.
 # h2_map: h20-brochure-v1|12.2|0.258|0.023|1.183|3.4|2049|0.00013581339256444477|6.632517933244359e-05|False
 # gfc_dc_gain_gps_per_w: 1.7637602179836514e-05
+# m_eff_kg: 3.54873559723
+#   WQ-056 / D-135 - the demand force's mass (the plant's M_EFF).
+#   A table with NO m_eff_kg line was solved at the 3.5 kg EMS era.
 # eta_boost: 0.85
 # limit_i_fc_max_a: 1.4
 # charge_share_value: 0.85
@@ -78,8 +81,8 @@
 #   When not 'none', lambda_term above is the SOLVED value that lands
 #   the DP's terminal SoC on the target, so the hydrogen comparison
 #   against the causal strategy is made at matched SoC.
-# match_target_soc: 0.698128067
-# match_residual_soc: -2.823662e-07
+# match_target_soc: 0.698128093
+# match_residual_soc: -2.973302e-07
 # match_converged: yes
 #   'yes'  the solved terminal SoC is within --match-tol of the target,
 #          so the hydrogen difference against ref_* IS the answer to
@@ -89,22 +92,22 @@
 #          comparison. --allow-unmatched was required to write this.
 #   'n/a'  --match-terminal-soc none: NOT a matched comparison at all.
 # n_share: 57  (control span 0.15 .. 0.85, inside the share-cut band 0.15 .. 0.85)
-# soc_grid: 1843 points, 0.6927813930889494 .. 0.7019913930889494, step 5e-06
+# soc_grid: 1843 points, 0.6927814218583099 .. 0.70199142185831, step 5e-06
 #
 # ── DP-PREDICTED TOTALS (this model, open loop) ───────────────────────
-# h2_g_physical: 0.0129102623
-# h2_g_simple_plant_equiv: 0.0125797711
-# soc_final: 0.698127785
-# delta_soc: -0.001872215
+# h2_g_physical: 0.0129101988
+# h2_g_simple_plant_equiv: 0.0125797075
+# soc_final: 0.698127795
+# delta_soc: -0.001872205
 # charge_stages: 25 of 611
 # share_min: 0.625000
 # share_max: 0.850000
 #
 # ── CAUSAL REFERENCE `soc-band`, walked through the SAME reduced ──
 # ── model (NOT a simulator run) — the comparison anchor ───────────
-# ref_h2_g_physical: 0.0132309445
-# ref_h2_g_simple_plant_equiv: 0.0115793952
-# ref_soc_final: 0.698128067
+# ref_h2_g_physical: 0.0132310072
+# ref_h2_g_simple_plant_equiv: 0.0115794685
+# ref_soc_final: 0.698128093
 # ══════════════════════════════════════════════════════════════════════
 t,power_share_setpoint,charge_goal
 0.000,0.850000,0.0

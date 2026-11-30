@@ -115,6 +115,13 @@ KEY_FIELDS = (
     "charger_accounting", "stage_dt", "n_share", "soc_step", "chg_a",
     "lambda_dev", "aux_preload_a", "eta_chg", "loss_map",
     "drag", "eta_regen",
+    # `m_eff_kg` (WQ-056, D-135 EMS Mass Era, 2026-11-30) is the demand-force
+    # mass the solve used (`hil_plant_sim.M_EFF`).  OPTIONAL: an absent field
+    # names the 3.5 kg EMS era every record solved before WQ-056 was keyed
+    # under, so those records keep their keys and stay reachable by their own
+    # fields, while a current lookup (which always carries the live mass) can
+    # no longer return one of them.
+    "m_eff_kg",
     # `h2_map` (2026-09-08) is the HYDROGEN LAW the solve minimised, as
     # `h2_map.fingerprint_str()`.  It is inserted BEFORE `gfc_dc_gain` — key
     # field order is fixed but not otherwise meaningful, and this keeps the two
@@ -156,7 +163,7 @@ KEY_FIELDS = (
 # them reachable.  `drag` is carried as its MODE STRING (`_canonical()`
 # renders a str verbatim), and the rig mode resolves to None rather than to
 # the literal "rig" so that "absent" and "rig" are one statement.
-OPTIONAL_KEY_FIELDS = ("eta_chg", "loss_map", "drag", "eta_regen")
+OPTIONAL_KEY_FIELDS = ("eta_chg", "loss_map", "drag", "eta_regen", "m_eff_kg")
 
 _NON_TARGET_FIELDS = tuple(f for f in KEY_FIELDS if f != "target_soc_q")
 
@@ -330,9 +337,9 @@ def fingerprint_diff(scenario, meta_a, meta_b):
 
 
 def model_fields(h2_law=None):
-    """The NINE drift-guard model quantities the DP table header records.
+    """The TEN drift-guard model quantities the DP table header records.
 
-    Nine since 2026-09-08 (`h2_map` joined them); `run_entry_s` and
+    Nine since 2026-09-08 (`h2_map` joined them), ten since WQ-056 (`m_eff_kg`); `run_entry_s` and
     `run_exit_s` complete the header's set, and `run_exit_s` is per-scenario,
     so it is supplied by the caller rather than read off a module here.
 
@@ -374,6 +381,10 @@ def model_fields(h2_law=None):
         # `gen_dp_ems_table` writes into the table header and `hil_plant_sim`'s
         # drift guard compares for exact equality.
         "h2_map": gen.h2_law_token(h2_law),
+        # THE EMS MASS ERA (WQ-056, D-135): the demand-force mass, the same
+        # value the table header records as `m_eff_kg`.  An optional key field
+        # (see OPTIONAL_KEY_FIELDS): records without it are the 3.5 kg era.
+        "m_eff_kg": float(sim.M_EFF),
         # RECORDED, NO LONGER MINIMISED (2026-09-08).
         "gfc_dc_gain": float(sim.H2_GFC_DC_GAIN_GPS_PER_W),
         "eta_boost": float(sim.ETA_BOOST),

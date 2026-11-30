@@ -4317,9 +4317,12 @@ def test_alpha_h2_bands_are_the_walk_plus_minus_25_percent():
     # `sample_state_in: (2,)`) rather than as whole-run peaks. The +/- 25 %
     # CONTRACT - the thing this test exists to protect - is unchanged, which is
     # why the assertions below are unchanged in form.
-    walks = {"ems-sdp-alpha-greedy": 0.0059219,            # was 0.0008442878762
-             "ems-sdp-alpha-cal": 0.0071107,               # was 0.0125240293
-             "ems-sdp-alpha-charge": 0.0176486}            # was 0.0148082323
+    # WQ-056 (D-135 EMS Mass Era): re-pinned on the mass-era re-walk
+    # (0.0059219 / 0.0071107 / 0.0176486 -> the values below). Contract
+    # unchanged.
+    walks = {"ems-sdp-alpha-greedy": 0.0059227,            # was 0.0059219
+             "ems-sdp-alpha-cal": 0.0071100,               # was 0.0071107
+             "ems-sdp-alpha-charge": 0.0176475}            # was 0.0176486
     for name, walk in walks.items():
         by = {c["name"]: c for c in
               rhs.FAULT_EXPECTATIONS[name]["signals_require"]}
@@ -7742,7 +7745,7 @@ def test_ftp75_5050_h2_band_is_two_specs_045_to_085():
     # restated on the H-20 axis, centred on the CORRECTED-LOOP re-walk
     # column, and judged as a RUN-WINDOW DELTA. The gfc-linear-era board
     # measurements this pin used to carry do not describe this axis.
-    _WALK_H20_5050 = 0.0405125     # the corrected-loop re-walk column
+    _WALK_H20_5050 = 0.0405126     # the WQ-056 mass-era re-walk (was 0.0405125)
     assert floor["delta_min_value"] == pytest.approx(0.0304)
     assert ceiling["delta_max_value"] == pytest.approx(0.0506)
     assert (floor["delta_min_value"] < _WALK_H20_5050
@@ -7812,7 +7815,7 @@ def test_ftp75_socband_h2_band_is_now_two_sided():
     # restated on the H-20 axis, centred on the CORRECTED-LOOP re-walk
     # column, and judged as a RUN-WINDOW DELTA. The gfc-linear-era board
     # measurements this pin used to carry do not describe this axis.
-    _WALK_H20_SOCBAND = 0.0532039  # the corrected-loop re-walk column
+    _WALK_H20_SOCBAND = 0.0532039  # the WQ-056 mass-era re-walk (unchanged)
     assert floor["delta_min_value"] == pytest.approx(
         rhs._FTP_H2_FLOOR_SOCBAND) == pytest.approx(0.0426)
     assert ceiling["delta_max_value"] == pytest.approx(0.0638)
@@ -8027,8 +8030,11 @@ def test_ems_ftp75_sdp_h2_band_tracks_the_zero_preload_walk():
     # restated on the H-20 axis, centred on the CORRECTED-LOOP re-walk
     # column, and judged as a RUN-WINDOW DELTA. The gfc-linear-era board
     # measurements this pin used to carry do not describe this axis.
-    measured = 0.0348439           # the corrected-loop re-walk, not a reading
-    assert (lo, hi) == (pytest.approx(0.0261), pytest.approx(0.0436))
+    # WQ-056 (D-135): re-pinned on the mass-era re-walk of the `sdp-v6` leg,
+    # 0.0348439 (the sdp-v7 walk) -> 0.0349651; band (0.0261, 0.0436) ->
+    # (0.0262, 0.0437), the same +/- 25 % contract.
+    measured = 0.0349651           # the mass-era re-walk, not a reading
+    assert (lo, hi) == (pytest.approx(0.0262), pytest.approx(0.0437))
     assert lo < measured < hi
     for n in ("sdpftp_h2_accounted", "sdpftp_h2_bounded"):
         assert by[n].get("provisional_note")
@@ -9676,7 +9682,7 @@ def test_ems_ftp75_dp_h2_band_is_the_union_of_its_siblings_bands():
     # D-7: the union band must contain this leg's own corrected-loop H-20
     # re-walk. The solver's 0.0396922 g matched-SoC optimum was a
     # gfc-linear-era figure and is not the quantity to bracket on this axis.
-    assert lo < 0.0463096 < hi
+    assert lo < 0.0463105 < hi     # WQ-056 mass-era re-walk (was 0.0463096)
     assert lo == rhs._FTP_H2_BAND_5050[0]
     assert hi == rhs._FTP_H2_CEILING_SOCBAND
     # Two SPECS, never one leaf carrying both bounds: `_judge_signal_leaf`
@@ -10585,8 +10591,11 @@ def test_mpc_h2_bands_bracket_the_gate2_walk():
     # 0.021983.
     # D-7 (2026-09-09): re-pinned on the corrected-loop re-walk column under
     # the H-20 map. The +/- 25 % contract is unchanged.
-    walks = {"ems-mpc": 0.0118067, "ems-mpc-det": 0.0104827,
-             "ems-mpc-cross": 0.0212995, "ems-ftp75-mpc": 0.0522491}
+    # WQ-056 (D-135 EMS Mass Era): re-pinned on the mass-era re-walk. The
+    # move from the corrected-loop column (0.0118067 / 0.0104827 / 0.0212995 /
+    # 0.0522491) is mostly the 8aeafb4 terminal price; the mass is <= 0.1 %.
+    walks = {"ems-mpc": 0.0099245, "ems-mpc-det": 0.0094353,
+             "ems-mpc-cross": 0.0211416, "ems-ftp75-mpc": 0.0476619}
     for name, walk in walks.items():
         specs = {s["name"]: s for s in
                  rhs.FAULT_EXPECTATIONS[name]["signals_require"]}
