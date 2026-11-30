@@ -456,7 +456,8 @@ the queue — `work-queue-run` archives it. Queue edits are their own `queue:` c
   one merge, one `FW_VERSION` bump, one ledger row, all four test targets and one self-review on the
   combined diff before any flash. Parallel branches do not bump `FW_VERSION` themselves. Agent-editable hub files (append-only, one block per item):
   `README.md`, `PLAN.md`, `docs/firmware-versions.md`, `OVERNIGHT_LOG.md`, the registers.
-  `CLAUDE.md` is not one: agents propose its text in their report.
+  `CLAUDE.md` is not one: the orchestration session edits it (D-137 CLAUDE.md Edit Authority, which superseded
+  D-100); execution agents propose its text in their report.
 - **Legacy queue.** The pre-2026-11-23 queue is frozen at
   `docs/archive/WORK_QUEUE_legacy_2026-11-23.md`; a citation like "WORK_QUEUE 0f-15" refers to it,
   and `docs/WORK_QUEUE_CROSSWALK.md` maps each legacy anchor to its new ID.
@@ -492,8 +493,8 @@ of which the happy-path tests flagged. The review is cheap and catches exactly t
 ## Archived session history (2026-06-23 through 2026-09-01, fw v2–v25 bring-up and flash era)
 
 The superseded status addenda from that period were moved verbatim to
-`docs/claude-md-archive.md` to keep this file under the memory-size limit. Eleven ranges are
-archived. The eleventh (rotated 2026-09-09, evening) holds the 2026-09-03b and 2026-09-03c daytime addenda (physics review run 002, the governor split law, sdp_policy_v5; then sdp_policy_v6, N8, Step 0, the 4x droop loss, the I_AUX_A 0.09 A era, fw v27 rev 2), superseded by the 2026-09-04 and 2026-09-08 addenda; their load-bearing facts survive in `docs/modeling/governor_split_law_20260903.md`, `docs/modeling/sdp_alpha_resolve_20260903.md`, `docs/firmware-versions.md` row 27, `docs/HIL_PLANT.md` and WORK_QUEUE.md. The tenth (rotated 2026-09-09) holds the 2026-09-03 overnight addendum (fw v26 on the board: campaigns D, E and F, the bleed-era baseline, the loss-map bound, the MPC 0/1 enumeration, the clamp's step-transient limit), superseded by the 2026-09-03b/c and 2026-09-04 addenda; its load-bearing facts survive in `docs/HIL_PLANT.md`, `docs/fw26_current_ceiling_governor.md`, `docs/modeling/` and the campaign ledgers. The ninth (rotated 2026-09-08) holds the 2026-09-02b fw v26 current-ceiling governor addendum, superseded by the 2026-09-03 addendum's board calibration; its load-bearing facts survive in `docs/fw26_current_ceiling_governor.md` and `docs/firmware-versions.md` row 26. The eighth (rotated 2026-09-04) holds the 2026-09-02c DP-bound addendum (per-node bleed, loss map, droop-mode bus law, ftp75c + regen term, grid widening, mpc-sto default), superseded by the 2026-09-03 addenda; its load-bearing facts survive in `docs/HIL_PLANT.md`, `docs/modeling/` and WORK_QUEUE.md. The seventh (rotated 2026-09-03) holds the 2026-09-02 overnight addendum (Ag105 eta 0.88 in
+`docs/claude-md-archive.md` to keep this file under the memory-size limit. Twelve ranges are
+archived. The twelfth (rotated 2026-11-30) holds the 2026-09-04 campaign G/G2/H addendum (fw v27 rev 2), the 2026-09-08 fw v28 source-selector addendum (revs 1-6), the 2026-09-08/09 campaign I addendum and the 2026-09-09 H-20 map phase-A addendum, superseded by the phase-B / campaign II addendum and fw v29-v37; their load-bearing facts survive in `docs/firmware-versions.md` rows 27-28, `docs/fw28_source_selector.md`, `docs/HIL_PLANT.md`, `docs/modeling/h20_hydrogen_map_20260908.md` and `docs/HANDOFF_H2_MAP_20260909.md`. The eleventh (rotated 2026-09-09, evening) holds the 2026-09-03b and 2026-09-03c daytime addenda (physics review run 002, the governor split law, sdp_policy_v5; then sdp_policy_v6, N8, Step 0, the 4x droop loss, the I_AUX_A 0.09 A era, fw v27 rev 2), superseded by the 2026-09-04 and 2026-09-08 addenda; their load-bearing facts survive in `docs/modeling/governor_split_law_20260903.md`, `docs/modeling/sdp_alpha_resolve_20260903.md`, `docs/firmware-versions.md` row 27, `docs/HIL_PLANT.md` and WORK_QUEUE.md. The tenth (rotated 2026-09-09) holds the 2026-09-03 overnight addendum (fw v26 on the board: campaigns D, E and F, the bleed-era baseline, the loss-map bound, the MPC 0/1 enumeration, the clamp's step-transient limit), superseded by the 2026-09-03b/c and 2026-09-04 addenda; its load-bearing facts survive in `docs/HIL_PLANT.md`, `docs/fw26_current_ceiling_governor.md`, `docs/modeling/` and the campaign ledgers. The ninth (rotated 2026-09-08) holds the 2026-09-02b fw v26 current-ceiling governor addendum, superseded by the 2026-09-03 addendum's board calibration; its load-bearing facts survive in `docs/fw26_current_ceiling_governor.md` and `docs/firmware-versions.md` row 26. The eighth (rotated 2026-09-04) holds the 2026-09-02c DP-bound addendum (per-node bleed, loss map, droop-mode bus law, ftp75c + regen term, grid widening, mpc-sto default), superseded by the 2026-09-03 addenda; its load-bearing facts survive in `docs/HIL_PLANT.md`, `docs/modeling/` and WORK_QUEUE.md. The seventh (rotated 2026-09-03) holds the 2026-09-02 overnight addendum (Ag105 eta 0.88 in
 both engines, the eta-era DP/SDP and sdp_policy_v4, the governor-aware MPC, campaigns B and C, the
 HIL_PLANT.md adversarial review run 001), superseded by the 2026-09-03 addendum; its load-bearing
 facts survive in `docs/HIL_PLANT.md` section 4.6, `docs/reviews/hil-plant/`, `docs/modeling/`,
@@ -595,293 +596,6 @@ campaign addenda below are therefore the **only committed record** of what each 
 found — do not delete one on the assumption that the report folder still holds it.
 
 ---
-
-## Status & session addendum (2026-09-04, overnight: campaigns G + G2 on fw v27 rev 2 - the first board readings of the governor package, one firmware sequencing defect, the tools fix round)
-
-Overnight autonomous session from `22e8cc8` (mandate: "fw v27 is flashed, begin the overnight campaign";
-OVERNIGHT_LOG.md session 2026-09-03/04 carries the assumed protocol, decisions D-1 to D-3 and the
-morning digest). **fw stays v27 rev 2 (`153562f`) on the board; no flash, no firmware change overnight.**
-Campaign G `hil_report_20260903_233736` (75 planned, 61 executed, 14 vacuous SKIPs: `drive`, 3 alpha and
-the ten long-cycle legs, which are OPT-IN behind `--with-ftp75 --with-ftp75c --with-alpha` - D-3) + G2
-`hil_report_20260904_003108` (the ten long-cycle legs) count as one campaign; tooling `1e0abd4` from a
-detached worktree. Suite 63/75 and 3/10; every FAIL classified live; **zero board defects outside fw v27's
-own new mechanisms.** Ledgers, FINAL SUMMARY and HIL_SUMMARY in both folders (local-only).
-
-- **Board-real fw v27 SEQUENCING DEFECT (operator, fw v27 rev 3 / v28 - WORK_QUEUE 0d F1):** the
-  battery-only arm is suppressed, not disarmed, when an FC-charge window opens, so from a still-cut state
-  `assertFcChargeEnable()` re-closes FC_BUS and drops BT_BUS/REGEN in the SAME tick; the RT1987 8 ms turn-on
-  delay leaves the bus source-less, V_bus collapses at I_AUX/C_VBUS (2.57 V/ms) to the sim's 5 V aux floor
-  and the UV_BUS dwell reaches 19.07 ms (charge-to-full, standstill) / 17.9 ms (ftp75c, two regen early
-  releases) against the 20 ms latch. fw v26 on the same stimuli: a 37 mV step. **The arm never releases on
-  any cycle whose total stays under the 0.30 A gate** (standstill; the compressed ftp75c cycle, max 0.278 A),
-  so those legs run battery-only for the whole run (ftp75c h2 -99 %, the pack drained; regen harvest itself
-  unchanged at 19.24 s / 0.7365 C / 5.47 J). Preferred fix: clear the arm one commander period before
-  FC_CHARGE opens so the latch's guarded release re-closes FC_BUS onto a live bus. Hardware question: the
-  VESC below the sim's 5 V floor (the Teensy is on the battery regulator).
-- **Three more fw v27 consequences (design items F3-F5):** totals in 0.25-0.30 A keep the loop closed below
-  its own entry gate with an empty minority band -> delivered split pinned at exactly 0.5000 (0.14 A per
-  channel) for whole cruise spans (ems-sdp-cross: charge period 17.1 -> 25.2 s); the scheduled k_d saturates
-  in single-source charge windows (0.906 ohm, mdac_fc at 4095, single-source droop x3, charge-window sag
-  x3); the halved floor now equals SHARE_HANDOFF_MIN_A, so a channel at the floor reads dark and the load
-  guard cut/restores it (58 en_low cuts over 90 s on ems-ftp75-sdp, max 0.21 A, safe).
-- **What fw v27 measured correctly:** the battery-only start on every leg that reaches Run (cut at State-2
-  entry at 0.0576 A, re-entry 3-22 ms after the ~20 ms EMA crosses 0.30 A, exactly one rise; the release
-  totals 0.2549-0.3288 A on the replays calibrate the gate); the fw v26 clamp settled at 1.2502 A a third
-  time; the sweep passed all 12 regions at I_min 0.15 (peak 1.3295 A); **the joint leg's first execution:
-  peak 1.3243 A vs the 1.3241 A bound (one sample; 5.4 % under the limit), and the miss is a NAMED walk
-  gap - the share loop's own ~20 ms feedback EMA lets the reference overshoot the clamped rail by ~3 % of
-  r for ~12 ms (+0.039 A, half the ceiling margin at 1.57 A; F6)**; bring-up P0 0.1512 A = the AUX-ERA pin;
-  scp-inrush 6.354320 A (-0.094 %); soc-depletion latch +12.665 s (54 % of it the linear aux model);
-  charge-cruise latch +24.7 ms (98 % the aux era); the re-entry turn-on overshoot on inherited MDAC codes
-  (0.2355 A, ~12 ms; F7).
-- **Sim / tooling findings:** `comm-loss` = a SIM ARTEFACT (the RT1987 soft-start ramp rates are identical
-  only at v_ss_start = 0; the aux-era floor leaves the bus at 0.44 V at the warm re-close and 1.79 A
-  circulates through 21 mOhm; the board's OC_FC latch is correct); the one-sided SOFT stamp cuts it to
-  3.75 A, the constant-slew ramp (moves the cold pins) is its own A/B round. The MPC delivery table had no
-  branch for the firmware-initiated battery-only start (pred ~0.55 vs delivered 0 for 2.7 s on ems-mpc /
-  -det / ems-ftp75-mpc; `ems-mpc-single` the positive control at 0.0001) - added, on a BT-only preview.
-  Six aux/fw27-era scoring items (charge-cruise's teardown anchor shadowed by a carried-in OC_FC; ems-sdp's
-  drain plateau moved to demand bin 21 where both v4 and v6 tables ask 1.00 -> clamped 0.85, board clean,
-  ruling on the stimulus knob open; ems-y-b30-v1's 1.02 A guard; sdpx / sdpb pins; mppt window) fixed or
-  re-pinned from measurement, never widened. Replay half 27/27 real; fw v27 visible on three unscored axes
-  (battery-only starts; FC MDAC codes saturating at 4095 below the 0.906 A crossover; share-cut census x5.3)
-  -> a report-only topology census and ratio tagging added.
-- **Frontiers:** cycle61-sdp legs comparable (ems-sdp's FAIL is scoring-side; delivered share exactly 0.8500,
-  h2 +0.34 % vs the fw v27 walk); the MPC frontiers UNVERIFIED (surrogate-side FAILs, h2 within 0.3 % of the
-  walk); the ftp75c frontier meaningless this campaign (battery-only by the defect); all 75 matched-DP
-  records are provenance_drift after the I_AUX_A change (re-solve queued).
-- **Campaign H (`hil_report_20260904_022637`, tooling `c708d71` = the post-G fix round, full plan):** 63/75, the
-  twelve FAILs exactly the pre-classified set, every tools fix validated on the board; the firmware defect
-  LATCHED (State 99) on ems-ftp75c-sdp (20.12 ms) and -socband (20.22 ms, via a charge-window handoff - a
-  third trigger); the joint leg's transient peak read 1.2699 A (G 1.3243; settled point identical - the bound
-  needs a third reading); comm-loss re-close 1.6622 A (still latching; the sim fix over-predicted its residual
-  2.26x); `ftp75` the first fw v27-era frontier to VERIFY (0.9703 / 1.0011). Budget 2 of 5; stopped after H.
-- **Open operator rulings:** F1-F7 (WORK_QUEUE 0d spec seed); the ems-sdp stimulus knob; the RT1987
-  constant-slew ramp A/B; the MPC delivery-table residual past the release (the stale committed plan).
-
-## Status & session addendum (2026-09-08, daytime round: fw v28 source-selector package built and reviewed - PENDING FLASH; the encoder-defect harness; the fw v28 tools mirror queued)
-
-Operator-present round after the campaign G/G2/H digest. Rulings (WORK_QUEUE section 0e, memory
-`operator-rulings-2026-09-08-fw28`): F1 fixed the preferred way; the never-closed region SELECTS battery-only or
-fuel-cell-only from the commanded share (inclusive 0.85 / 0.15); the forced-0.5 sliver becomes a hold;
-`SHARE_MINORITY_I_MIN_A` 0.15 -> **0.125 A** (D = 0.25 V); handoff thresholds 0.10 / 0.12 A; k_d held in
-single-source windows; F7 recorded only. Commits `4e20b76` (queue), `a683e25` (encoder harness), `9318e16`
-(**fw v28, PENDING FLASH**). fw v27 rev 2 stays on the board until the operator flashes.
-
-- **fw v28 = the source-selector package** (`docs/fw28_source_selector.md`; ledger row 28). (1) **F1:**
-  `chargingControl()` DISARMS the selector (on EITHER cut, review S5) instead of calling
-  `assertFcChargeEnable(true)` while it holds a channel off the bus, and opens FC_CHARGE only when FC_BUS reads
-  HIGH and is out of its turn-on blanking (conduction-gated, not period-counted); the latch's own guarded release
-  re-closes FC_BUS onto the battery-fed bus in the same loop iteration (`chargingControl()` precedes
-  `powerBalance()`), so the window opens one commander period later. CONSEQUENCES: a non-selector FC cut
-  (Pi-commanded 0.0, `shareIsoFC`) keeps the window closed for as long as it stands; the disarm ends the
-  never-closed regime for the rest of the profile. The State-98 `'5'` key now REFUSES to open with FC cut and
-  FC_BUS LOW (review S6; the S2 restore inside `assertFcChargeEnable()` is unchanged and otherwise unreachable
-  from the charge path); `RT1987_T_D_ON_MS` 8 with `static_assert(SHARE_CUT_SURVIVOR_BLANK_MS >= ...)`.
-  (2) **The SELECTOR** replaces the battery-only arm's "disarm permanently on an out-of-band command" and its
-  FC-charge suppression: commanded share >= `DROOP_R_MAX` selects FC, <= `DROOP_R_MIN` selects BT, in between the
-  selection HOLDS (the Pi clamps to 0.85, so the thresholds are inclusive); the effective setpoint is 0.0 or 1.0,
-  always latch-owned; a selection change is release -> one returned tick -> entry through the existing guards
-  (make-before-break by construction; the 0.5 A load guard always admits under the 0.25 A gate); the gate release
-  works from either source. **Review S2 (HIGH, accepted):** FC-only under the gate has no current bound (the fw
-  v26 ceiling is inert single-source; OC_FC latches on one raw sample) - a raw `|I_fc| > SHARE_GOV_I_FC_CEIL_A`
-  drops the arm immediately while FC is selected (the one deliberate raw-sample gate in the governor). The SDP v6
-  policy commands exactly 0.0 above its SoC target and 1.0 below at every low-demand bin, so the selector is
-  policy-driven on the ftp75c legs (FC-only below target). (3) **The sliver holds** `share_spEffPrev` bounded to
-  `[loD, 1 - loD]`, `loD = min(0.5, SHARE_HANDOFF_MIN_A / I_tot_filt)` (review S3: an unbounded hold could park a
-  rail reference at 0.03 A of minority; the live threshold would reproduce the 0.5 pin). (4) **Constants:** gate
-  0.25 A, exit 0.20 A, crossover 0.755 A, authority 0.227 V (0.252 V at unity), max scheduled k_d still 0.906 ohm,
-  fw v26 reachability still 1.4706 A (floor term 1.375 A); `SHARE_HANDOFF_MIN_A` 0.10 / `SHARE_HANDOFF_LIVE_A`
-  0.12 (a minority at the floor reads live; two live channels need 0.24 A, so the HANDOFF slew ceiling is now
-  selected whenever the filtered total is under the gate - review S7, spent-dwell escape retained). (5) **k_d**
-  targets `K_DROOP` only while FC_CHARGE is HIGH (writes continue, the slew is real); k_d AND its schedule input
-  are FROZEN while any `shareIso*`/`shareSpCut*` is set (review S4: a scale slewed with no MDAC writes would be
-  applied as a 3x step on release). HIL aux byte bits 6 / 7 = armed / FC selected (frame 18 B unchanged); BLG stays
-  v8 (the selection has no bench-log field - inferred from the currents); no wire change; `FW_VERSION` 28.
-  Tests **4207 / 175 / 4694**, 0 warnings (fw v27 rev 2: 4114 / 175 / 4596): both selection directions tick by tick,
-  the raw-current escape, the `'5'` refusal, the sub-gate handoff rate, the k_d freeze under a real isolation cut
-  (the first version was vacuous - self-healed the same tick), F1 from every start state; four `chargingControl()`
-  fixtures had passed with FC_BUS never driven HIGH and were repaired. Residuals recorded: F7 (inherited codes on
-  every selection change), a BT_BUS opened WITHOUT FC_CHARGE (`'2'`, the backoff's refused re-close) is single-
-  source the schedule does not detect, the sliver's strict `lo < hi` at the exact gate, the spent-dwell escape.
-  BENCH GATES unchanged in kind: the fw v6 ladder at 0.125/0.875 and the two-axis dropout sweep (CAL-6).
-- **fw v28 REV 2 (`ded47f3`, PENDING FLASH; operator ruling from the harness finding): encoder direction-sense
-  AUTO-FLIP on positive-feedback runaway, NO fault.** `encDirSign` applied at the six non-zero `v_actual` publish sites
-  of `updateWheelSpeed()` (ISRs and velocity math byte-identical; inert under HIL_SIM). A tick qualifies when not in
-  State-98 manual-current mode, sign(current) == -sign(v_actual), |v| >= 0.30 m/s, |current| >= 0.5*MOTOR_I_CMD_MAX,
-  the magnitude is ratchet-non-decreasing (0.02 m/s tolerance) and `encVelHaveValid`; 500 consecutive ticks AND the
-  window must have GROWN by 0.10 m/s (review: a constant-speed drag stall against the rail - incline, dyno - would
-  otherwise flip a correctly wired encoder). On a flip: sign inverted, the live `v_actual` negated so the same tick's
-  motor command is corrected, `resetDriveControlState()`, one ASCII line, 5 s lockout, cap 4 per boot; the sign
-  survives 'Q'/warm reset (a wiring fact; power cycle resets it; no EEPROM). **A wrong flip is SILENT and PERMANENT for
-  the boot** (condition 1 fails every tick afterwards), so the entry test is the only real lever; the lockout and cap
-  bound repeated genuine detections. No wire-level observable (aux byte and BLG flags full). Harness: the 180 deg
-  case now flips exactly once and recovers to +1.00 (rail occupancy 19 900/20 000 -> 804/8000); near-aligned jitter
-  never flips. Tests 4318 / 175 / 4699, harness 51, 0 warnings.
-- **fw v28 REV 3 (`7482395`, PENDING FLASH; operator ruling): the encoder direction sense PERSISTS across power
-  cycles** - a 4-byte EEPROM record at 4276 (magic / sign / generation / checksum) read in `setup()`, written only
-  at a runaway flip via `EEPROM.update()` (<= 4 per boot against ~100 000 cycles), a blank or corrupt record leaves
-  +1 and writes nothing; a stale stored sign on a re-wired board is corrected and re-stored by the detector within
-  the same window; not applied under HIL_SIM (read and mirrored only); State-98 `'Z'` clears it (PLAN.md 9b).
-  Residual for the operator: the write is a blocking flash operation on the flip tick, duration TODO(verify: PJRC).
-  Tests 4367 / 175 / 4704, harness 51.
-- **fw v28 REV 4-6 (`5d281d8`, `a09d1ca`, `f0d82e4`, PENDING FLASH - the flash target is REV 6):** rev 4 defers
-  the EEPROM commit off the flip tick (loop-level, `logDrainTick()` discipline, survives a State-99 latch, `'Z'`
-  cancels) and keys the k_d single-source hold on bus TOPOLOGY (exactly one bus switch HIGH -> K_DROOP slewed; both
-  LOW -> hold; flagged cuts freeze). Rev 5 (operator ruling): THE RE-ENTRY RULE - in the closed-before open-loop
-  region an out-of-band command (inclusive 0.15 / 0.85) RE-ARMS the selector with that source and it then behaves
-  as the never-closed selector; in-band commands keep the hold; a safety disarm (raw escape, F1) sets an INHIBIT
-  that only a strictly in-band command clears; **BLG v9** (116 B: selector_bits @112 - bit0 armed, bit1 FC, bit2
-  re-armed, bit3 EEPROM commit pending, bit4 re-arm inhibit; enc_dir_sign i8 @113; enc_dir_flips u8 @114; spare
-  @115; drain chunk 4 records = 464 B). Rev 6 (safety review of rev 5): the inhibit survives a full iteration and
-  any latched cut (the review's path re-armed before a window opened - the campaign-H UV_BUS class); a 250 ms
-  SELECTION-CHANGE dwell (<= 4 commutations/s; an un-dwelled 50 Hz dither would commutate ~32/s and starve the
-  gate release by re-zeroing the filter); the frozen path advances the filter for ANY latched cut so the rule is
-  reachable when the rail command precedes the fall; Idle clears the selector observables. Tests 4503 / 175 /
-  4810, harness 51. Tools follow-ups queued: the governor_model mirror of the topology re-key, the re-entry rule,
-  the dwell and the inhibit; the BLG v9 decoder.
-- **Host-native encoder-defect harness (WORK_QUEUE 7d, `a683e25`):** `tools/encoder_edge_script.py` (mechanical
-  law transcribed from `hil_plant_sim.PlantState.step`, equivalence pytest bit-identical; geometry asserted
-  against the `.ino`; five defect scripts; manifest; 41 checks) + `test/encoder_defect_harness.cpp` as the
-  fourth target `run_tests_encoder` (43 checks; edges through the real ISRs at their own micros, the drive loop
-  closed on the firmware's own estimate). First sweep (2676 runs): **the missing-slot halving basin no longer
-  exists** (0 of 1080 absorbing to n = 80 - the fw v15/v17 ledger removed it; the spec's named unknown answers
-  "never"); staleness onset = ceil(100 ms / T - 1) pitches; the T/2 basin is unreachable from an isolated bounce;
-  **a 180 deg phase error gives a sign-inverted reading with the drive railed for 19 900 of 20 000 ticks and NO
-  fault** (no encoder-sign plausibility check exists in `detectFaults()`; `encPhaseEwma` reads 0 under inversion,
-  indistinguishable from no data) - an open firmware item for the operator; jitter collapse at ~0.6 of the quarter
-  pitch; near-aligned + jitter reproduces the ML0140 signature. `docs/encoder_defect_harness.md`. The `run_tests`
-  hook for its regression mode is still to be added to `test/test_main.cpp`.
-- **Tools rounds (evening):** the fw v28 mirror parts 1 + 2 (`1549067`, `e7ab118`: governor port + equivalence harness,
-  MPC delivery table selector-aware, the 23-leg re-walk table, F6 reported not applied; Gate 1 in-band: mpc-det passes
-  5e-3 by 2-3 orders, all four mpc-sto legs fail - first six-leg measurement); the **RT1987 constant-slew ramp A/B**
-  (`66dea4b`): LEGACY STAYS THE DEFAULT - constant-slew (datasheet 645.5 V/s, VIN- and start-independent) moves the
-  hardware-corroborated cold bring-up pins AWAY from the board (P0 -8 %, P3 -18 %) and neither shape brackets the
-  comm-loss re-close (legacy 3.75 A, constant-slew 0.139 A, board 1.66-1.79 A latching OC_FC) - the residual is
-  elsewhere (boost output impedance, RT_R_ON, C_VBUS; each a measurement round); both shapes selectable and
-  era-fingerprinted. `c11a464`: BLG v9 decoder (v7/v8 unchanged, 464 B drain chunk), `ASYM_SIMPLE_I_MIN_A` 0.08 A
-  (better conditioned at the floor than at full load; idle split 0.25 -> 0.365), `--droop measured` = k_d + dV0 +
-  R_f scaled together (CAL-1 RMS 0.0090 vs 0.0457 k_d-only; the 39 slope fits prefer a NEGATIVE intercept - the
-  +0.033 ohm floor is not bench-supported at 0.2117, awaiting the DMM measurement), governor_model mirror of rev
-  4-6 (27 cases / 31 413 rows / max code delta 0). `70e4543` + `0063f8e`: the alpha sweep at the measured billing
-  (charge boundary 0.126 -> 0.1385 = x0.88/0.801 exactly; alpha 0.13411 sits 3.2 % BELOW it - v6 rejects charging
-  endogenously; the drive cycle lost its charge discrimination) and the three alpha legs rebound (greedy 3 / cal 8 =
-  v6 byte-identical / charge 15) under the SUITE walk configuration - the sweep's walk omits the asymmetry triple
-  and on a share-0 map that decides the FC floor's delivery (3.3x on the greedy leg). Rulings: ems-sdp accepted as
-  a CLAMP WITNESS (the v6 ask flips on the SoC target row, every above-target ask clamps to 0.85); matched-DP
-  re-solves HELD until the overnight campaign. Open: WORK_QUEUE 0e item 21 (the mpc-det/mpc-sto bit-identity test
-  now fails by 3e-5 - re-adjudicate, not bump).
-- **CAMPAIGN READY:** flash fw v28 rev 6 `f0d82e4`; tooling `0063f8e`; detached worktree, opt-in legs on.
-- **Queued (WORK_QUEUE 0e items 8-11):** the fw v28 tools mirror (governor model + fw v28 equivalence harness,
-  ems_walk, the MPC delivery table selector-aware, FW28-ERA anchors, every designed-total stimulus re-derived at
-  0.125 A, F6 in the walk), then the first fw v28 campaign after the operator's flash. Open rulings unchanged
-  (`--droop measured` scaling, `ASYM_SIMPLE_I_MIN_A`, the ems-sdp bin-21 knob, the RT1987 ramp A/B, the MPC
-  residual past the release, hold vs return-to-battery on re-entry).
-
-## Status & session addendum (2026-09-08/09, overnight: campaign I - the first fw v28 campaign; F1 closed on the board; the operator stops after one campaign for the H2-consumption-model update)
-
-Operator-approved overnight schedule (OVERNIGHT_LOG.md session 2026-09-08/09), then the mid-campaign ruling "once the
-current HIL suite completes, stop the campaign - we're going to work on a significant update to the H2 consumption
-model". fw v28 rev 6 `f0d82e4` on the board; tooling `60abb34` (`07add95` = WORK_QUEUE 0e item 21, the mpc-det/mpc-sto
-test re-adjudicated for the selector hold) from the detached worktree `DC-Balancer-I`. Campaign I
-`hil_report_20260908_200836`: 74 executed + `drive` SKIP, suite 66/75 (65 substantive PASS, 9 FAIL, all classified),
-944 checks, wall 1:42:15; 27/27 replays substantive. Ledgers local under `HIL Results/`. Budget 1 of 5. The primary
-worktree moved to the operator's branch `h20-convex-h2-map` mid-session; the close-out commits are on main from a
-separate worktree (`DC-Balancer-main`).
-
-- **Zero board defects. F1 CLOSED on all three recorded triggers with ZERO UV_BUS ticks campaign-wide:** charge-to-
-  full (standstill; H dwelled 18.20 ms) - disarm + FC_BUS re-close on one tick at 8.025433 s, FC_CHARGE 39.9 ms
-  later (TWO commander periods, the design record says one), V_bus min 15.7342 V; the compressed-cycle regen early
-  releases on four legs at 67.223-67.228 s (arm standing 64 s, FC_BUS re-closed within 1.0-1.1 ms onto the battery-
-  fed bus, V_bus flat at 15.807 V, no window opens because the intent lapses) and from a RE-ARMED state at 171.053 s;
-  the charge-window ENTRY trigger that latched H's socband at 107.9 s is structurally gone (17 windows, all 0x27 ->
-  0x35); FC-selected (ftp75c-sdp 67.219 s, sdp-braking 82.678 s) the window opens on the disarm tick with a 16 mV
-  excursion. FC recharge inrush 0.115-0.24 A (fw v27 0.75-1.34 A). 40 window openings, dips 59-390 mV.
-- **Every fw v28 mechanism measured:** the 0.25 A gate releases at 0.2502-0.2888 A on ramps (fw v27 0.2549-0.3386),
-  0.4905 A on a step; every regression-leg h2 move vs H (+0.1 to +1.3 %) is the earlier release, within 0.11 pp of
-  the walk. The FIRST FUEL-CELL-ONLY SELECTION on the board (ems-sdp / alpha-cal / alpha-charge / sdp-braking arm FC-
-  selected under 0.85, switch 0x25, and RE-ARM FC-only on the coast-down at ~54.17 s; ftp75c-sdp FC-only 64.2 s);
-  battery-only re-arms on the 0.15 rail; the in-band HOLD (ems-y-b00-v1 region 7 until the gate re-crossed - the
-  check's 2000-tick floor encodes fw v27's isolation release: a scenario re-spec); the re-entry condition from both
-  sides (b00-v1 at 0.14 A vs b00-v3 at 0.26 A); the rev 6 inhibit keeps a permanent-rail policy two-source after an
-  F1 disarm (ftp75c-sdp, walk -9.5 %); the 250 ms dwell never exercised. The SLIVER HOLD (F3) direction-correct
-  with the minority at exactly 0.125 A (0.5562 / 0.4442 / 0.5552 / 0.5436 where fw v27 pinned 0.498-0.501). The k_d
-  HOLD (F4): codes 4067 / 717 post-settle in 17 charge legs (fw v27 railed 4095), entered at the slew bound in 21-
-  43 ms; mppt-tracking's predicted plateau rise did NOT appear (V_bus -0.02..+0.01 V, a null result). The gate does
-  NOT release the arm on the compressed cycle (filtered peak 0.157-0.179 A): the release there IS the F1 disarm - the
-  re-walk block's premise is wrong for that family (rows ~39 % low).
-- **REAL fw v28 design consequence (operator ruling item): the FC minority chatter SURVIVED F5.** ems-ftp75-sdp: 71
-  r-based FC cuts / 90 s at a sustained 0.15 command with the selector disarmed, I_fc 0.134-0.168 A at the cut (above
-  both handoff thresholds and the floor): the share PI winds its reference strictly below DROOP_R_MIN chasing the
-  split law's delivered 0.17 (R_FC 1.92 vs R_BT 0.39 ohm at the rail), the fw v25 load-guarded r-path cut in
-  `applyShareRatio()` fires at light load, re-entry follows at the hysteresis, ~0.8 Hz - fw v6's accepted "rail-
-  saturated dropout cycle" (rate +16 % vs fw v27; dwell <= 12.4 ms, i_cut <= 0.2236 A, benign). A 100-tick DP visit
-  to 0.15 does not wind through (ems-ftp75-dp 0 cuts); ems-sdp-cross adds 41 bus-switch cuts (28 FC_BUS / 13 BT_BUS; 5 dark / 36 loaded at 0.10 A on the preceding row, 3 at exactly 0 A).
-  Candidate closure: clamp the PI reference at DROOP_R_MIN with anti-windup for in-band commands.
-- **The MPC ladder's 0.15 / 0.85 endpoints ARE the selector rails:** at stops the 0.15 rung re-arms battery-only and
-  the hold costs unbilled FC time (ems-ftp75-mpc 60.75 s, -9.9 % FC coulombs; ftp75c-mpc 70.6 % armed; ems-mpc's 54 s
-  re-arm; -det passes because its plan holds the rail). `Planner.delivery_table()` has no armed-HOLD state = 100 % of
-  the prediction residual on four legs (H's rise-tick T6 gap is no longer the peak). EMS-design ruling: endpoints
-  strictly inside the band, or teach the stage model the hold. ems-mpc-single's 18 exact-0.0 commits executed as fw
-  v25 setpoint-latch cuts (0.11-0.49 A, 9-39 ms deferral); eq-H2 ties mpc / det / single to 0.13 %.
-- **Tooling defects found:** (1) `tools/ems_walk.py` delivers share EXACTLY 0 on a 0.15 floor reference whenever the
-  asymmetry triple is on (401/610 cruise stages on the greedy policy) - the ems-sdp-alpha-greedy FAIL is FALSE: the
-  board's 0.0030376 g / delivered 0.1714 is the split law to 0.1 %; the 2026-09-08 rebind's "suite configuration is
-  the authority" conclusion inverted (the asymmetry-free walk matched by accident); every 0.15-class band must be re-
-  derived after the fix (the suite anchor also omits --r-series 0.033). (2) The 23-leg re-walk table predates the rev
-  4-6 mirror (no re-arm tail: 69 % of dp-replay's -1.8 %). (3) The host stall: ems-mpc-cross latched ERR_HIL_STALE at
-  49.26 s on a single 314.5 ms simulator blackout (> HIL_ZERO_MS 250 ms; seq gaps 0, board answering, substep rate
-  halved 50 ms earlier under the concurrent analysis agents) - leg VOID; the achieved_rate gate is blind to a single
-  blackout (a max_tick_overrun_ms tripwire queued); LIVE analysis concurrency capped at two agents (D-2).
-- **Frontiers:** `ftp75c` VERIFIED for the first time ever (eq-H2 1.0105 vs reference, 1.0216 vs bound) - but the
-  socband reference now charges 447 mC (17 windows; no longer "charge-free by design" - re-adjudicate). The other five
-  tuples UNVERIFIED procedurally (the sdp candidates' scoring-side FAILs; the MPC HOLD gap). 61 s cycle eq-H2: six
-  strategies within 0.47 %. No matched-DP record cached (re-solves held).
-- **Repeatability / anchors:** scp-inrush cut 6.354319729617211 A bit-identical a FOURTH campaign (its h2 is a +/-8 %
-  telemetry-phase quantity - one sample on the collapse ramp - dropped as an anchor); the Run-entry arm cut
-  0.05763129341080171 A identical to 16 digits on every leg; comm-loss ramp values bit-identical, OC_FC +16 us;
-  soc-depletion latch +4.7 ppm; charge-cruise window-to-latch -0.07 %; clamp cruise 1.2502 A (fifth reading), sweep
-  1.3302 A, MDAC pairs byte-identical to H bar one LSB; the JOINT bound's third reading 1.2835 A (G 1.3243, H 1.2699:
-  a 4.2 % population, no outlier - 1.3241 A not calibrated; the peak is F6, proven from the codes: the reference
-  climbs 2.96 % past the rail 14 ms after the clamp binds); same-policy same-campaign floor 56 ppm h2 / 0 ppm SoC.
-- **Replay half:** 27/27 substantive, 138-row census = H, all chain links exact, fidelity bit-exact; the five MDAC-
-  saturated entries FELL as the 0.755 A crossover predicts (YP0152 92.5 -> 64.6 %, YP0214 77.4 -> 31.4, YP0196 74.5 ->
-  52.6, YP0166 69.9 -> 44.3, ML0203 58.3 -> 35.0); **CORRECTED 2026-09-09 (campaign II replay audit): those "after" figures are FC-only fractions against H's TOTAL tag; like-for-like totals 93.1 / 71.0 / 72.0 / 67.1 / 50.3 % - the crossover is worth 3-10 pp on four entries and nothing on YP0152.** sel_fc = 0 on all 27 and zero re-arms - the replay half gives the
-  selector ZERO coverage (every log commands 0.50 inside the arm). Share-cut census 1112 / 49 / 25 (a spread).
-- **HELD (operator ruling) until after the H2-model update:** the tooling fix queue (WORK_QUEUE 0f), the matched-DP
-  re-solves, the ems-mpc-cross re-run; no campaign II. Firmware items for the operator: the chatter ruling, the FC-
-  only re-arm persisting to Run exit, the two-period window open (doc). Bench items unchanged (encoder revs 2-4 are
-  HIL-invisible; the DMM measurement of the AD5443/OPA197 block).
-  residual past the release, hold vs return-to-battery on re-entry).
-
----
-
-## Status & session addendum (2026-09-09, H-20 convex hydrogen map - phase A on branch `h20-convex-h2-map`, main fast-forwards to it; PHASE B REQUIRED BEFORE ANY CAMPAIGN)
-
-Branch `h20-convex-h2-map`, orchestrated tooling round (Opus implementer, Sonnet tests, two-lens review,
-fix round). **The scored hydrogen model is no longer the linear Gfc DC gain.** `tools/h2_map.py` is the
-Horizon H-20 brochure map: rate = A0 (6.633e-5 g/s, purge + blower + controller, constant while the
-stack is in service) + 1.358e-4 g/s/A * I(P_stack) through the brochure U-I curve (13 cells); P_MAX
-23.416 W stack = 1.247 A bus, controls above it INFEASIBLE in the DP/SDP (census as tripwire). Design
-note `docs/modeling/h20_hydrogen_map_20260908.md`; plant doc HIL_PLANT.md §9.3a/9.3b. Operator rulings
-2026-09-08: constant-offset loss model; no shutdown state (hook `SHUTDOWN_ENABLED`, default off); Gfc
-DOCUMENTED, NOT SCORED (`h2_gfc_cum_g`, `gfc_*`); the electrical `FuelCellSource` refit is a SEPARATE
-round (the plant's 12-cell flat curve and the map's brochure curve are two curves for one stack; the
-map's I(P) inversion is deliberate until then). Wired into the plant `h2_cum_g` (gated on the
-FC_REG_ENABLE mirror; A0 accrues from State 0, so whole-run and Run-window figures differ by A0*t),
-DP + table header fingerprint, SDP (stack-side, `--h2-map {h20, eta-proxy}`), walk, MPC
-(`h2_map="h20"` default; terminal price re-based at a 3.2 W reference, PROVISIONAL), dp_results_db
-key (`h2_map`), report regen pricing. Era switch `gen_dp_ems_table.py --h2-map gfc-linear` regenerates
-archived tables byte-for-byte. The three `tools/dp_tables/` tables were REGENERATED under h20
-(lambda_term 2.855 / 2.108 / 1.695). Measured this round: A0 is 63 % of the rate at the rig median
-3.2 W and ~56 % of an FTP-75 total; the SDP SoC term is ~31 % over-weighted until alpha is re-derived
-(v6 config admits 46 charge cells under h20); the H-20 ceiling makes FC-charge + traction infeasible
-on 1010 of 2525 SDP cells; a linear-map invariant in the walk (single-source bills more) flips sign
-by 1e-5 relative under convexity - restated on bus energy.
-**Every h2 band, lambda 0.41, the levers, sdp_policy_v4-v6 and all 75 dp_db records are on the retired
-axis. Do not launch a campaign until phase B is done: `docs/HANDOFF_H2_MAP_20260909.md` §3.**
-Motivation: the PhD student's full-scale governor penalty (3-16 %) is a convex-map operating-point
-effect that is identically zero under a linear map (`docs/modeling/fullscale_governor_penalty_20260908.md`).
 
 ## Status & session addendum (2026-09-09, phase B of the H-20 hydrogen map: levers, alpha, the walk's real share controller, the suite on Run-window hydrogen; campaign II = the first H-20 campaign and the first board measurement of the H-20 levers)
 
@@ -1071,3 +785,33 @@ pairing, the encoder/current-noise analysis, the v37 scope), WORK_QUEUE 0j / 0k.
   `AG105_VBATN_ISOLATED` gate (default 0 on real boards, 1 under HIL_SIM) that also holds REGEN LOW in the Run /
   `D` regen branch - **no regen charging on this board revision**. Tests 5238 / 210 / 5549 / 51. The bench PC now
   has MSYS2 UCRT64 g++ (set TMP/TEMP; g++ cannot write to C:\WINDOWS).
+
+## Status & session addendum (2026-11-30: fw v38 revisions PENDING FLASH; owner-review rulings D-133 to D-139)
+
+The board runs fw v37 rev 2. fw v38 (ledger row 38) is not flashed on its own: under D-131 Firmware Version Plan its
+revisions ship inside fw v39, the feedforward build (WQ-008 Drive Feedforward Firmware), and the charger round (WQ-043
+BQ25798 Charger Firmware) takes fw v40 or later. Live work is in `docs/WORK_QUEUE.md`; finished work in
+`docs/WORK_COMPLETED.md`.
+
+- **fw v38 revisions (round-20261125-1, tests 5415 / 325 / 5712 / 51, 0 warnings):**
+  - WQ-051 Drive Law Mass Resynthesis: the C-04 drive law re-synthesized at the as-built mass `M_EFF` =
+    3.54873559723 kg (`controller_design_MIMO/plant_mimo.py`, `tools/hil_plant_sim.py`); `DRIVE_CTRL_KI =
+    5.109508027e+01f`; `DRIVE_FF_M_EFF` 3.54873559723f (feedforward still OFF). Simulator commit `f898813` is the last
+    `hil_plant_sim.py` at 3.5 kg; a re-run of a 3.5 kg study pins it.
+  - WQ-055 Loop Period Tracking (D-130): per-loop period, drive-tick and telemetry-interval tracking; the State-98 `S`
+    dump prints "Loop timing". The BLG v10 and telemetry v5 fields are defined in `docs/loop_period_tracking.md` and are
+    laid out by WQ-005 BLG Version 10 and WQ-011 Telemetry Protocol V5.
+- **Feedforward (D-138 Feedforward Matches Modeling):** the firmware feedforward matches the thesis modeling repository's
+  current `main` (FFL-18 with the phase clock of thesis D-620 to D-625), with only the extensions a firmware build needs;
+  each extension relevant to the modeling is reported back to the thesis modeling session. WQ-007 Feedforward Constant
+  Generation first reconciles `docs/drive_ff_prototype.md` section 8 to current thesis `main`.
+- **EMS mass (D-135 EMS Mass Era):** the reconciled mass is used everywhere. Until WQ-056 EMS Tooling Mass Resolve lands,
+  `EMS_DEMAND_M_EFF_KG = 3.5` still holds the DP tables, SDP policies and HIL hydrogen bands on the 3.5 kg era.
+  D-115 HIL Campaign Hold Rule still holds the HIL suite.
+- **D-BT-SQ bridge (D-125, D-133, D-139):** the bridge rework is NOT done. The fuse is the unbranded 5 A ATM mini blade
+  of the MuHize 16 AWG MINI in-line holder, bridged with 18 AWG bodge wire; its interrupting rating is
+  `TODO(verify: fuse datasheet / T-A-05c)`. The approved bodge record (WQ-048 follow-up, with the D-139 fuse sentence)
+  goes into this file when the rework is done. D-133 Bridge-Open Check: the battery-link fault and the FR-51
+  `bat_path_fault` clear only on a later 0x6B ACK under the Idle-probe conditions; regen charging stays refused.
+- **Standing rules:** D-136 Test Re-pin Rule (a test re-pin forced by a parameter change needs no owner ruling; never
+  widen a tolerance to hide a change); D-137 CLAUDE.md Edit Authority.

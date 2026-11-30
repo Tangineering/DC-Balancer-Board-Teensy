@@ -52,8 +52,9 @@ own registers beside the kit's. -->
 
 ## 5. Changes the orchestration session does not apply itself
 
-- `CLAUDE.md`: Ricky edits it. Relay the exact text to him. (One exception was granted on
-  2026-11-23: the kit-integration edit of the migration.)
+- `CLAUDE.md` is no longer on this list: since 2026-11-30 the orchestration session edits it
+  (D-137 CLAUDE.md Edit Authority, which superseded D-100), including rotating superseded
+  addenda into `docs/claude-md-archive.md`. The hardware bodge records never rotate.
 - `teensy_controller/teensy_controller.ino` and `test/`: an execution agent applies the change
   through the `orchestrated-feature` skill, and the `test` and `self-review` skills run before the
   item closes.
