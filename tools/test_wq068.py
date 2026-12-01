@@ -1540,3 +1540,143 @@ def test_wq070_ff_path_clean_applies_to_22_byte_legs_only():
     assert not f({"config": {"pi_lookahead": True, "pi_lookahead_source": "scenario"}})
     assert not f({"config": {"pi_lookahead": False, "pi_lookahead_source": "pi-live"}})
     assert not f({"config": {}}) and not f(None)
+
+
+# ─────────────────────────────────────────────────────────────────────────
+# WQ-072 Loop Counter Unwrap: the u8 loop_seq unwrapped over long intervals
+# ─────────────────────────────────────────────────────────────────────────
+# Every frame interval holds an exact pass count n at a constant p us per pass,
+# so the true loop mean is exactly p. The old mod-256 sum (n & 255 per
+# interval) undercounts every interval of >= 256 passes; each case asserts
+# that the old sum is wrong for the CSV before asserting the scanner is exact.
+
+WQ072_COLS = CSV_COLS + ["loop_period_last_us"]
+
+
+def _wq072_csv(path, p_us, ds_us, last_col=True, lmax=60, active=False,
+               odd=None, run_s=4.0):
+    """State 1 for 50 frames 1 ms apart, then State 2 for `run_s` s cycling
+    the frame intervals `ds_us` (each rounded to n = round(d / p) passes and
+    d = n * p, so the mean is exactly p). `odd` = (run index, d_us, n): one
+    interval with an explicit pass count. Returns the scored intervals as
+    (d_us, n) (those after the 1 s settle), for the old-sum check."""
+    cols = WQ072_COLS if last_col else CSV_COLS
+    bu, seq, t_run0 = 1_000_000, 0, None
+    scored = []
+    with open(path, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(cols)
+        k = i = 0
+        while True:
+            st = 1 if k < 50 else 2
+            if st == 2:
+                if odd is not None and i == odd[0]:
+                    d, n = odd[1], odd[2]
+                else:
+                    n = int(round(ds_us[i % len(ds_us)] / float(p_us)))
+                    d = int(round(n * p_us))
+                i += 1
+            else:
+                d, n = 1000, int(round(1000 / float(p_us)))
+            if k > 0:
+                bu += d
+                seq += n
+            t = (bu - 1_000_000) / 1e6
+            if st == 2 and t_run0 is None:
+                t_run0 = t
+            if st == 2 and t_run0 is not None and t > t_run0 + run_s:
+                break
+            if st == 2 and k > 50 and t >= t_run0 + 1.0:
+                scored.append((d, n))
+            row = {"t": "%.6f" % t, "state": st, "current": 0.0,
+                   "board_us": bu, "loop_seq": seq & 255, "drive_tick_seq": 0,
+                   "drive_tick_last_us": 2000, "loop_period_max_us": lmax,
+                   "ff_bits": 0, "ff_frame": 0, "ff_ph_err": 0.0, "ff_x_read": 0.0,
+                   "la_rx_count": 0,
+                   "rlog_flags": (hil.RLOG_F_ACTIVE if active else 0) | hil.RLOG_F_CARD,
+                   "host_la_sent_33": 0, "loop_period_last_us": p_us}
+            w.writerow([row[c] for c in cols])
+            k += 1
+    return scored
+
+
+def _old_mod256_mean(scored):
+    return sum(d for d, _n in scored) / float(sum(n & 255 for _d, n in scored))
+
+
+WQ072_DS = [900, 1000, 1200, 1500, 2000, 2500, 3000, 3500, 4000]
+
+
+@pytest.mark.parametrize("p_us,ds", [(8, WQ072_DS), (12, WQ072_DS),
+                                     (22, WQ072_DS + [6000, 8000])])
+@pytest.mark.parametrize("last_col", [True, False])
+def test_wq072_loop_mean_is_exact_where_the_mod_256_sum_is_wrong(tmp_path, p_us, ds, last_col):
+    p = str(tmp_path / ("u%d_%d.csv" % (p_us, last_col)))
+    scored = _wq072_csv(p, p_us, ds, last_col=last_col)
+    old = _old_mod256_mean(scored)
+    assert abs(old - p_us) > 0.05 * p_us, "the case must alias under the old sum"
+    lo = rhs._scan_obs_tail(p)["loop"]
+    assert lo["mean_us"] == pytest.approx(float(p_us), rel=1e-12), (old, lo)
+    assert lo.get("n_ambiguous") == 0 and lo.get("provisional") is False
+    assert lo.get("n_intervals") == len(scored)
+    assert lo.get("n_unwrapped") == sum(1 for _d, n in scored if n >= 256) > 0
+    assert lo["n_loops"] == sum(n for _d, n in scored)
+    assert lo.get("seed") == ("loop_period_last_us" if last_col else "short intervals")
+
+
+def test_wq072_ambiguous_interval_is_skipped_and_keeps_provisional(tmp_path):
+    # 3000 us at 8 us/pass is x = 375 passes; 247 passes puts the candidates
+    # 247 and 503 exactly 128 either side: ambiguous, skipped from both sums.
+    p = str(tmp_path / "amb.csv")
+    scored = _wq072_csv(p, 8, WQ072_DS, odd=(1000, 3000, 247))
+    assert (3000, 247) in scored
+    lo = rhs._scan_obs_tail(p)["loop"]
+    assert lo.get("n_ambiguous") == 1 and lo.get("provisional") is True
+    assert lo["mean_us"] == pytest.approx(8.0, rel=1e-12)
+    assert lo["span_us"] == sum(d for d, _n in scored) - 3000
+    # the 25 % band edge at x = 375: 261 passes -> e1 = 114, e2 = 142 <= 142.5
+    # (ambiguous); 262 passes -> e1 = 113, e2 = 143 > 141.25 (taken, k = 0)
+    for n_odd, n_amb in ((261, 1), (262, 0)):
+        q = str(tmp_path / ("edge%d.csv" % n_odd))
+        _wq072_csv(q, 8, WQ072_DS, odd=(1000, 3000, n_odd))
+        lo = rhs._scan_obs_tail(q)["loop"]
+        assert lo.get("n_ambiguous") == n_amb, n_odd
+        assert lo.get("provisional") is bool(n_amb)
+
+
+def test_wq072_loop_max_bound_removes_infeasible_candidates():
+    # 1000 us, dseq 80, every pass <= 10 us: 80 passes (+1 partial) cover at
+    # most 810 us, so k = 0 is infeasible whatever m0 says (the fw v39 alias).
+    assert rhs._unwrap_one(1000, 80, 10, 12.5) == (1, False, 1)
+    assert rhs._unwrap_one(1000, 80, 0, 12.5) == (0, False, 0)      # lmax 0 = no bound
+    assert rhs._unwrap_one(1000, 80, 38, 12.5)[0] == 0               # the bound admits 80
+    assert rhs._unwrap_one(1000, 80, 38, 2.98)[0] == 1               # ...the seed picks 336
+
+
+def test_wq072_no_seed_falls_back_to_mod_256_and_provisional():
+    uw = rhs._unwrap_loop_intervals([(3000, 10, 0), (4000, 20, 0)])
+    assert uw["seed"] is None and uw["provisional"] is True
+    assert uw["n_ambiguous"] == 2 and uw["n_loops"] == 30
+    assert rhs._unwrap_loop_intervals([])["provisional"] is False
+
+
+def test_wq072_ab_detail_names_the_unwrap_and_the_provisional_label(tmp_path):
+    spec = rhs.FAULT_EXPECTATIONS[hil.SD_LOG_AB_SCENARIO]["fw39"]
+    on, off, amb = (str(tmp_path / n) for n in ("on.csv", "off.csv", "amb.csv"))
+    _wq072_csv(on, 22, WQ072_DS + [6000, 8000], active=True)
+    _wq072_csv(off, 12, WQ072_DS)
+    _wq072_csv(amb, 12, WQ072_DS, odd=(1000, 3000, 122))    # x = 250: 122 / 378
+    res = {"results": {"sd_log": {"blg_name": "HL0001.BLG", "phase": "closed"}}}
+
+    def detail(a, b):
+        m = {"frame": rhs._scan_obs_tail(a), "partner_frame": rhs._scan_obs_tail(b)}
+        return {c["name"]: c for c in rhs._judge_sd_log_ab(spec, m, res)}[
+            "sd_log_ab_loop_timing"]["detail"]
+    d = detail(on, off)
+    assert "loop mean 22.00 vs 12.00 us (diff +10.00 us)" in d, d
+    assert "the loop mean is exact (no ambiguous interval)" in d
+    assert "PROVISIONAL" not in d
+    assert "seeded from loop_period_last_us" in d
+    d = detail(on, amb)
+    assert "1 skipped as ambiguous" in d
+    assert "the loop mean is PROVISIONAL (an unwrap was ambiguous)" in d

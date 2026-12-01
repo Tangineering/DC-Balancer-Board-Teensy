@@ -15080,9 +15080,25 @@ def judge_drive_ripple(spec, m):
 # row per HOST tick and repeats the last frame on a tick without a new one, so
 # every statistic steps on a CHANGE of `board_us` (the board's micros() at pack
 # time), never on a row:
-#   loop      mean loop period = sum(d board_us) / sum(d loop_seq mod 256) over
-#             consecutive distinct frames; max = the largest frame-local
+#   loop      mean loop period = sum(d board_us) / sum(unwrapped d loop_seq)
+#             over consecutive distinct frames; max = the largest frame-local
 #             `loop_period_max_us` (the frame's own window, not the BLG take).
+#             WQ-072 Loop Counter Unwrap: loop_seq is a u8 and the HIL loop is
+#             unpaced, so a frame interval longer than 256 passes aliased under
+#             the old mod-256 sum. The fw v39 campaign frames show about 3 us
+#             per pass (`loop_period_last_us` mostly 2-3 us, one ~38 us drive-
+#             tick pass per 2 ms): 256 passes take about 0.77 ms, so even the
+#             1 ms intervals wrap, and the 12.5 / 21.6 us mod-256 means were
+#             aliases of about 3.0 / 3.3 us (336 = 256 + 80 passes per 1 ms).
+#             _unwrap_loop_intervals() unwraps each delta to the dseq + 256 k
+#             nearest d_us / m0, with m0 seeded from the mean
+#             `loop_period_last_us` (an un-aliased per-pass reading; the
+#             intervals of <= FW39_LOOP_SHORT_US when the column is absent),
+#             refined on the unwrapped short intervals, and every candidate
+#             held to the hard bound (n + 1) * loop_period_max_us >= d_us. An
+#             interval whose two nearest feasible candidates fit within
+#             FW39_LOOP_AMBIG_FRAC of each other is skipped, and any skip keeps
+#             the loop mean PROVISIONAL.
 #   drive     mean drive-tick period = sum(d board_us) / sum(d drive_tick_seq
 #             mod 256); the firmware's own `drive_tick_last_us` is averaged at
 #             the frames whose seq moved (a long pause > 10 x nominal, the first
@@ -15100,6 +15116,8 @@ FW39_FRAME_GAP_MAX_US = 50000     # a longer frame-to-frame gap is not a loop
 FW39_PHASE_MIN_FRAMES = 50        # new frames a phase verdict needs
 FW39_LA_COUNT_TOL = 3             # board vs host 33-byte count, + 0.2 %
 FW39_AB_ACTIVE_MIN = 0.99         # review M2: logging leg's ACTIVE fraction
+FW39_LOOP_SHORT_US = 1500         # WQ-072: first-pass intervals (< 256 passes at >= 5.9 us)
+FW39_LOOP_AMBIG_FRAC = 0.25       # WQ-072: two nearest unwrap fits this close = skip
 _FF_X_HOLD_CACHE = []
 
 
@@ -15140,6 +15158,93 @@ def _fw39_phase_scope(faults, period_s=0.02):
     return win, bound
 
 
+def _unwrap_one(d_us, dseq, lmax, m0, ambig_frac=FW39_LOOP_AMBIG_FRAC):
+    """WQ-072: (k, ambiguous, k_min) for one interval. The candidates are
+    n_k = dseq + 256 k, k >= k_min, where k_min is the smallest k meeting the
+    hard bound (n + 1) * lmax >= d_us (every completed pass in the frame window
+    is <= the frame-local `loop_period_max_us`, plus one partial pass; lmax 0
+    = no bound). The candidate nearest x = d_us / m0 is taken; the interval is
+    ambiguous when the second-nearest feasible candidate fits within
+    `ambig_frac` of it (|x - n_2| <= (1 + ambig_frac) |x - n_1|)."""
+    k_min = 0
+    if lmax > 0:
+        n_min = -(-d_us // lmax) - 1                  # ceil(d / lmax) - 1
+        if n_min > dseq:
+            k_min = -(-(n_min - dseq) // 256)
+    x = d_us / m0
+    k = max(k_min, int(round((x - dseq) / 256.0)))
+    e1 = abs(x - (dseq + 256 * k))
+    e2 = abs(x - (dseq + 256 * (k + 1)))
+    if k > k_min:
+        e2 = min(e2, abs(x - (dseq + 256 * (k - 1))))
+    return k, e2 <= (1.0 + ambig_frac) * e1, k_min
+
+
+def _unwrap_loop_intervals(intervals, m_ref=None, short_us=FW39_LOOP_SHORT_US,
+                           ambig_frac=FW39_LOOP_AMBIG_FRAC):
+    """WQ-072 Loop Counter Unwrap. `intervals` is a list of (d_us, dseq, lmax):
+    the frame interval, the u8 loop_seq delta mod 256 and the later frame's
+    `loop_period_max_us`. `m_ref` (us per pass) is an un-aliased seed, the
+    mean `loop_period_last_us` of the same frames; None = no such column.
+
+      seed  m_a = m_ref, else sum(d_us) / sum(dseq) over the intervals with
+            d_us <= short_us (the brief's first pass: valid only while a short
+            interval cannot hold 256 passes, i.e. at >= short_us / 256 us per
+            pass);
+      m0    the exact mean of the short intervals unwrapped against m_a (a
+            1 ms interval tolerates a seed error near 128 / n; m_a when none
+            unwraps cleanly);
+      each  interval unwrapped against m0 by _unwrap_one(); an ambiguous one is
+            skipped (out of both sums) and counted.
+
+    With no seed at all (no column and no short interval with passes) the old
+    mod-256 sum is returned and every interval counts as ambiguous, so the
+    mean stays PROVISIONAL."""
+    out = {"m_ref_us": m_ref, "m0_us": None, "n_intervals": len(intervals),
+           "n_unwrapped": 0, "n_ambiguous": 0, "n_bound": 0,
+           "seed": "loop_period_last_us" if m_ref else "short intervals"}
+    m_a = m_ref if m_ref else None
+    if m_a is None:
+        s_us = s_n = 0
+        for d_us, dseq, _l in intervals:
+            if d_us <= short_us:
+                s_us += d_us
+                s_n += dseq
+        m_a = (s_us / s_n) if s_n else None
+    if m_a is None:
+        out["seed"] = None
+        out["n_ambiguous"] = len(intervals)
+        out["span_us"] = sum(iv[0] for iv in intervals)
+        out["n_loops"] = sum(iv[1] for iv in intervals)
+        out["provisional"] = bool(intervals)
+        return out
+    s_us = s_n = 0
+    for d_us, dseq, lmax in intervals:
+        if d_us <= short_us:
+            k, amb, _km = _unwrap_one(d_us, dseq, lmax, m_a, ambig_frac)
+            if not amb:
+                s_us += d_us
+                s_n += dseq + 256 * k
+    m0 = (s_us / s_n) if s_n else m_a
+    out["m0_us"] = m0
+    span = n = 0
+    for d_us, dseq, lmax in intervals:
+        k, amb, k_min = _unwrap_one(d_us, dseq, lmax, m0, ambig_frac)
+        if amb:
+            out["n_ambiguous"] += 1
+            continue
+        if k:
+            out["n_unwrapped"] += 1
+        if k_min:
+            out["n_bound"] += 1
+        span += d_us
+        n += dseq + 256 * k
+    out["span_us"] = span
+    out["n_loops"] = n
+    out["provisional"] = out["n_ambiguous"] > 0
+    return out
+
+
 def _scan_obs_tail(csv_path, settle_s=1.0, t_window=None, phase_exclude=(),
                    phase_bound=None):
     """Frame-tail statistics of one CSV (see the block comment). Pure apart
@@ -15176,7 +15281,8 @@ def _scan_obs_tail(csv_path, settle_s=1.0, t_window=None, phase_exclude=(),
         prev = None            # last distinct frame (any state)
         t_run0 = None
         n_frames = 0
-        loop_us = loop_n = 0
+        loop_iv = []           # WQ-072: (d_us, dseq mod 256, lmax) per scored interval
+        last_sum = last_n = 0  # WQ-072: loop_period_last_us at those frames (the seed)
         loop_max = None
         dt_us = dt_n = 0
         dt_fw_sum = dt_fw_n = dt_pauses = 0
@@ -15207,6 +15313,7 @@ def _scan_obs_tail(csv_path, settle_s=1.0, t_window=None, phase_exclude=(),
                    "dts": int(_fnum(row.get("drive_tick_seq")) or 0),
                    "dtl": int(_fnum(row.get("drive_tick_last_us")) or 0),
                    "lmax": int(_fnum(row.get("loop_period_max_us")) or 0),
+                   "lpl": _fnum(row.get("loop_period_last_us")),
                    "ff_bits": int(_fnum(row.get("ff_bits")) or 0),
                    "ff_frame": int(_fnum(row.get("ff_frame")) or 0),
                    "ph": _fnum(row.get("ff_ph_err")),
@@ -15236,8 +15343,12 @@ def _scan_obs_tail(csv_path, settle_s=1.0, t_window=None, phase_exclude=(),
             if (scored and prev is not None and prev["st"] == 2):
                 d_us = (bu - prev["bu"]) & 0xFFFFFFFF
                 if 0 < d_us <= FW39_FRAME_GAP_MAX_US:
-                    loop_us += d_us
-                    loop_n += (cur["loop_seq"] - prev["loop_seq"]) & 0xFF
+                    loop_iv.append((d_us,
+                                    (cur["loop_seq"] - prev["loop_seq"]) & 0xFF,
+                                    cur["lmax"]))
+                    if cur["lpl"] is not None and cur["lpl"] > 0:
+                        last_sum += cur["lpl"]
+                        last_n += 1
                     d_dt = (cur["dts"] - prev["dts"]) & 0xFF
                     dt_us += d_us
                     dt_n += d_dt
@@ -15291,8 +15402,17 @@ def _scan_obs_tail(csv_path, settle_s=1.0, t_window=None, phase_exclude=(),
     out["available"] = True
     out["n_frames"] = n_frames
     out["gaps_excluded"] = gaps
-    out["loop"] = {"mean_us": (loop_us / loop_n) if loop_n else None,
-                   "n_loops": loop_n, "span_us": loop_us, "max_us": loop_max}
+    uw = _unwrap_loop_intervals(loop_iv,
+                                m_ref=(last_sum / last_n) if last_n else None)
+    out["loop"] = {"mean_us": (uw["span_us"] / uw["n_loops"]) if uw["n_loops"] else None,
+                   "n_loops": uw["n_loops"], "span_us": uw["span_us"],
+                   "max_us": loop_max, "m0_us": uw["m0_us"],
+                   "m_ref_us": uw["m_ref_us"], "seed": uw["seed"],
+                   "n_intervals": uw["n_intervals"],
+                   "n_unwrapped": uw["n_unwrapped"],
+                   "n_ambiguous": uw["n_ambiguous"],
+                   "n_bound": uw["n_bound"],
+                   "provisional": uw["provisional"]}
     out["drive"] = {"mean_us": (dt_us / dt_n) if dt_n else None,
                     "n_ticks": dt_n, "span_us": dt_us,
                     "fw_mean_us": (dt_fw_sum / dt_fw_n) if dt_fw_n else None,
@@ -15567,6 +15687,15 @@ def _judge_sd_log_ab(spec, m, run_meta):
 
     def _d(a, b):
         return None if (a is None or b is None) else a - b
+
+    def _uw(lx):
+        # WQ-072: the unwrap census of one leg's loop mean.
+        return ("%s of %s intervals unwrapped (%s by the loop-max bound), %s "
+                "skipped as ambiguous, m0 %s us seeded from %s"
+                % (lx.get("n_unwrapped", 0), lx.get("n_intervals", 0),
+                   lx.get("n_bound", 0), lx.get("n_ambiguous", 0),
+                   _f(lx.get("m0_us"), "%.3f"), lx.get("seed")))
+    loop_prov = bool(lo.get("provisional") or lp.get("provisional"))
     mp = do.get("mean_us")
     ok = mp is not None and do.get("n_ticks", 0) >= 1000 and abs(mp - nom) <= tol * nom
     checks.append({
@@ -15577,17 +15706,20 @@ def _judge_sd_log_ab(spec, m, run_meta):
                    "driveTickLast_us %s vs %s us; frame gaps > 50 ms excluded "
                    "from the means: %s vs %s, the maxima include them). Scored: "
                    "the logging-ON drive tick within %.0f us +/- %.0f %%; the "
-                   "loop difference is reported"
+                   "loop difference is reported. Loop counter unwrap (WQ-072): "
+                   "ON %s; OFF %s; the loop mean is %s"
                    % (ab.get("partner"), float(ab.get("settle_s", 1.0)),
-                      _f(lo.get("mean_us")), _f(lp.get("mean_us")),
-                      _f(_d(lo.get("mean_us"), lp.get("mean_us")), "%+.1f"),
+                      _f(lo.get("mean_us"), "%.2f"), _f(lp.get("mean_us"), "%.2f"),
+                      _f(_d(lo.get("mean_us"), lp.get("mean_us")), "%+.2f"),
                       _f(lo.get("max_us"), "%d"), _f(lp.get("max_us"), "%d"),
                       _f(_d(lo.get("max_us"), lp.get("max_us")), "%+d"),
                       _f(do.get("mean_us")), _f(dp.get("mean_us")),
                       _f(_d(do.get("mean_us"), dp.get("mean_us")), "%+.1f"),
                       _f(do.get("fw_mean_us")), _f(dp.get("fw_mean_us")),
                       me.get("gaps_excluded", 0), pa.get("gaps_excluded", 0),
-                      nom, tol * 100.0))})
+                      nom, tol * 100.0, _uw(lo), _uw(lp),
+                      ("PROVISIONAL (an unwrap was ambiguous)" if loop_prov
+                       else "exact (no ambiguous interval)")))})
     return checks
 
 
