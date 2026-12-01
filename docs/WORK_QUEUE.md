@@ -42,7 +42,7 @@ updated: 2026-12-01
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-076 | Laptop Pi Emulator | Let the bench laptop stand in for the Pi with fixed profiles, one launcher and the exact Pi wire behaviour | P1 | L | blocked:owner-machine | — | tooling |
-| WQ-077 | Laptop Live EMS | Run the Pi's EMS and ROS 2 nodes live on the bench laptop | P1 | L | queued | WQ-076 | tooling |
+| WQ-077 | Laptop Live EMS | Run the Pi's EMS and ROS 2 nodes live on the bench laptop | P1 | L | claimed:round-20261201-1 | WQ-076 | tooling |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
@@ -1113,7 +1113,7 @@ g++, and has Python of an unknown version.
 
 ### WQ-077 Laptop Live EMS — Run the Pi's EMS and ROS 2 nodes live on the bench laptop
 
-- **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** tooling · **Env:** any (build), owner-machine (laptop validation)
+- **Status:** claimed:round-20261201-1 · **Priority:** P1 · **Size:** L · **Track:** tooling · **Env:** any (build), owner-machine (laptop validation)
 - **Added:** 2026-12-01 by orchestration session (Ricky, side chat 2026-12-01: "We should set up capability to allow my laptop to emulate the Pi as exactly as possible ... take into account my workflow on the laptop, how I will set it up and trigger actions. Make it as easy as possible for me"; then "Let's build the fixed profiles first so I can start testing, and then once I have the executables start developing the live EMS and ROS 2 functionality immediately. The laptop has Python, but I'm not sure what version." B starts as soon as WQ-076's executable is archived, without a separate go-ahead.)
 - **Depends on:** WQ-076 · **Blocks:** —
 
