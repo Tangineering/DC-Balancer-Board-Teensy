@@ -46,6 +46,21 @@ RE_SD_NOCARD = re.compile(r"\[SD\] no card")
 RE_RATE = re.compile(r"^rate: dt=")
 RE_RUNLOG = re.compile(r"^Run log: (armed|close requested|disarmed)")
 RE_IDLE_KEYS = re.compile(r"^Idle keys:")
+# WQ-078 Build Line Key: the State-1 '?' reply (and the State-98 'S' dump)
+# starts with this line on the current bench image.  It is the PRIMARY
+# firmware check; the boot banner is the secondary source.
+RE_BUILD = re.compile(r"\[BUILD\] fw=(\d+) BENCH_TEST=(\d) HIL_SIM=(\d) USE_ETHERNET=(\d) "
+                      r"USE_DRIVE_FEEDFORWARD=(\d) FC_CHARGE_ALLOWED=(\d)")
+
+
+def parse_build_line(line):
+    """The [BUILD] line as a dict, or None."""
+    m = RE_BUILD.search(line or "")
+    if not m:
+        return None
+    keys = ("fw", "bench_test", "hil_sim", "use_ethernet", "use_drive_feedforward",
+            "fc_charge_allowed")
+    return dict(zip(keys, (int(g) for g in m.groups())))
 
 
 class Banner(object):
@@ -59,8 +74,14 @@ class Banner(object):
         self.ip = None
         self.lines = []
         self.idle_keys_line = None
+        self.build = None          # the WQ-078 [BUILD] line, parsed (primary)
+        self.build_line = None
 
     def feed(self, line):
+        b = parse_build_line(line)
+        if b is not None:
+            self.build = b
+            self.build_line = line
         m = RE_BOOT.search(line)
         if m:
             self.fw_version_logged = int(m.group(1))
@@ -102,7 +123,8 @@ class Banner(object):
                 "fw_version": self.fw_version(), "ff_off_build": self.ff_off_build(),
                 "bench_test": self.bench_test, "hil_sim": self.hil_sim,
                 "use_ethernet": self.use_ethernet, "ip": self.ip,
-                "lines": list(self.lines)}
+                "lines": list(self.lines), "build": self.build,
+                "build_line": self.build_line}
 
 
 # ── Port discovery (Windows registry, stdlib winreg) ────────────────────────
@@ -167,7 +189,7 @@ def find_teensy_port():
 class WinSerial(object):
     """Minimal Win32 serial port: CreateFileW + DCB + COMMTIMEOUTS (ctypes)."""
 
-    def __init__(self, port, read_timeout_ms=100):
+    def __init__(self, port, read_timeout_ms=20):
         import ctypes
         from ctypes import wintypes
         self._ct = ctypes
@@ -233,7 +255,7 @@ class WinSerial(object):
 
 
 class PosixSerial(object):                                  # pragma: no cover
-    def __init__(self, port, read_timeout_ms=100):
+    def __init__(self, port, read_timeout_ms=20):
         import termios
         import tty
         self._fd = os.open(port, os.O_RDWR | os.O_NOCTTY)
@@ -257,30 +279,103 @@ def open_serial(port):
     return WinSerial(port) if os.name == "nt" else PosixSerial(port)
 
 
-class UsbConsole(object):
-    """Reads the Teensy console on a thread; lines arrive in `lines` as
-    (time.perf_counter(), text).  `transport` has read() / write() / close()."""
+def teensy_reopener(preferred=None):
+    """A reopen() for UsbConsole: the preferred port if it is back, else the
+    single Teensy port found by VID (review B1)."""
+    def reopen():
+        ports = list_ports()
+        names = [p for p, _ in ports]
+        port = preferred if (preferred and preferred in names) else None
+        if port is None:
+            t = [p for p, is_t in ports if is_t]
+            port = t[0] if len(t) == 1 else None
+        if port is None:
+            return None
+        return open_serial(port), port
+    return reopen
 
-    def __init__(self, transport, port_name="?"):
+
+class UsbConsole(object):
+    """The Teensy console on one thread: lines arrive in `lines` as
+    (time.perf_counter(), text).  `transport` has read() / write() / close().
+
+    ALL serial I/O happens on the reader thread (review A5).  send() only puts
+    the bytes on a queue; the reader writes them between two reads.  The
+    reason: on a Win32 handle opened without FILE_FLAG_OVERLAPPED, a WriteFile
+    from a second thread waits for the ReadFile that is pending on the first,
+    so a caller of send() would block for up to the read timeout.  With one
+    thread doing both, nothing outside the reader can block on the port, and
+    the 50 Hz sender (runner.RunSession) never touches it at all.
+
+    `reopen` (optional) is a callable returning (transport, port) or None.
+    When a read or write fails (the cable was pulled, the Teensy rebooted),
+    the reader records `error`, closes the transport, and calls reopen()
+    once a second until the port is back (review B1).  A new boot banner is
+    expected after that, so the banner state starts afresh."""
+
+    def __init__(self, transport, port_name="?", reopen=None, reconnect_s=1.0):
         self.transport = transport
         self.port = port_name
+        self.reopen = reopen
+        self.reconnect_s = float(reconnect_s)
         self.lines = queue.Queue()
         self.banner = Banner()
         self.error = None
+        self.reconnects = 0
+        self._writes = queue.Queue()
         self._stop = threading.Event()
-        self._wlock = threading.Lock()
         self._thread = threading.Thread(target=self._reader, name="usb-reader")
         self._thread.daemon = True
         self._thread.start()
 
+    @property
+    def connected(self):
+        return self.transport is not None
+
+    def _lost(self, exc):
+        self.error = "USB %s lost: %s" % (self.port, exc)
+        self.lines.put((time.perf_counter(), "[pi_emulator] " + self.error))
+        try:
+            self.transport.close()
+        except Exception:
+            pass
+        self.transport = None
+
     def _reader(self):
         buf = b""
+        next_try = 0.0
         while not self._stop.is_set():
+            if self.transport is None:
+                if self.reopen is None:
+                    time.sleep(0.05)
+                    continue
+                if time.perf_counter() < next_try:
+                    time.sleep(0.05)
+                    continue
+                next_try = time.perf_counter() + self.reconnect_s
+                try:
+                    got = self.reopen()
+                except Exception:
+                    got = None
+                if got:
+                    self.transport, self.port = got
+                    self.banner = Banner()
+                    self.reconnects += 1
+                    buf = b""
+                    self.lines.put((time.perf_counter(),
+                                    "[pi_emulator] USB reconnected on %s" % self.port))
+                continue
             try:
+                while True:
+                    try:
+                        data = self._writes.get_nowait()
+                    except queue.Empty:
+                        break
+                    self.transport.write(data)
                 data = self.transport.read()
-            except Exception as exc:          # the cable was pulled
-                self.error = str(exc)
-                return
+            except Exception as exc:
+                self._lost(exc)
+                continue
             if not data:
                 continue
             buf += data
@@ -291,9 +386,15 @@ class UsbConsole(object):
                 self.lines.put((time.perf_counter(), line))
 
     def send(self, text):
+        """Queue bytes for the reader thread; never blocks, never raises.
+        Dropped (and noted) while the port is gone."""
         data = text.encode("ascii") if isinstance(text, str) else text
-        with self._wlock:
-            self.transport.write(data)
+        if self.transport is None:
+            self.lines.put((time.perf_counter(),
+                            "[pi_emulator] USB not connected: %r not sent" % (data,)))
+            return False
+        self._writes.put(data)
+        return True
 
     def drain(self):
         out = []
@@ -305,8 +406,9 @@ class UsbConsole(object):
 
     def close(self):
         self._stop.set()
+        self._thread.join(0.5)
         try:
-            self.transport.close()
+            if self.transport is not None:
+                self.transport.close()
         except Exception:
             pass
-        self._thread.join(0.5)

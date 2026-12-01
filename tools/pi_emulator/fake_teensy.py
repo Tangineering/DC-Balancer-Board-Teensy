@@ -45,7 +45,7 @@ class FakeConsole(object):
         if self.closed:
             raise OSError("closed")
         try:
-            return self.outq.get(timeout=0.05)
+            return self.outq.get(timeout=0.02)
         except queue.Empty:
             return b""
 
@@ -61,7 +61,7 @@ class FakeConsole(object):
 class FakeTeensy(object):
     def __init__(self, telemetry_dest, bind=("127.0.0.1", 0), v_batt=8.0,
                  v_bus=15.9, fw=39, bench_test=1, telemetry=True,
-                 blg_index=7):
+                 blg_index=7, build_line=True, use_drive_feedforward=1):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(bind)
         self.sock.setblocking(False)
@@ -72,6 +72,8 @@ class FakeTeensy(object):
         self.fw = fw
         self.bench_test = bench_test
         self.telemetry_on = telemetry
+        self.build_line = build_line
+        self.use_drive_feedforward = use_drive_feedforward
         self.state = 1
         self.v_setpoint = 0.0
         self.share = 0.5
@@ -147,6 +149,10 @@ class FakeTeensy(object):
             self.console.emit("rate: dt=1000000us loops=336700 share=1000 drive=500 | "
                               "loop=336700.00Hz share=1000.00Hz drive=500.00Hz")
         elif ch == "?" and self.state == 1:
+            if self.build_line:       # WQ-078 Build Line Key (the current bench image)
+                self.console.emit("[BUILD] fw=%d BENCH_TEST=%d HIL_SIM=0 USE_ETHERNET=1 "
+                                  "USE_DRIVE_FEEDFORWARD=%d FC_CHARGE_ALLOWED=0"
+                                  % (self.fw, self.bench_test, self.use_drive_feedforward))
             self.console.emit("Idle keys: T = State 98 (TEST) | S = 1 Hz sensor stream on/off | "
                               "L = Run log on/off (RLnnnn.BLG, samples Idle/Run/Finish) | "
                               "# = loop/share/drive rates since the last # (also in Run) | ? = this list")

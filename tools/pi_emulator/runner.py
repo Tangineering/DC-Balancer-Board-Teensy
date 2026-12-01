@@ -2,10 +2,12 @@
 Pi's safety reactions, the live line and the run folder (WQ-076).
 
 Timing.  The command cadence is PiCommander's deadline grid (one frame per
-20 ms, re-anchored only after a whole period late).  The loop sleeps to about
-1.5 ms before the deadline and spins the rest, so a frame leaves within a few
-tens of microseconds of its grid time on an idle laptop; the run reports the
-measured send spacing against FF section 7.3.3 (20 +/- 0.2 ms, counter +1).
+20 ms, re-anchored only after a whole period late).  A dedicated sender
+thread sleeps to SPIN_S before the deadline and spins the rest, so a frame
+leaves within a few tens of microseconds of its grid time on an idle laptop;
+console, file and USB work stay on other threads (RunSession).  The run
+reports the measured send spacing against FF section 7.3.3 (20 +/- 0.2 ms,
+counter +1) with its percentiles.
 
 Safety reactions (signal table Rev 2026-11-30B, sheet "Safety & Timeouts"):
   S-11  any telemetry fault_flags bit (latched-only since fw v39, D-142)
@@ -39,8 +41,14 @@ import os
 import platform
 import socket
 import sys
+import threading
 import time
 import zlib
+
+try:
+    import queue
+except ImportError:                     # pragma: no cover
+    import Queue as queue               # noqa: N813
 
 from . import wire
 from .profiles import packet_fields, la_valid
@@ -80,6 +88,68 @@ class HiResTimer(object):
                 self._winmm.timeEndPeriod(1)
             except Exception:
                 pass
+
+
+class KeepAwake(object):
+    """Review A10: SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
+    for the run, so Windows does not sleep the laptop mid-run (it does not
+    stop a lid close: see docs/LAPTOP_PI_EMULATOR.md)."""
+
+    def __enter__(self):
+        self._k = None
+        if os.name == "nt":
+            try:
+                import ctypes
+                self._k = ctypes.windll.kernel32
+                self._k.SetThreadExecutionState(0x80000000 | 0x00000001)
+            except Exception:
+                self._k = None
+        return self
+
+    def __exit__(self, *a):
+        if self._k is not None:
+            try:
+                self._k.SetThreadExecutionState(0x80000000)
+            except Exception:
+                pass
+
+
+class QuickEditOff(object):
+    """Review A1: clear ENABLE_QUICK_EDIT_MODE on the console input so a mouse
+    click in the window cannot freeze the program's console output (the
+    sender thread does no console I/O anyway); restored on exit."""
+
+    ENABLE_QUICK_EDIT_MODE = 0x0040
+    ENABLE_EXTENDED_FLAGS = 0x0080
+
+    def __enter__(self):
+        self._old = None
+        if os.name == "nt":
+            try:
+                import ctypes
+                from ctypes import wintypes
+                k = ctypes.windll.kernel32
+                h = k.GetStdHandle(-10)            # STD_INPUT_HANDLE
+                mode = wintypes.DWORD()
+                if k.GetConsoleMode(h, ctypes.byref(mode)):
+                    self._k, self._h, self._old = k, h, mode.value
+                    new = (mode.value | self.ENABLE_EXTENDED_FLAGS) & ~self.ENABLE_QUICK_EDIT_MODE
+                    k.SetConsoleMode(h, new)
+            except Exception:
+                self._old = None
+        return self
+
+    def __exit__(self, *a):
+        if self._old is not None:
+            try:
+                self._k.SetConsoleMode(self._h, self._old)
+            except Exception:
+                pass
+
+
+def _console_live(s):
+    sys.stdout.write("\r" + s)
+    sys.stdout.flush()
 
 
 SPIN_S = 0.0025
@@ -139,6 +209,14 @@ class Link(object):
         self.rx.setblocking(False)
         self.bind = self.rx.getsockname()[:2]     # the real port when 0 was asked
         self.tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        # Review A6: send FROM the bench address, so a second interface on
+        # 192.168.1.0/24 (Wi-Fi at home, a lab LAN) cannot carry the commands.
+        try:
+            self.tx.bind((bind_ip, 0))
+        except OSError:
+            self.rx.close()
+            self.tx.close()
+            raise
 
     def recv_all(self):
         out = []
@@ -247,10 +325,18 @@ class PacketStats(object):
         d = [b - a for a, b in zip(self.times, self.times[1:])]
         if not d:
             return {"packets": len(self.times), "verdict": "NO DATA"}
+        srt = sorted(d)
+
+        def pct(q):
+            return 1000.0 * srt[min(len(srt) - 1, int(round(q * (len(srt) - 1))))]
+        outside = sum(1 for x in d if abs(x - FRAME_S) > RATE_TOL_S)
         out = {"packets": len(self.times), "spacings": len(d),
                "mean_ms": 1000.0 * sum(d) / len(d),
                "min_ms": 1000.0 * min(d), "max_ms": 1000.0 * max(d),
-               "outside_20pm0p2": sum(1 for x in d if abs(x - FRAME_S) > RATE_TOL_S),
+               # review B6: the distribution, not only the strict verdict
+               "p50_ms": pct(0.50), "p99_ms": pct(0.99), "p999_ms": pct(0.999),
+               "outside_fraction": outside / float(len(d)),
+               "outside_20pm0p2": outside,
                "lengths": sorted(self.lengths),
                "counter_breaks": self.counter_breaks,
                "frame_breaks": self.frame_breaks}
@@ -374,6 +460,16 @@ def append_index(runs_dir, row):
 class RunSession(object):
     """Runs one CommandStream against the board.
 
+    THREADS (review A1).  The 50 Hz sender is its own thread
+    (_sender_loop): it does only stream.step() and link.send() under the
+    stream lock, and hands each datagram to the main thread through a queue.
+    The main thread does everything that can block - console output (a
+    QuickEdit selection in the console window freezes every write), file
+    writes, the USB console, the telemetry socket, the keyboard and the safety
+    decisions - so none of it can delay a frame.  The safety decisions act on
+    the stream under the same lock.  The USB console does all its serial I/O
+    on its own reader thread (usb.UsbConsole), so a '#' or 'L' never blocks.
+
     `link` is a Link; `console` a usb.UsbConsole or None; `keys` has poll()
     returning "stop" or None; `out` prints one line (live updates use
     out_live).  run() returns the result dict and writes the run folder."""
@@ -381,19 +477,20 @@ class RunSession(object):
     def __init__(self, stream, link, runs_dir, console=None, keys=None,
                  out=None, out_live=None, run_log=True, rate_every_s=0.0,
                  vbatt_stop_v=VBATT_STOP_V, expect_ip=None, options=None,
-                 banner=None, clock=time.perf_counter):
+                 banner=None, clock=time.perf_counter, require_idle=True):
         self.stream = stream
         self.link = link
         self.console = console
         self.keys = keys or ConsoleKeys()
         self.out = out or (lambda s: print(s))
-        self.out_live = out_live or (lambda s: (sys.stdout.write("\r" + s), sys.stdout.flush()))
+        self.out_live = out_live or _console_live
         self.run_log = bool(run_log) and console is not None
         self.rate_every_s = float(rate_every_s or 0.0)
         self.vbatt_stop_v = float(vbatt_stop_v)
         self.options = options or {}
         self.banner = banner
         self.clock = clock
+        self.require_idle = bool(require_idle)
         self.tm = TelemetryMonitor(expect_ip)
         self.stats = PacketStats()
         self.folder = RunFolder(runs_dir, stream.profile.key)
@@ -404,17 +501,31 @@ class RunSession(object):
         self.blg_closed = None
         self.log_open_teensy_ms = None
         self.sd_notes = []
+        self.usb_notes = []
+        self.errors = []
+        self.idle_reply = None            # the "Idle keys:" line of the pre-run '?'
+        self.build_line = None            # the "[BUILD] ..." line of the pre-run '?'
         self.close_requested = False      # set by the console-close handler
         self.done = False
+        self.hold_done = threading.Event()   # the SAFE hold has finished (or no run)
+        self.results_saved = threading.Event()  # the provisional sidecar is on disk
         self.end_reason = None
         self.t0 = None
+        self._lock = threading.RLock()
+        self._sent = queue.Queue()
+        self._sender_stop = threading.Event()
+        self._sender_error = None
         self._vbatt_low_since = None
         self._entered_run = False
         self._idle_after_stop = False
         self._la_before_run = None
         self._first_run_request_t = None
         self._la_valid_seen = False
+        self._clock_start = laptop_clock()
         self.emergency_sent = 0
+        # Review B7: lines queued before this session belong to no run.
+        if console is not None:
+            console.drain()
 
     # -- USB ------------------------------------------------------------------
     def _poll_console(self, now):
@@ -423,6 +534,9 @@ class RunSession(object):
         for p, line in self.console.drain():
             self.folder.usb(p, line)
             self._on_line(p, line)
+        err = getattr(self.console, "error", None)
+        if err and (not self.usb_notes or self.usb_notes[-1] != err):
+            self.usb_notes.append(err)        # surfaced, never fatal (review B1)
 
     def _on_line(self, p, line):
         from . import usb
@@ -438,6 +552,10 @@ class RunSession(object):
             if self.board_state != 99:
                 self.state_lines.append((p, line))
             self.board_state = 99
+        if usb.RE_IDLE_KEYS.search(line):
+            self.idle_reply = line
+        if usb.RE_BUILD.search(line):
+            self.build_line = line
         m = usb.RE_SD_OPEN.search(line)
         if m:
             self.blg_name = m.group(1)
@@ -461,6 +579,13 @@ class RunSession(object):
                 return True
             time.sleep(0.01)
         return pred()
+
+    def check_idle(self, timeout=1.5):
+        """Review A9: send '?' and wait for the State-1 "Idle keys:" reply.
+        A board in Run, Finish, State 98 or 99 does not print it."""
+        self.idle_reply = None
+        self.console.send("?")
+        return self._wait_console(lambda: self.idle_reply is not None, timeout)
 
     def _arm_run_log(self):
         """Send 'L' in Idle and wait for "[SD] logging -> RLnnnn.BLG"."""
@@ -487,40 +612,73 @@ class RunSession(object):
             if tel is not None and self.t0 is not None:
                 self.folder.telemetry(now, now - self.t0, tel, data)
 
-    def _send(self, p, t, pkt, kind="frame"):
-        ok = self.link.send(pkt)
-        f = packet_fields(pkt)
-        self.folder.command(p, t, pkt, f, kind if ok else kind + "-send-failed")
-        if kind == "frame" and f is not None:
-            self.stats.add(p, f)
-            if f["len"] == pi_command.PI_CMD_LA_SIZE and la_valid(f):
-                self._la_valid_seen = True
-            if f["mode_cmd"] <= 3 and self._first_run_request_t is None:
-                self._first_run_request_t = t
-                self._la_before_run = self._la_valid_seen
-
-    def emergency_safe(self, count=3):
-        """Three 22-byte SAFE datagrams now (Ctrl+C twice, console close)."""
-        c = self.stream.commander
-        for _ in range(count):
-            c.counter = (c.counter + 1) & 0xFFFF
-            t = (self.clock() - (self.t0 or self.clock()))
-            pkt = pi_command.pack_pi_command(int(t * 1000.0), c.counter, 0.0, 0.5, 0.0,
-                                             pi_command.MODE_SAFE, 0)
-            self.link.send(pkt)
-            self.emergency_sent += 1
+    def _sender_loop(self):
+        """The sender thread: frames only.  No console, file or USB I/O."""
+        try:
+            while not self._sender_stop.is_set():
+                with self._lock:
+                    nxt = self.t0 + self.stream.next_due()
+                sleep_until(min(nxt, self.clock() + 0.005), self.clock)
+                now = self.clock()
+                t = now - self.t0
+                with self._lock:
+                    pkts = self.stream.step(t)
+                for pkt in pkts:
+                    ok = self.link.send(pkt)
+                    self._sent.put((now, t, pkt, "frame" if ok else "frame-send-failed"))
+        except Exception as exc:            # review A2: never die silently
+            self._sender_error = "sender thread: %r" % (exc,)
             try:
-                self.folder.command(self.clock(), t, pkt, packet_fields(pkt), "emergency")
+                self.emergency_safe()
             except Exception:
                 pass
+
+    def _drain_sent(self):
+        while True:
+            try:
+                p, t, pkt, kind = self._sent.get_nowait()
+            except queue.Empty:
+                return
+            f = packet_fields(pkt)
+            self.folder.command(p, t, pkt, f, kind)
+            if kind == "frame" and f is not None:
+                self.stats.add(p, f)
+                if f["len"] == pi_command.PI_CMD_LA_SIZE and la_valid(f):
+                    self._la_valid_seen = True
+                if f["mode_cmd"] <= 3 and self._first_run_request_t is None:
+                    self._first_run_request_t = t
+                    self._la_before_run = self._la_valid_seen
+
+    def emergency_safe(self, count=3):
+        """Three 22-byte SAFE datagrams now (Ctrl+C twice, console close, an
+        internal error, a run loop that left before its SAFE hold ended).
+        Safe to call from any thread: it logs through the sent queue."""
+        with self._lock:
+            c = self.stream.commander
+            pkts = []
+            for _ in range(count):
+                c.counter = (c.counter + 1) & 0xFFFF
+                t = self.clock() - (self.t0 if self.t0 is not None else self.clock())
+                pkts.append((t, pi_command.pack_pi_command(
+                    int(max(t, 0.0) * 1000.0), c.counter, 0.0, 0.5, 0.0,
+                    pi_command.MODE_SAFE, 0)))
+        for t, pkt in pkts:
+            self.link.send(pkt)
+            self.emergency_sent += 1
+            self._sent.put((self.clock(), t, pkt, "emergency"))
+
+    def stop(self, t, reason):
+        with self._lock:
+            self.stream.stop(t, reason)
 
     # -- live line --------------------------------------------------------------
     def live_text(self, now, t):
         tel = self.tm.last
         st = self.stream.commander.state
         # One console line (<= LIVE_WIDTH characters): v4 telemetry has no
-        # motor-current field, so the current shown is the bus-side source
-        # current I_fc + I_batt; the state comes from the USB state lines.
+        # motor-current field, so Isrc is the bus-side SOURCE current
+        # I_fc + I_batt (the two boost outputs), not the motor current; the
+        # state comes from the USB state lines ("?" without USB).
         if tel is None:
             board = "no telemetry"
         else:
@@ -546,6 +704,7 @@ class RunSession(object):
                 "run_tag_hex": "0x%08X" % self.folder.tag,
                 "config": self.stream.config(), "options": self.options,
                 "firmware_banner": self.banner.as_dict() if self.banner else None,
+                "firmware_build_line": self.build_line,
                 "laptop": {"clock_at_start": self._clock_start,
                            "python": sys.version, "platform": platform.platform(),
                            "frozen_exe": bool(getattr(sys, "frozen", False))},
@@ -555,11 +714,28 @@ class RunSession(object):
                 "profile_title": prof.title,
                 "results": results}
 
+    def _refuse(self, why):
+        self.end_reason = "refused: " + why
+        self.out("NOT STARTED: " + why)
+        res = {"end_reason": self.end_reason, "stop_reason": None, "packets_sent": 0,
+               "packet_rate": {"packets": 0, "verdict": "NO DATA"},
+               "valid_33_byte_before_run_request": None, "board_state_final": self.board_state,
+               "run_log": {"armed": False, "blg_name": None, "closed": None, "notes": []},
+               "rate_lines": [], "folder": self.folder.path}
+        self.folder.write_sidecar(self.sidecar(res))
+        self.folder.close()
+        self.hold_done.set()
+        self.results_saved.set()
+        self.done = True
+        return res
+
     def run(self):
-        self._clock_start = laptop_clock()
         self.folder.write_sidecar(self.sidecar())
         if self.console is not None:
             self._poll_console(self.clock())
+            if self.require_idle and not self.check_idle():
+                return self._refuse("the board did not answer '?' with the State-1 "
+                                    "'Idle keys:' line (not in Idle, or USB not working)")
             if self.run_log:
                 if self._arm_run_log():
                     self.out("Run log armed: %s" % self.blg_name)
@@ -570,72 +746,111 @@ class RunSession(object):
         last_live = 0.0
         interrupts = 0
         announced = False
-        with HiResTimer():
+        old_switch = sys.getswitchinterval()
+        sender = threading.Thread(target=self._sender_loop, name="pi-emulator-sender")
+        sender.daemon = True
+        with HiResTimer(), KeepAwake():
+            # A short GIL switch interval so the sender gets the interpreter
+            # back within 0.5 ms when the main thread runs Python code.
+            sys.setswitchinterval(0.0005)
             self.t0 = self.clock()
+            sender.start()
             stop_deadline = None
-            while True:
-                try:
-                    now = self.clock()
-                    t = now - self.t0
-                    # 1. the frames due now (first, so the deadline is met)
-                    for pkt in self.stream.step(t):
-                        self._send(now, t, pkt)
-                    # 2. inputs
-                    self._poll_link(now)
-                    self._poll_console(now)
-                    if self.keys.poll() == "stop":
-                        self.stream.stop(t, "operator (space/Esc)")
-                    if self.close_requested:
-                        self.stream.stop(t, "console window closed")
-                    # 3. the emulated Pi's safety reactions
-                    if not self.stream.stopped:
-                        self._safety(now, t)
-                    if self.stream.stopped and not announced:
-                        announced = True
-                        self.out("\nSTOP at t=%.2f s: %s - sending SAFE (mode 4, v_sp 0)"
-                                 % (self.stream.stop_t, self.stream.stop_reason))
-                    # 4. '#' rate lines
-                    if self.console is not None and self.rate_every_s > 0:
-                        if next_rate is None and self._entered_run:
-                            next_rate = now
-                        if next_rate is not None and now >= next_rate:
-                            self.console.send("#")
-                            next_rate = now + self.rate_every_s
-                    # 5. end of run
-                    if self.stream.stopped:
-                        if stop_deadline is None:
-                            stop_deadline = self.t0 + self.stream.stop_t + STOP_HOLD_MAX_S
-                        held = t - self.stream.stop_t
-                        if now >= stop_deadline or (self._idle_after_stop and held >= STOP_HOLD_MIN_S):
-                            self.end_reason = "stopped: " + self.stream.stop_reason
+            try:
+                while True:
+                    try:
+                        now = self.clock()
+                        t = now - self.t0
+                        self._drain_sent()
+                        self._poll_link(now)
+                        self._poll_console(now)
+                        if self.keys.poll() == "stop":
+                            self.stop(t, "operator (space/Esc)")
+                        if self.close_requested:
+                            self.stop(t, "console window closed")
+                        if self._sender_error:
+                            self.errors.append(self._sender_error)
+                            self.end_reason = "stopped: " + self._sender_error
                             break
-                    elif t >= self.stream.profile.duration_s:
-                        self.end_reason = "complete"
-                        break
-                    nxt = self.t0 + self.stream.next_due()
-                    # Console output and file flushes only with slack before
-                    # the next frame (a console write can take milliseconds).
-                    if nxt - self.clock() > 0.008:
+                        if not self.stream.stopped:
+                            with self._lock:
+                                self._safety(now, t)
+                        if not self.stream.stopped and t >= self.stream.profile.duration_s:
+                            self.stop(t, "complete")            # review A8
+                        if self.stream.stopped and not announced:
+                            announced = True
+                            if self.stream.stop_reason != "complete":
+                                self.out("\nSTOP at t=%.2f s: %s - sending SAFE (mode 4, v_sp 0)"
+                                         % (self.stream.stop_t, self.stream.stop_reason))
+                        if self.console is not None and self.rate_every_s > 0:
+                            if next_rate is None and self._entered_run:
+                                next_rate = now
+                            if next_rate is not None and now >= next_rate:
+                                self.console.send("#")
+                                next_rate = now + self.rate_every_s
+                        if self.stream.stopped:
+                            if stop_deadline is None:
+                                stop_deadline = self.t0 + self.stream.stop_t + STOP_HOLD_MAX_S
+                            held = t - self.stream.stop_t
+                            if self.board_state == 1:
+                                # Already back in Idle (a profile's own SAFE
+                                # before its end): the hold has nothing to wait for.
+                                self._idle_after_stop = True
+                            if now >= stop_deadline or (self._idle_after_stop
+                                                        and held >= STOP_HOLD_MIN_S):
+                                r = self.stream.stop_reason
+                                self.end_reason = "complete" if r == "complete" else "stopped: " + r
+                                self.hold_done.set()
+                                break
                         if now - last_live >= LIVE_PERIOD_S:
                             last_live = now
                             self.out_live(self.live_text(now, t))
                         self.folder.maybe_flush(now)
-                    sleep_until(min(nxt, self.clock() + 0.005), self.clock)
-                except KeyboardInterrupt:
-                    interrupts += 1
-                    t = self.clock() - self.t0
-                    if interrupts == 1 and not self.stream.stopped:
-                        self.stream.stop(t, "Ctrl+C")
-                        self.out("\nCtrl+C: stopping (SAFE frames for up to %.1f s; "
-                                 "Ctrl+C again to quit at once)" % STOP_HOLD_MAX_S)
-                    else:
+                        time.sleep(0.01)
+                    except KeyboardInterrupt:
+                        try:
+                            interrupts += 1
+                            t = self.clock() - self.t0
+                            if interrupts == 1 and not self.stream.stopped:
+                                self.stop(t, "Ctrl+C")
+                                self.out("\nCtrl+C: stopping (SAFE frames for up to %.1f s; "
+                                         "Ctrl+C again to quit at once)" % STOP_HOLD_MAX_S)
+                            else:
+                                self.emergency_safe()
+                                self.end_reason = "stopped: Ctrl+C twice (SAFE burst sent)"
+                                break
+                        except KeyboardInterrupt:      # review A2: a third one mid-handler
+                            self.emergency_safe()
+                            self.end_reason = "stopped: Ctrl+C (SAFE burst sent)"
+                            break
+                    except Exception as exc:            # review A2
+                        self.errors.append(repr(exc))
+                        t = self.clock() - self.t0
+                        self.stop(t, "internal error: %r" % (exc,))
+                        if len(self.errors) > 50:
+                            self.end_reason = "stopped: repeated internal errors"
+                            break
+                        time.sleep(0.01)
+            finally:
+                self._sender_stop.set()
+                try:
+                    sender.join(1.0)
+                except BaseException:
+                    pass
+                if not self.hold_done.is_set():
+                    try:
                         self.emergency_safe()
-                        self.end_reason = "stopped: Ctrl+C twice (SAFE burst sent)"
-                        break
-        self.out_live(self.live_text(self.clock(), self.clock() - self.t0))
-        self.out("")
-        results = self._finish()
-        self.done = True
+                    except BaseException:
+                        pass
+                    self.hold_done.set()
+                sys.setswitchinterval(old_switch)
+        try:
+            self._drain_sent()
+            self.out_live(self.live_text(self.clock(), self.clock() - self.t0))
+            self.out("")
+            results = self._finish()
+        finally:
+            self.done = True
         return results
 
     def _safety(self, now, t):
@@ -658,7 +873,7 @@ class RunSession(object):
             self.stream.stop_reason = "S-02/S-26 telemetry lost > %.0f ms" % (
                 1000 * (wire.TELEMETRY_LOSS_S + wire.BRIDGE_SAFE_AGE_S))
             return
-        if tel is not None and age is not None and age <= wire.TELEMETRY_LOSS_S:
+        if tel is not None and age <= wire.TELEMETRY_LOSS_S:
             if tel["V_batt"] < self.vbatt_stop_v:
                 if self._vbatt_low_since is None:
                     self._vbatt_low_since = now
@@ -668,26 +883,16 @@ class RunSession(object):
             else:
                 self._vbatt_low_since = None
 
-    def _finish(self):
-        # Wait for Idle, then close the Run log.
-        if self.console is not None:
-            self._wait_console(lambda: self.board_state in (1, 99), 2.0)
-            if self.run_log:
-                self._close_run_log()
-            if self.rate_every_s > 0 and self.board_state == 1:
-                self.console.send("#")
-                self._wait_console(lambda: False, 0.3)
-            self._poll_console(self.clock())
+    def _results(self):
         faults = self.stream.commander.la_faults
-        rate = self.stats.summary(faults)
-        res = {
+        return {
             "end_reason": self.end_reason,
             "stop_reason": self.stream.stop_reason,
             "stop_t_s": self.stream.stop_t,
             "duration_s": self.clock() - self.t0,
             "packets_sent": self.stream.packets,
             "emergency_safe_sent": self.emergency_sent,
-            "packet_rate": rate,
+            "packet_rate": self.stats.summary(faults),
             "lookahead_summary": self.stream.commander.lookahead_summary(),
             "first_run_request_t_s": self._first_run_request_t,
             "valid_33_byte_before_run_request": self._la_before_run,
@@ -705,8 +910,28 @@ class RunSession(object):
                         "teensy_ms_at_open": self.log_open_teensy_ms,
                         "closed": self.blg_closed, "notes": self.sd_notes},
             "rate_lines": [[p, l] for p, l in self.rate_lines],
+            "idle_reply": self.idle_reply,
+            "usb_notes": self.usb_notes,
+            "errors": self.errors,
             "laptop_clock_at_end": laptop_clock(),
         }
+
+    def _finish(self):
+        # Review A4: a provisional sidecar first, so a window close during the
+        # Run-log close still leaves the run's results on disk.
+        self.folder.write_sidecar(self.sidecar(self._results()))
+        self.folder.flush()
+        self.results_saved.set()
+        if self.console is not None:
+            self._wait_console(lambda: self.board_state in (1, 99), 2.0)
+            if self.run_log:
+                self._close_run_log()
+            if self.rate_every_s > 0 and self.board_state == 1:
+                self.console.send("#")
+                self._wait_console(lambda: False, 0.3)
+            self._poll_console(self.clock())
+        self._drain_sent()
+        res = self._results()
         self.folder.write_sidecar(self.sidecar(res))
         self.folder.flush()
         self.folder.close()

@@ -33,9 +33,11 @@ OUT = os.path.join(HERE, "data", "hil_profiles.json")
 # pi_timeline.
 LEGS = (
     ("ems-drive-cycle", "HIL ems-drive-cycle: 58 s accelerate / cruise / stop"),
-    ("drive-ripple-meas-ff", "HIL drive-ripple: holds 1.0/1.5/2.2/2.7 m/s + 0->2 m/s step"),
+    ("drive-ripple-meas-ff", "HIL drive-ripple speeds 1.0/1.5/2.2/2.7 m/s + 0->2 m/s step "
+                             "(bench: a plain speed profile; the ripple is a HIL injection)"),
     ("exact-tick", "HIL exact-tick: 1.5 m/s cruise, 15 s"),
-    ("purge-dip", "HIL purge-dip: 1.2 m/s cruise, 8 s"),
+    ("purge-dip", "HIL purge-dip speed: 1.2 m/s cruise, 8 s (bench: a plain cruise; the "
+                  "purge is a HIL stimulus)"),
     ("lookahead-fallback", "HIL lookahead-fallback: 1.5 m/s cruise with drop/late/22-byte faults"),
     ("share-step", "HIL share-step: 50 Hz ramp to 2.7 m/s, share 0.50 -> 0.70"),
 )

@@ -78,11 +78,16 @@ def loopback_profile(lookahead=True):
 
 
 def loopback_run(runs_dir, profile=None, stop_at=None, fault_at=None, mute_at=None,
-                 v_batt=8.0, quiet=True, rate_every_s=0.0, telemetry=True, **stream_kw):
-    """Run one profile against a fresh fake Teensy; (result, fake)."""
+                 v_batt=8.0, quiet=True, rate_every_s=0.0, telemetry=True,
+                 keys=None, out_live=None, before_run=None, fake_kw=None, **stream_kw):
+    """Run one profile against a fresh fake Teensy; (result, fake).
+
+    `keys` replaces the stop-at key source; `out_live` the live-line writer;
+    `before_run(sess, fake)` is called just before sess.run()."""
     link = Link(teensy_ip="127.0.0.1", bind_ip="127.0.0.1", telemetry_port=0,
                 command_port=0)
-    fake = FakeTeensy(("127.0.0.1", link.bind[1]), v_batt=v_batt, telemetry=telemetry)
+    fake = FakeTeensy(("127.0.0.1", link.bind[1]), v_batt=v_batt, telemetry=telemetry,
+                      **(fake_kw or {}))
     link.teensy = ("127.0.0.1", fake.addr[1])
     fake.start()
     console = UsbConsole(fake.console, "FAKE")
@@ -90,11 +95,15 @@ def loopback_run(runs_dir, profile=None, stop_at=None, fault_at=None, mute_at=No
         time.sleep(0.15)
         stream = P.CommandStream(profile or loopback_profile(), **stream_kw)
         lines = []
-        sess = RunSession(stream, link, runs_dir, console=console, keys=KeyAt(stop_at),
+        sess = RunSession(stream, link, runs_dir, console=console,
+                          keys=keys if keys is not None else KeyAt(stop_at),
                           out=(lambda s: None) if quiet else print,
-                          out_live=(lambda s: None) if quiet else None,
+                          out_live=out_live if out_live is not None else
+                          ((lambda s: None) if quiet else None),
                           rate_every_s=rate_every_s, banner=console.banner,
                           expect_ip="127.0.0.1")
+        if before_run is not None:
+            before_run(sess, fake)
         if fault_at is not None or mute_at is not None:
             import threading
 

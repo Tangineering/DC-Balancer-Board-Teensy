@@ -21,7 +21,7 @@ from . import __version__
 from . import profiles as P
 from . import wire
 from . import preflight as PF
-from .runner import Link, RunSession, TelemetryMonitor, VBATT_STOP_V
+from .runner import Link, RunSession, TelemetryMonitor, VBATT_STOP_V, QuickEditOff
 
 SHARE_PRESETS = [
     ("hold:0.5", "hold 0.50 (the HIL hold-5050 split)"),
@@ -52,38 +52,58 @@ def default_runs_dir():
         return d
 
 
-# ── console close (Windows) ─────────────────────────────────────────────────
+# ── console close / Ctrl+Break (Windows) ────────────────────────────────────
 _ACTIVE = {"session": None}
 _HANDLER_REF = []
+CTRL_C, CTRL_BREAK, CTRL_CLOSE, CTRL_LOGOFF, CTRL_SHUTDOWN = 0, 1, 2, 5, 6
+CLOSE_WAIT_S = 3.0
+CLOSE_SAVE_WAIT_S = 1.0       # 3.0 + 1.0 s stays inside the ~5 s Windows allows
+
+
+def _console_event(event):
+    """The console control handler (a ctypes callback on Windows).
+
+    CTRL_C and CTRL_BREAK return False: Python turns Ctrl+C into
+    KeyboardInterrupt, and install_console_handler() maps SIGBREAK onto the
+    same path (review A3), so both stop the run through the SAFE hold.
+    CTRL_CLOSE / LOGOFF / SHUTDOWN (closing the window): mark the session,
+    send the SAFE burst at once, then wait for the run loop's SAFE hold
+    (at most CLOSE_WAIT_S; Windows ends the process about 5 s after a close).
+    The handler runs on a thread Windows creates; the session methods it
+    calls are thread-safe (the stream lock and the sent queue)."""
+    if event in (CTRL_C, CTRL_BREAK):
+        return False
+    s = _ACTIVE.get("session")
+    if s is not None and not s.done:
+        s.close_requested = True
+        try:
+            s.emergency_safe()
+        except Exception:
+            pass
+        s.hold_done.wait(CLOSE_WAIT_S)
+        # then the provisional sidecar (review A4): Windows ends the process
+        # as soon as this handler returns.
+        s.results_saved.wait(CLOSE_SAVE_WAIT_S)
+    return True
+
+
+def _sigbreak(signum, frame):
+    raise KeyboardInterrupt
 
 
 def install_console_handler():
-    """On CTRL_CLOSE_EVENT / CTRL_LOGOFF / CTRL_SHUTDOWN (closing the window),
-    send the SAFE burst and let the run loop finish its SAFE hold before the
-    process ends (Windows allows about 5 s).  Ctrl+C and Ctrl+Break stay with
-    Python (KeyboardInterrupt in the run loop)."""
     if os.name != "nt":
         return False
+    try:
+        import signal
+        signal.signal(signal.SIGBREAK, _sigbreak)      # review A3: Ctrl+Break = Ctrl+C
+    except (AttributeError, ValueError, OSError):
+        pass
     try:
         import ctypes
         from ctypes import wintypes
         HANDLER = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)
-
-        def handler(event):
-            if event in (0, 1):            # CTRL_C / CTRL_BREAK: Python handles them
-                return False
-            s = _ACTIVE.get("session")
-            if s is not None and not s.done:
-                s.close_requested = True
-                try:
-                    s.emergency_safe()
-                except Exception:
-                    pass
-                end = time.perf_counter() + 3.0
-                while not s.done and time.perf_counter() < end:
-                    time.sleep(0.02)
-            return True
-        h = HANDLER(handler)
+        h = HANDLER(lambda ev: bool(_console_event(ev)))
         _HANDLER_REF.append(h)
         ctypes.windll.kernel32.SetConsoleCtrlHandler(h, True)
         return True
@@ -118,21 +138,29 @@ def ask(prompt, default=""):
 
 # ── shared plumbing ─────────────────────────────────────────────────────────
 def open_console(args, out=print):
+    """The Teensy console, or None with --com none.  The port may be absent
+    now: the console then waits and opens it when a Teensy appears (review B1:
+    start the emulator first, then power or reset the Teensy)."""
     if args.com and args.com.lower() == "none":
         return None
     from . import usb
+    reopen = usb.teensy_reopener(args.com)
     port = args.com or usb.find_teensy_port()
-    if not port:
+    transport = None
+    if port:
+        try:
+            transport = usb.open_serial(port)
+        except OSError as exc:
+            out("USB: cannot open %s (%s). Close the Arduino Serial Monitor; the emulator "
+                "retries every second." % (port, exc))
+    else:
         ports = usb.list_ports()
-        out("USB: no single Teensy port found (%s). Use --com COMn, or --com none."
+        out("USB: no single Teensy port yet (%s); waiting for one. Use --com COMn to name "
+            "it, or --com none to run without USB."
             % (", ".join(p for p, _ in ports) or "no COM ports"))
-        return None
-    try:
-        con = usb.UsbConsole(usb.open_serial(port), port)
-    except OSError as exc:
-        out("USB: cannot open %s (%s). Close the Arduino Serial Monitor." % (port, exc))
-        return None
-    out("USB: %s opened" % port)
+    con = usb.UsbConsole(transport, port or "?", reopen=reopen)
+    if transport is not None:
+        out("USB: %s opened" % port)
     return con
 
 
@@ -141,11 +169,12 @@ def make_link(args):
                 telemetry_port=args.telemetry_port, command_port=args.command_port)
 
 
-def do_preflight(args, link, console, out=print):
+def do_preflight(args, link, console, out=print, seconds=None):
     mon = TelemetryMonitor(args.teensy_ip if args.teensy_ip != "127.0.0.1" else None)
     checks = PF.run_checks(link, mon, console=console,
                            expect_bench_test=args.expect_bench_test,
-                           vbatt_min=args.vbatt_stop, seconds=args.preflight_s)
+                           vbatt_min=args.vbatt_stop,
+                           seconds=args.preflight_s if seconds is None else seconds)
     checks.insert(0, ("link", "PASS", "listening on %s:%d" % link.bind))
     out("Preflight:")
     out(PF.format_checks(checks))
@@ -176,14 +205,26 @@ def describe_stream(stream):
 
 def do_run(args, stream, link, console, out=print, banner=None):
     runs_dir = args.runs_dir or default_runs_dir()
+    if console is not None and not console.connected:
+        out("USB not connected: this run has no state lines and no Run log.")
+        console = None
+    # Review A9: the telemetry / firmware / V_batt / V_bus / faults checks again,
+    # right before the run (the board may have changed since the menu opened).
+    v, checks = do_preflight(args, link, console, out=out, seconds=1.0)
+    if v == "FAIL" and not args.force:
+        out("Pre-run check FAILED: not starting (use --force to override).")
+        return {"end_reason": "refused: pre-run check FAILED", "checks": checks,
+                "packet_rate": {}, "run_log": {"blg_name": None, "closed": None},
+                "valid_33_byte_before_run_request": None, "board_state_final": None,
+                "folder": None}
     for _ in range(3):
-        link.recv_all()          # drop telemetry queued while the menu was open
+        link.recv_all()          # drop telemetry queued before the run
     sess = RunSession(stream, link, runs_dir, console=console,
                       run_log=not args.no_run_log, rate_every_s=args.rate_every,
                       vbatt_stop_v=args.vbatt_stop,
                       expect_ip=args.teensy_ip if args.teensy_ip != "127.0.0.1" else None,
                       options={k: v for k, v in vars(args).items() if k != "func"},
-                      banner=banner, out=out)
+                      banner=banner, out=out, require_idle=not args.force)
     _ACTIVE["session"] = sess
     try:
         res = sess.run()
@@ -192,13 +233,15 @@ def do_run(args, stream, link, console, out=print, banner=None):
     pr = res["packet_rate"]
     out("Run ended: %s" % res["end_reason"])
     if pr.get("spacings"):
-        out("Packet rate (FF 7.3.3): %s - mean %.3f ms, min %.3f, max %.3f, %d of %d spacings "
-            "outside 20 +/- 0.2 ms, counter breaks %d, lengths %s"
-            % (pr["verdict"], pr["mean_ms"], pr["min_ms"], pr["max_ms"],
-               pr["outside_20pm0p2"], pr["spacings"], pr["counter_breaks"], pr["lengths"]))
+        out("Packet rate (FF 7.3.3): %s - mean %.3f ms, p50 %.3f, p99 %.3f, p99.9 %.3f, "
+            "min %.3f, max %.3f; %d of %d spacings (%.2f %%) outside 20 +/- 0.2 ms; "
+            "counter breaks %d; lengths %s"
+            % (pr["verdict"], pr["mean_ms"], pr["p50_ms"], pr["p99_ms"], pr["p999_ms"],
+               pr["min_ms"], pr["max_ms"], pr["outside_20pm0p2"], pr["spacings"],
+               100.0 * pr["outside_fraction"], pr["counter_breaks"], pr["lengths"]))
     out("33-byte frame before the Run request: %s" % res["valid_33_byte_before_run_request"])
     rl = res["run_log"]
-    if rl["blg_name"]:
+    if rl.get("blg_name"):
         out("Run log: %s%s" % (rl["blg_name"], " (closed: %d records)" % rl["closed"]["records"]
                               if rl["closed"] else " (close not confirmed)"))
     out("Board state at the end: %s" % ("unknown (no USB)" if res["board_state_final"] is None
@@ -213,6 +256,7 @@ def interactive(args):
     out("Pi emulator %s (WQ-076) - Python %s - %s" % (
         __version__, sys.version.split()[0],
         "executable" if getattr(sys, "frozen", False) else "script"))
+    out("Keep this window focused during a run: the space bar and Esc stop it only here.")
     install_console_handler()
     console = open_console(args)
     link = None
@@ -229,11 +273,16 @@ def interactive(args):
                     if k == "q":
                         return 1
                     continue
-            v, _checks = do_preflight(args, link, console)
+            v, checks = do_preflight(args, link, console)
+            if PF.telemetry_failed(checks):
+                # Review B5: re-bind on the next try (the adapter may have
+                # come up, or its address changed, since the bind).
+                link.close()
+                link = None
             k = getkey("[Enter] menu  [R] repeat preflight  [Q] quit: ").lower()
             if k == "q":
                 return 0
-            if k == "r":
+            if k == "r" or link is None:
                 continue
             if v == "FAIL" and not args.force:
                 out("Preflight FAILED: fix the FAIL lines, then press R. (--force skips this.)")
@@ -365,6 +414,11 @@ def build_parser():
 def main(argv=None):
     ap = build_parser()
     args = ap.parse_args(argv)
+    with QuickEditOff():          # review A1: a click in the window must not freeze output
+        return _main(args)
+
+
+def _main(args):
     if args.cmd == "self-test":
         from .selftest import run_selftest
         return run_selftest()

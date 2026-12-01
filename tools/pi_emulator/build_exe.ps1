@@ -3,7 +3,10 @@
 # Windows PowerShell 5.1 compatible: no `&&`, no ternary, no null-coalescing.
 #
 # Produces, under -OutDir (default tools\pi_emulator\dist, gitignored):
-#   PiEmulator\PiEmulator.exe          onefile console executable (no Python needed)
+#   PiEmulator\PiEmulator.exe          console executable + PiEmulator\_internal\ (--onedir:
+#                                      one process, so a window close reaches the
+#                                      program itself; a onefile build runs it as a child
+#                                      of an unpacking parent process). No Python needed.
 #   PiEmulator\Start Pi Emulator.cmd   the launcher the desktop shortcut opens
 #   PiEmulator\laptop_setup.ps1        the one-time setup script (run as administrator)
 #   PiEmulator\LAPTOP_PI_EMULATOR.md   the operator checklist
@@ -50,7 +53,7 @@ Write-Host "Out dir:     $OutDir"
 Write-Host "Venv python: $VenvPython"
 
 if (Test-Path $Release) { Remove-Item -Recurse -Force $Release }
-New-Item -ItemType Directory -Force -Path $Release | Out-Null
+# PyInstaller (--onedir) creates $Release itself.
 
 # --- 1. PyInstaller -----------------------------------------------------------
 # --paths tools             : resolves `pi_emulator` and `pi_command`
@@ -58,10 +61,10 @@ New-Item -ItemType Directory -Force -Path $Release | Out-Null
 #                             under pi_emulator\ in the bundle (profiles.resource_dir())
 $pyinstallerArgs = @(
     "-m", "PyInstaller",
-    "--onefile",
+    "--onedir",
     "--console",
     "--name", "PiEmulator",
-    "--distpath", $Release,
+    "--distpath", $OutDir,
     "--workpath", $WorkPath,
     "--specpath", $WorkPath,
     "--noconfirm",

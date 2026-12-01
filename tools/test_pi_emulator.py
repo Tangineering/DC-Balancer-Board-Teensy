@@ -561,6 +561,471 @@ def test_telemetry_round_trip():
     assert wire.decode_telemetry(raw[:-1] + bytes([raw[-1] ^ 1])) is None
 
 
+# ── 8. Review fixes (WQ-076 review round) ───────────────────────────────────
+def _last_safe(fake, n=5):
+    last = [P.packet_fields(x) for _, x in fake.packets[-n:]]
+    return bool(last) and all(f["mode_cmd"] == 4 and f["v_setpoint"] == 0.0 for f in last)
+
+
+class _SlowLive(object):
+    """A live-line writer that blocks 60 ms per call (a QuickEdit-frozen or
+    slow console)."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def __call__(self, s):
+        self.calls += 1
+        time.sleep(0.06)
+
+
+def test_a1_a_blocking_console_write_does_not_delay_a_frame():
+    d = _tmp()
+    try:
+        slow = _SlowLive()
+        res, fake = loopback_run(d, out_live=slow)
+        assert slow.calls >= 3 and res["end_reason"] == "complete"
+        pr = res["packet_rate"]
+        # Without the sender thread each 60 ms write would hold a frame back
+        # by up to 60 ms.  A loaded test host still jitters, hence 5 ms.
+        assert pr["max_ms"] < 25.0, pr
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+class _RaiseAt(KeyAt):
+    def __init__(self, at_s, exc):
+        KeyAt.__init__(self, at_s)
+        self.exc = exc
+
+    def poll(self):
+        if KeyAt.poll(self) == "stop":
+            raise self.exc
+        return None
+
+
+def test_a2_an_exception_in_the_run_loop_stops_through_the_safe_hold():
+    d = _tmp()
+    try:
+        res, fake = loopback_run(d, keys=_RaiseAt(0.7, RuntimeError("boom")))
+        assert res["stop_reason"].startswith("internal error"), res["stop_reason"]
+        assert res["errors"] and fake.state == 1 and _last_safe(fake)
+        assert res["board_idle_after_stop"] is True
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test_a2_a_sender_thread_error_sends_the_safe_burst():
+    d = _tmp()
+    try:
+        def break_sender(sess, fake):
+            orig = sess.stream.step
+
+            def step(t):
+                if t > 0.7:
+                    raise RuntimeError("sender boom")
+                return orig(t)
+            sess.stream.step = step
+        res, fake = loopback_run(d, before_run=break_sender)
+        assert "sender thread" in res["end_reason"], res["end_reason"]
+        assert res["emergency_safe_sent"] >= 3
+        assert any(P.packet_fields(x)["len"] == 22 and P.packet_fields(x)["mode_cmd"] == 4
+                   for _, x in fake.packets)
+        assert fake.wait_state(1, 1.0)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test_a2_repeated_ctrl_c_ends_with_the_safe_burst_and_never_escapes():
+    d = _tmp()
+    try:
+        class TwiceCtrlC(KeyAt):
+            n = 0
+
+            def poll(self):
+                if KeyAt.poll(self) == "stop" or (self.fired and self.n < 3):
+                    self.n += 1
+                    raise KeyboardInterrupt
+                return None
+        res, fake = loopback_run(d, keys=TwiceCtrlC(0.7))
+        assert "Ctrl+C" in res["end_reason"] and res["emergency_safe_sent"] >= 3
+        assert fake.wait_state(1, 1.0)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test_a4_the_console_close_handler_stops_with_safe_and_waits_for_the_hold():
+    from pi_emulator import app
+    import threading
+    d = _tmp()
+    took = {}
+    try:
+        def arm(sess, fake):
+            app._ACTIVE["session"] = sess
+
+            def close_later():
+                time.sleep(0.9)
+                t0 = time.perf_counter()
+                took["ret"] = app._console_event(app.CTRL_CLOSE)
+                took["s"] = time.perf_counter() - t0
+                took["hold_done"] = sess.hold_done.is_set()
+                took["saved"] = sess.results_saved.is_set()
+            th = threading.Thread(target=close_later)
+            th.daemon = True
+            th.start()
+        try:
+            res, fake = loopback_run(d, before_run=arm)
+        finally:
+            app._ACTIVE["session"] = None
+        time.sleep(0.2)
+        assert res["stop_reason"] == "console window closed"
+        assert res["emergency_safe_sent"] >= 3
+        assert took["ret"] is True and took["hold_done"] and took["saved"]
+        assert took["s"] < app.CLOSE_WAIT_S + app.CLOSE_SAVE_WAIT_S
+        assert fake.state == 1 and _last_safe(fake)
+        # Ctrl+C and Ctrl+Break are left to Python
+        assert app._console_event(app.CTRL_C) is False
+        assert app._console_event(app.CTRL_BREAK) is False
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def _child_cmd(kind):
+    if kind == "script":
+        return [sys.executable, os.path.join(HERE, "pi_emulator", "run_emulator.py")]
+    exe = os.environ.get("PI_EMULATOR_EXE") or os.path.join(
+        HERE, "pi_emulator", "dist", "PiEmulator", "PiEmulator.exe")
+    if not os.path.exists(exe):
+        skip("no built PiEmulator.exe (tools/pi_emulator/build_exe.ps1)")
+    return [exe]
+
+
+def _ctrl_break_child(kind):
+    if os.name != "nt":
+        skip("Windows only")
+    import signal
+    import socket
+    import subprocess
+    d = _tmp()
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(("127.0.0.1", 0))
+    tport = s.getsockname()[1]
+    s.close()
+    fake = FakeTeensy(("127.0.0.1", tport)).start()
+    try:
+        cmd = _child_cmd(kind) + [
+            "run", "hil:purge-dip", "--com", "none", "--bind-ip", "127.0.0.1",
+            "--teensy-ip", "127.0.0.1", "--telemetry-port", str(tport),
+            "--command-port", str(fake.addr[1]), "--runs-dir", d, "--yes",
+            "--preflight-s", "0.5"]
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT,
+                             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+        try:
+            assert fake.wait_state(2, 15.0), "the child never entered Run"
+            time.sleep(1.0)
+            os.kill(p.pid, signal.CTRL_BREAK_EVENT)
+            out = p.communicate(timeout=20)[0].decode("utf-8", "replace")
+        finally:
+            if p.poll() is None:
+                p.kill()
+        assert "Ctrl+C" in out, out[-2000:]
+        assert p.returncode == 3, (p.returncode, out[-2000:])
+        assert fake.wait_state(1, 1.0) and _last_safe(fake)
+        sides = [os.path.join(d, x, "sidecar.json") for x in os.listdir(d) if
+                 os.path.isdir(os.path.join(d, x))]
+        side = json.load(io.open(sides[0], encoding="utf-8"))
+        assert side["results"]["stop_reason"] == "Ctrl+C"
+    finally:
+        fake.close()
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test_a3_ctrl_break_stops_the_fallback_script_through_the_safe_hold():
+    _ctrl_break_child("script")
+
+
+def test_a3_ctrl_break_stops_the_built_executable_through_the_safe_hold():
+    _ctrl_break_child("exe")
+
+
+_CLOSE_HELPER = r'''
+import ctypes, sys
+k = ctypes.windll.kernel32
+k.FreeConsole()
+if not k.AttachConsole(int(sys.argv[1])):
+    sys.exit(2)
+h = k.GetConsoleWindow()
+sys.exit(0 if (h and ctypes.windll.user32.PostMessageW(h, 0x0010, 0, 0)) else 3)
+'''
+
+
+def test_a4_a_real_window_close_of_the_built_executable_sends_safe_and_saves_the_sidecar():
+    """The executable in its own hidden console; WM_CLOSE to that console
+    window, which Windows delivers as CTRL_CLOSE_EVENT."""
+    if os.name != "nt":
+        skip("Windows only")
+    import socket
+    import subprocess
+    exe = _child_cmd("exe")
+    d = _tmp()
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(("127.0.0.1", 0))
+    tport = s.getsockname()[1]
+    s.close()
+    fake = FakeTeensy(("127.0.0.1", tport)).start()
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = 0
+    p = subprocess.Popen(exe + ["run", "hil:purge-dip", "--com", "none", "--bind-ip", "127.0.0.1",
+                                "--teensy-ip", "127.0.0.1", "--telemetry-port", str(tport),
+                                "--command-port", str(fake.addr[1]), "--runs-dir", d, "--yes",
+                                "--preflight-s", "0.5"],
+                         creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=si)
+    try:
+        assert fake.wait_state(2, 15.0), "the child never entered Run"
+        time.sleep(1.0)
+        t_close = time.perf_counter()
+        helper = os.path.join(d, "close_helper.py")
+        with io.open(helper, "w") as fh:
+            fh.write(_CLOSE_HELPER)
+        r = subprocess.run([sys.executable, helper, str(p.pid)], timeout=10)
+        # 0xC000013A (STATUS_CONTROL_C_EXIT): the helper is attached to the
+        # closing console too, so the close ends it after the post.
+        if r.returncode not in (0, 0xC000013A, -1073741510):
+            skip("could not post WM_CLOSE to the child console (helper exit %d)" % r.returncode)
+        p.wait(timeout=10)
+        after = [P.packet_fields(x) for pp, x in fake.packets if pp >= t_close]
+        assert after and after[-1]["mode_cmd"] == 4
+        assert sum(1 for f in after if f["len"] == 22 and f["mode_cmd"] == 4) >= 3
+        assert fake.wait_state(1, 1.0)
+        sides = [os.path.join(d, x, "sidecar.json") for x in os.listdir(d)
+                 if os.path.isdir(os.path.join(d, x))]
+        res = json.load(io.open(sides[0], encoding="utf-8"))["results"]
+        assert res["stop_reason"] == "console window closed"
+    finally:
+        if p.poll() is None:
+            p.kill()
+        fake.close()
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test_a5_send_never_blocks_and_writes_on_the_reader_thread():
+    import threading
+
+    class SlowPort(object):
+        def __init__(self):
+            self.writes = []
+
+        def read(self):
+            time.sleep(0.02)
+            return b""
+
+        def write(self, data):
+            self.writes.append((threading.current_thread().name, data))
+            time.sleep(0.5)
+            return len(data)
+
+        def close(self):
+            pass
+    port = SlowPort()
+    con = usb.UsbConsole(port, "SLOW")
+    try:
+        t0 = time.perf_counter()
+        for _ in range(5):
+            assert con.send("#") is True
+        assert time.perf_counter() - t0 < 0.05
+        deadline = time.perf_counter() + 2.0
+        while not port.writes and time.perf_counter() < deadline:
+            time.sleep(0.01)
+        assert port.writes and port.writes[0][0] == "usb-reader"
+    finally:
+        con.close()
+
+
+def test_a6_commands_leave_from_the_bench_address_and_a_second_subnet_warns():
+    link = Link(teensy_ip="127.0.0.1", bind_ip="127.0.0.1", telemetry_port=0, command_port=9)
+    try:
+        assert link.tx.getsockname()[0] == "127.0.0.1"
+    finally:
+        link.close()
+    assert PF.check_subnet(["192.168.1.100", "10.0.0.5"])[1] == "PASS"
+    c = PF.check_subnet(["192.168.1.100", "192.168.1.23"])
+    assert c[1] == "WARN" and "192.168.1.23" in c[2]
+
+
+def test_a7_a_timeline_stopped_before_its_first_entry_keeps_sending_safe():
+    s = P.CommandStream(P.find_profile("hil:share-step"), lookahead=True)
+    for ms in range(0, 1001):
+        s.step(ms / 1000.0)
+    s.stop(1.0, "test")
+    pkts = []
+    for ms in range(1001, 1500):
+        pkts += [P.packet_fields(p) for p in s.step(ms / 1000.0)]
+    assert len(pkts) >= 20 and all(f["mode_cmd"] == 4 for f in pkts)
+    s = P.CommandStream(P.find_profile("hil:share-step"), lookahead=False)
+    for ms in range(0, 1001):
+        s.step(ms / 1000.0)
+    s.freeze(1.0)
+    pkts = [p for ms in range(1001, 1200) for p in s.step(ms / 1000.0)]
+    assert len(pkts) >= 8
+
+
+def test_a8_a_completed_run_ends_through_the_safe_hold():
+    d = _tmp()
+    try:
+        res, fake = loopback_run(d)
+        assert res["stop_reason"] == "complete" and res["end_reason"] == "complete"
+        assert res["board_idle_after_stop"] is True and _last_safe(fake)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test_a9_a_board_that_does_not_answer_idle_is_refused_before_any_frame():
+    d = _tmp()
+    try:
+        def not_idle(sess, fake):
+            fake._set_state(98)
+        res, fake = loopback_run(d, before_run=not_idle)
+        assert res["end_reason"].startswith("refused"), res["end_reason"]
+        assert fake.packets == []
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test_a9_the_build_line_is_the_primary_firmware_check():
+    checks, _ = _preflight()
+    fw = [c for c in checks if c[0] == "firmware"][0]
+    assert fw[1] == "PASS" and "[BUILD] line" in fw[2], fw
+    fw = [c for c in _preflight(fw=1039)[0] if c[0] == "firmware"][0]
+    assert fw[1] == "WARN" and "FF-off" in fw[2], fw
+    fw = [c for c in _preflight(build_line=False)[0] if c[0] == "firmware"][0]
+    assert fw[1] == "WARN" and "flash the current main bench build" in fw[2], fw
+    fw = [c for c in _preflight(build_line=False, fw=38)[0] if c[0] == "firmware"][0]
+    assert fw[1] == "FAIL", fw                 # the boot banner still catches a wrong image
+    fw = [c for c in _preflight(bench_test=0)[0] if c[0] == "firmware"][0]
+    assert fw[1] == "FAIL" and "[BUILD]" in fw[2], fw
+    b = usb.parse_build_line("[BUILD] fw=39 BENCH_TEST=1 HIL_SIM=0 USE_ETHERNET=1 "
+                             "USE_DRIVE_FEEDFORWARD=1 FC_CHARGE_ALLOWED=0")
+    assert b == {"fw": 39, "bench_test": 1, "hil_sim": 0, "use_ethernet": 1,
+                 "use_drive_feedforward": 1, "fc_charge_allowed": 0}
+
+
+def test_a10_keep_awake_and_quickedit_contexts_are_harmless():
+    from pi_emulator.runner import KeepAwake, QuickEditOff
+    with KeepAwake(), QuickEditOff():
+        pass
+
+
+def test_b1_the_console_reopens_a_lost_port_and_send_never_raises():
+    class Dead(object):
+        def read(self):
+            raise OSError("device gone")
+
+        def write(self, d):
+            raise OSError("device gone")
+
+        def close(self):
+            pass
+
+    class Live(object):
+        def __init__(self):
+            self.sent = False
+
+        def read(self):
+            time.sleep(0.02)
+            if not self.sent:
+                self.sent = True
+                return b"[BOOT] DC balancer firmware v39 (BENCH_TEST=1)\r\n"
+            return b""
+
+        def write(self, d):
+            return len(d)
+
+        def close(self):
+            pass
+    tries = {"n": 0}
+
+    def reopen():
+        tries["n"] += 1
+        return (Live(), "COM9") if tries["n"] >= 2 else None
+    con = usb.UsbConsole(Dead(), "COM9", reopen=reopen, reconnect_s=0.05)
+    try:
+        deadline = time.perf_counter() + 3.0
+        while (not con.banner.seen) and time.perf_counter() < deadline:
+            time.sleep(0.02)
+        lines = [l for _, l in con.drain()]
+        assert any("lost" in l for l in lines) and any("reconnected" in l for l in lines)
+        assert con.banner.fw_version_logged == 39 and con.reconnects == 1 and con.connected
+    finally:
+        con.close()
+    con = usb.UsbConsole(None, "?", reopen=None)
+    try:
+        assert con.send("?") is False          # dropped, noted, no exception
+    finally:
+        con.close()
+
+
+def test_b6_the_rate_summary_reports_percentiles_and_the_outlier_fraction():
+    from pi_emulator.runner import PacketStats
+    st = PacketStats()
+    t = 0.0
+    for i in range(1001):
+        t += 0.020 if i % 100 else 0.0205
+        st.add(t, {"len": 33, "counter": i & 0xFFFF, "frame": i & 0xFFFF})
+    s = st.summary(None)
+    assert s["verdict"] == "FAIL" and s["outside_20pm0p2"] == 10
+    assert abs(s["outside_fraction"] - 0.01) < 1e-9
+    assert abs(s["p50_ms"] - 20.0) < 1e-6 and s["p999_ms"] >= s["p99_ms"] >= s["p50_ms"]
+
+
+def test_b7_console_lines_from_before_the_session_are_discarded():
+    d = _tmp()
+    try:
+        def stale(sess, fake):
+            pass
+        link = Link(teensy_ip="127.0.0.1", bind_ip="127.0.0.1", telemetry_port=0, command_port=9)
+        con = usb.UsbConsole(None, "X")
+        con.lines.put((0.0, "State 1 -> State 2 (RUN)"))
+        from pi_emulator.runner import RunSession
+        s = RunSession(P.CommandStream(loopback_profile()), link, d, console=con,
+                       out=lambda x: None, out_live=lambda x: None)
+        s._poll_console(time.perf_counter())
+        assert s.board_state is None
+        s.folder.close()
+        con.close()
+        link.close()
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test_c_telemetry_format_matches_the_firmware_offsets():
+    """TELEM_FMT against the sendTelemetry() layout comment of the .ino
+    ("Offset | Bytes | Field", protocol v4, 58 bytes), not against the
+    emulator's own encoder.  Hard-coded copy of that table (fw v39) when the
+    .ino is not present."""
+    import re
+    table = [(0, 1, "SYNC"), (1, 4, "timestamp"), (5, 2, "pkt_counter_T"), (7, 4, "v_actual"),
+             (11, 4, "V_batt"), (15, 4, "I_batt"), (19, 4, "I_charge"), (23, 4, "V_fc"),
+             (27, 4, "I_fc"), (31, 4, "V_bus"), (35, 4, "V_rgn"), (39, 4, "V_chg"),
+             (43, 4, "power_share_actual"), (47, 2, "fc_u16"), (49, 2, "bt_u16"),
+             (51, 1, "charger_status"), (52, 1, "switch_state"), (53, 2, "fault_flags"),
+             (55, 1, "error_code"), (56, 1, "error_source_state"), (57, 1, "checksum")]
+    ino = os.path.join(os.path.dirname(HERE), "teensy_controller", "teensy_controller.ino")
+    if os.path.exists(ino):
+        src = io.open(ino, encoding="utf-8", errors="replace").read()
+        i = src.index("Telemetry packet layout")
+        blk = src[i:src.index("void sendTelemetry() {", i)]
+        rows = re.findall(r"^\s\*\s+(\d+)\s+\|\s+(\d+)\s+\|\s+(\w+)", blk, re.M)
+        assert [(int(a), int(b)) for a, b, _ in rows] == [(a, b) for a, b, _ in table]
+    codes = wire.TELEM_FMT[1:]
+    off = 0
+    for (o, size, _name), code in zip(table, codes):
+        assert off == o and struct.calcsize("<" + code) == size, (_name, off, o)
+        off += size
+    assert off == 58 == wire.TELEM_SIZE
+
+
 # ── plain-script runner (Python 3.8 without pytest) ─────────────────────────
 if __name__ == "__main__":
     names = sorted(n for n in dir() if n.startswith("test_"))

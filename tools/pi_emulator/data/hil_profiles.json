@@ -8,7 +8,7 @@
    "lookahead": true,
    "run_exit_s": 64.0,
    "share": 0.5,
-   "title": "HIL drive-ripple: holds 1.0/1.5/2.2/2.7 m/s + 0->2 m/s step",
+   "title": "HIL drive-ripple speeds 1.0/1.5/2.2/2.7 m/s + 0->2 m/s step (bench: a plain speed profile; the ripple is a HIL injection)",
    "v_profile": [
     [
      0.0,
@@ -202,7 +202,7 @@
    "lookahead": true,
    "run_exit_s": 14.0,
    "share": 0.5,
-   "title": "HIL purge-dip: 1.2 m/s cruise, 8 s",
+   "title": "HIL purge-dip speed: 1.2 m/s cruise, 8 s (bench: a plain cruise; the purge is a HIL stimulus)",
    "v_profile": [
     [
      0.0,

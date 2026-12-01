@@ -397,6 +397,9 @@ class CommandStream(object):
             c.v_profile = None
         else:
             c.timeline = c.timeline[:c.idx]
+            # Review A7: a commander stopped (or frozen) before its first
+            # timeline entry has an empty timeline and would go silent.
+            c.always_active = True
         c.state.update(wire.SAFE_FIELDS)
         # A delayed frame queued before the stop carries the old command: drop it.
         if getattr(c, "_late_queue", None):
@@ -419,6 +422,9 @@ class CommandStream(object):
         else:
             self._timeline_tail = c.timeline[c.idx:]
             c.timeline = c.timeline[:c.idx]
+            # Review A7: a commander stopped (or frozen) before its first
+            # timeline entry has an empty timeline and would go silent.
+            c.always_active = True
 
     def unfreeze(self, t):
         if self.stopped or self.frozen_since is None:
