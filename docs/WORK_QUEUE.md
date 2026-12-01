@@ -42,7 +42,7 @@ updated: 2026-12-01
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-068 | Feedforward Measurement Logging | Log and observe the fw v39 feedforward in Run, on the bench and on HIL | P1 | L | blocked:owner-machine | — | firmware |
-| WQ-071 | HIL Warm Reset Look-Ahead | Clear the look-ahead latch in hilWarmReset() so a 22-byte leg never runs FFL-18 | P1 | S | queued | — | firmware |
+| WQ-071 | HIL Warm Reset Look-Ahead | Clear the look-ahead latch in hilWarmReset() so a 22-byte leg never runs FFL-18 | P1 | S | claimed:round-20261201-1 | — | firmware |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | WQ-068 | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
@@ -1118,7 +1118,7 @@ host-plant run of one leg with `--sd-log` against a fake board; record the frame
 
 ### WQ-071 HIL Warm Reset Look-Ahead — Clear the look-ahead latch in hilWarmReset() so a 22-byte leg never runs FFL-18
 
-- **Status:** queued · **Priority:** P1 · **Size:** S · **Track:** firmware · **Env:** any
+- **Status:** claimed:round-20261201-1 · **Priority:** P1 · **Size:** S · **Track:** firmware · **Env:** any
 - **Added:** 2026-11-30 by orchestration session (round-20261130-5; WQ-062 Fw39 HIL Campaign Block C board-defect finding, report `HIL Results/hil_report_20261130_225210`)
 - **Depends on:** — · **Blocks:** —
 
