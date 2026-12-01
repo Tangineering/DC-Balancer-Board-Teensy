@@ -35,6 +35,26 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-059 Latched Fault Telemetry — Send only latched faults to the Pi; keep transient bits on the SD log
+
+- **Closed:** 2026-11-30 · **Outcome:** done-with-deviations
+- **Executed by:** orchestrated-feature round: implementer on Opus, test writer on Sonnet, integrity lens on Opus, correctness lens on Sonnet, orchestrator final review on Opus · **Round:** round-20261130-4
+- **Commits / PR:** d11f1ae (firmware, tests, docs, signal table 2026-11-30B), merged in 7c628e2; bd57721 (rosbag skill note)
+
+**What was done.** `teensy_controller/teensy_controller.ino`: a new `faultFlagsLatched` is set only in `triggerFault()`'s first-cause branch to `fault_bit | FAULT_ERROR` and cleared in `hilWarmReset()` beside `error_code`; `telemetryFaultFlags()` returns it with `FAULT_ERROR` forced in State 99; `sendTelemetry()` packs it at offset 53. The live `fault_flags`, every control and fault reader, the BLG record and the HIL observation frame keep the full live word. The State-99 line and the `S` dump print the live word and "(telemetry 0x..)". Layout, 58 B, checksum span and `TELEMETRY_VERSION` 4 unchanged. Signal table `references/FCHEV_Signal_Table_2026-11-30B.xlsx` (copied from 30A; 7 cells: four revision headers, Signal Table N22, Packet Format H22 with the latched-only meaning, Safety & Timeouts G13 stating S-11 unchanged), change log `docs/signal_table_changes_2026-11-30B.md`. Docs: PLAN.md section 6b row 53 and block 6b-WQ-059, ledger row 39 (WQ-059 block), the `.ino` changelog, `docs/HIL_USER_MANUAL.md` caveat (the frame word is the live word), comment notes in `tools/hil_plant_sim.py` and four `tools/rosbag_analysis/` scripts, the `rosbag-agent-analysis` skill's bag conventions, the `telemetry-protocol-v4` memory note. Tests: `test_wq59_purge_dip_not_in_telemetry`, `test_wq59_latched_cause_only`, `test_wq59_state99_force_and_prints`, `test_wq59_warm_reset_clears`, `test_wq59_hil_link_loss_latch`, `test_wq59_second_cause_same_pass`; `test_telemetry_v4_layout` re-pinned (D-136) through `triggerFault()` with a post-latch transient in the live word.
+
+**Why.** D-142 Latched Fault Telemetry (answers Q-29 Pi Fault Bit Rule): the Pi's S-11 enters SAFE on any `fault_flags` bit, and since fw v30 the UV_FC bit is set as a transient on every H-20 purge dip, so a real Pi would stop a run at every purge.
+
+**Deviations.** (1) The item's "row-38 rev line" was stale: the revision block is in ledger row 39 (fw v39 not flashed). (2) The telemetry word carries only the latching cause, not transient bits present in `fault_flags` at the latch tick nor later causes. (3) The signal-table revision is 2026-11-30B (a same-day second revision); its four header labels say 30B and fw v39, and the workbook was built by editing the copied zip (an openpyxl save drops the two charts). (4) The helper `telemetryFaultFlags()` feeds the packet and both serial prints. (5) Comment corrections outside the listed sections (two `.ino` comments that said transients reach telemetry).
+
+**Verification.** Orchestrator on main at 7c628e2 (scratch binaries, Makefile flags, 0 warnings): `run_tests` 6013 passed, 0 failed; `run_tests_bench` 455 passed; `run_tests_hil` 6236 passed; `run_tests_encoder` 51 passed. Teensy 4.1: committed HIL configuration code 334296, RAM2 188576, 0 warnings; bench configuration code 318872, 0 warnings. Stdlib tools suite 2748 passed, 98 skipped, 2 xfailed; numpy `test_pi_bridge_v4`, `test_hil_plant_sim`, `test_mpc_ems` 1044 passed, 1 xfailed. Correctness lens: ten mutations (live word packed, latch outside the first-cause branch, latch copying `fault_flags`, missing clear, missing State-99 force, force in every state, `FAULT_ERROR` dropped, a `(uint8_t)` cast, BLG or HIL frame packing the latched word) all caught. Integrity lens: every State-99 entry goes through `triggerFault()` with a nonzero cause bit; no latch-like condition that reached the Pi before is lost; the Pi nodes under `references/EMS/` that gate SAFE on 0x8000 keep their behaviour, the older ones that SAFE on any bit now stop only on a real latch; 30B differs from 30A in exactly the listed cells. No HIGH or MED findings; the LOWs were applied. Not run: the Pi (it follows signal table 30B, D-140), the HIL rig, the bench.
+
+**Follow-ups.** None new. WQ-062 Fw39 HIL Campaign no longer waits on this item.
+
+---
+
+---
+
 ### WQ-061 Fw39 HIL Suite Readiness — Prepare the HIL suite expectations and new legs for the fw v39 campaign
 
 - **Closed:** 2026-11-30 · **Outcome:** done-with-deviations

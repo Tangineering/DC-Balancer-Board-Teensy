@@ -41,12 +41,11 @@ updated: 2026-11-30
 | WQ-002 | Minority Share Bench Gates | Run the fw v28 share ladder and the CAL-6 dropout sweep on the bench | P1 | M | blocked:owner-machine | — | bench |
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
-| WQ-059 | Latched Fault Telemetry | Send only latched faults to the Pi; keep transient bits on the SD log | P1 | L | claimed:round-20261130-4 | — | firmware |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
 | WQ-003 | Feedforward HIL Legs | Run the HIL drive legs with the drive feedforward enabled | P1 | M | blocked:owner-machine | — | hil |
-| WQ-062 | Fw39 HIL Campaign | Run the partial fw v39 HIL campaign and hand the results to the thesis | P1 | M | blocked:owner-machine | WQ-059 | hil |
+| WQ-062 | Fw39 HIL Campaign | Run the partial fw v39 HIL campaign and hand the results to the thesis | P1 | M | blocked:owner-machine | — | hil |
 | WQ-065 | Fw39 Pending Check Wiring | Score the three PENDING fw v39 HIL checks from BLG v10 data | P2 | M | queued | — | hil |
 | WQ-066 | Pi Command Cadence Grid | Put the 22-byte HIL Pi command stream on the 20 ms grid | P2 | S | queued | — | hil |
 | WQ-067 | Fw39 FTP-75 Drive Leg | Add the smoothed 50 Hz FTP-75 drive leg of the fw v39 campaign plan | P2 | S | queued | — | hil |
@@ -1041,60 +1040,11 @@ outputs are committed; the cause is stated with the commit that introduced it.
 
 ---
 
-### WQ-059 Latched Fault Telemetry — Send only latched faults to the Pi; keep transient bits on the SD log
-
-- **Status:** claimed:round-20261130-4 · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-30 by orchestration session (round-20261130-1 follow-up; D-141 to D-143 rulings)
-- **Depends on:** — · **Blocks:** WQ-062
-
-**Context.** The telemetry `fault_flags` word (offset 13, u16, `sendTelemetry()` at
-`teensy_controller/teensy_controller.ino:8014`, packed at `:8051`) carries the live word that `detectFaults()`
-(`:7376`) clears and rebuilds every tick. Several bits are set as transient indications without a latch: UV_FC on every
-H-20 purge dip (`:7518`, fw v30 dwell), OV_BUS (`:7408`), and the armed-dwell UV_BATT / UV_BUS. The signal table's Pi
-safety rule S-11 (`references/FCHEV_Signal_Table_2026-11-30A.xlsx`, Safety & Timeouts) enters SAFE on any
-`fault_flags` bit, so a real Pi would stop a run at every purge (Q-29 Pi Fault Bit Rule). Ricky ruled that the Teensy
-sends only real latched faults to the Pi, and that transient benign faults stay local and are logged only on the SD
-card (D-142 Latched Fault Telemetry). S-11 then stays as written. `triggerFault()` (`:7340`) ORs the cause bit and
-`FAULT_ERROR` (0x8000) into `fault_flags` and latches the first cause in `error_code`.
-
-**Scope.**
-- Through `orchestrated-feature`: change what `sendTelemetry()` puts in the telemetry `fault_flags` field so that it
-  carries only latched faults: zero while no fault is latched; once latched, the latched cause bits with `FAULT_ERROR`.
-  Define precisely which bits count as latched (for example a latched word captured in `triggerFault()`, or a mask) and
-  state the choice in a design note section; the transient bits that `triggerFault()` ORs in after the latch must not
-  reach the Pi as new causes.
-- The internal `fault_flags` that the control and fault logic read stays unchanged. The SD log (BLG `r.fault_flags`,
-  `:6664`) keeps the full live word with the transient bits, and the HIL observation frame (`hilPackOutputFrame()`,
-  `:4985`, offset 13) keeps the full word too, so that the HIL suite's transient-bit checks (`tools/run_hil_suite.py`,
-  `tools/hil_plant_sim.py` observation decode) keep their evidence. List every reader of the telemetry `fault_flags` in
-  `tools/` (for example `tools/test_pi_bridge_v4.py`, the PiCommander's telemetry parse if it has one) and adjust those
-  that assumed transient bits; never widen a tolerance (D-136 Test Re-pin Rule).
-- The packet layout, length (58 B), checksum span and `PROTOCOL_VERSION` stay unchanged (v4); this is a change of a
-  field's meaning, so update PLAN.md section 6b's description of `fault_flags` and the telemetry protocol memory note.
-- Hand the change to the Pi as a new signal-table revision copied from the newest one (D-140 Signal Table Pi Hand-Off):
-  `references/FCHEV_Signal_Table_<YYYY-MM-DD>A.xlsx` with `docs/signal_table_changes_<YYYY-MM-DD>.md`; the revision
-  states the new `fault_flags` meaning in the Packet Format sheet (row H22 documents the transients today) and confirms
-  S-11 unchanged. If WQ-011 Telemetry Protocol V5 or another item has written a newer revision first, copy from that one.
-- Add a `docs/firmware-versions.md` row-38 "rev" line (fw v39 ships it under D-131); do not bump `FW_VERSION`.
-- Out of scope: the telemetry v5 layout (WQ-011 Telemetry Protocol V5); fault thresholds and dwells; the HIL observation
-  frame layout; the Pi code under `references/EMS/` (D-102).
-
-**Acceptance.**
-- The four test targets pass with 0 warnings. Tests show: a purge-class UV_FC dip that does not latch leaves the
-  telemetry `fault_flags` at 0 while the BLG record and the HIL observation frame show the UV_FC bit; a latched fault
-  sends its cause bit and 0x8000; a transient bit raised after the latch does not appear in telemetry.
-- The new signal-table revision and its change log exist; the tools suites that read telemetry `fault_flags` pass.
-
-**Verification.** The `test` and `self-review` skills; the tools tests that read `fault_flags` (both interpreters); record
-the counts and the signal-table file name in the completion entry.
-
----
-
 ### WQ-062 Fw39 HIL Campaign — Run the partial fw v39 HIL campaign and hand the results to the thesis
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** hil · **Env:** hil-rig
 - **Added:** 2026-11-30 by orchestration session (round-20261130-1 follow-up; D-141 to D-143 rulings) · **Updated:** 2026-11-30 by orchestration session (WQ-008 archived: FFL-18 runs only on a `--lookahead on` stream; build the HIL image with WQ-059 and WQ-063 merged) · **Updated:** 2026-11-30 by orchestration session (D-144 Replay Suite Deprecated answers Q-30: no replay half) · **Updated:** 2026-11-30 by orchestration session (thesis modeling WQ-189 Power-Share HIL Fw39 Retarget merged at `647526cc`: the power-share replay is in scope)
-- **Depends on:** WQ-059 · **Blocks:** —
+- **Depends on:** — (WQ-005, WQ-059, WQ-061 archived) · **Blocks:** —
 
 **Context.** D-141 HIL Campaign Goals Fw39 lifts the D-115 hold with three goals (simple EMS strategies shown to work,
 general firmware validation, HIL results for the thesis) and makes the fw v39 campaign partial: the FC-charging legs
