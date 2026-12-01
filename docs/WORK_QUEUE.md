@@ -41,7 +41,7 @@ updated: 2026-11-30
 | WQ-002 | Minority Share Bench Gates | Run the fw v28 share ladder and the CAL-6 dropout sweep on the bench | P1 | M | blocked:owner-machine | — | bench |
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
-| WQ-059 | Latched Fault Telemetry | Send only latched faults to the Pi; keep transient bits on the SD log | P1 | L | queued | — | firmware |
+| WQ-059 | Latched Fault Telemetry | Send only latched faults to the Pi; keep transient bits on the SD log | P1 | L | claimed:round-20261130-4 | — | firmware |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
@@ -1043,7 +1043,7 @@ outputs are committed; the cause is stated with the commit that introduced it.
 
 ### WQ-059 Latched Fault Telemetry — Send only latched faults to the Pi; keep transient bits on the SD log
 
-- **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
+- **Status:** claimed:round-20261130-4 · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
 - **Added:** 2026-11-30 by orchestration session (round-20261130-1 follow-up; D-141 to D-143 rulings)
 - **Depends on:** — · **Blocks:** WQ-062
 
