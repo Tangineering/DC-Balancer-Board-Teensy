@@ -29,7 +29,7 @@ How to use it:
   owner. Rules in `work-queue-add`, "Field rules".
 
 ```yaml
-next_id: WQ-078
+next_id: WQ-079
 updated: 2026-12-01
 ```
 
@@ -42,6 +42,7 @@ updated: 2026-12-01
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-075 | MPC Release Preview | Make the MPC single-source release preview and HOLD state source-aware | P1 | M | claimed:round-20261201-1 | — | ems |
+| WQ-078 | Build Line Key | Print the firmware version and build flags on demand in Idle | P1 | S | queued | — | firmware |
 | WQ-076 | Laptop Pi Emulator | Let the bench laptop stand in for the Pi with fixed profiles, one launcher and the exact Pi wire behaviour | P1 | L | claimed:round-20261201-1 | — | tooling |
 | WQ-077 | Laptop Live EMS | Run the Pi's EMS and ROS 2 nodes live on the bench laptop | P1 | L | queued | WQ-076 | tooling |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
@@ -1036,6 +1037,33 @@ configurations; the 22-byte-only and 33-byte-only streams of the existing tests 
 leg that drops to 22-byte packets mid-ramp (a new `lookahead-fallback` variant) shows no OC fault and no a_ref swing.
 
 **Verification.** Test counts, compile sizes; the HIL leg's `ff_bits` and motor-current trace.
+
+---
+
+### WQ-078 Build Line Key — Print the firmware version and build flags on demand in Idle
+
+- **Status:** queued · **Priority:** P1 · **Size:** S · **Track:** firmware · **Env:** any
+- **Added:** 2026-12-01 by orchestration session (WQ-076 Laptop Pi Emulator review finding B1)
+- **Depends on:** — · **Blocks:** —
+
+**Context.** The WQ-076 laptop Pi emulator checks the firmware version and build flags before a bench run, so a wrong
+flash shows before any run. The firmware prints them only in the `setup()` boot banner (`[BOOT] DC balancer firmware v`
+... `(BENCH_TEST=...)`, `teensy_controller/teensy_controller.ino` near 7915-7930), and does not wait for the USB port, so a
+host that opens the port after boot never sees it. The review of WQ-076 found the check cannot pass on real hardware.
+
+**Scope.**
+- Add one line, printed as the first line of the State-1 `?` reply (the "Idle keys:" list, near `.ino` 9367) and in the
+  State-98 `S` dump, with this exact format (the emulator parses it):
+  `[BUILD] fw=<FW_VERSION_LOGGED> BENCH_TEST=<0|1> HIL_SIM=<0|1> USE_ETHERNET=<0|1> USE_DRIVE_FEEDFORWARD=<0|1> FC_CHARGE_ALLOWED=<0|1>`
+  Put the print in one helper so both sites share it.
+- Host test: the `?` reply in State 1 starts with that line and carries the compiled flag values; the `S` dump contains it.
+- Revision block in ledger row 39 and the `.ino` changelog; `FW_VERSION` stays 39 (D-131).
+- Out of scope: the emulator side (WQ-076 parses the line); the boot banner text (unchanged).
+
+**Acceptance.** All four firmware targets pass with the new test; Teensy 4.1 compiles with 0 warnings in the HIL
+configuration and in HIL_SIM 0 / USE_ETHERNET 1 / BENCH_TEST 1.
+
+**Verification.** Test counts, compile sizes, a captured `?` reply from the host test.
 
 ---
 
