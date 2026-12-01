@@ -41,7 +41,7 @@ updated: 2026-11-30
 | WQ-002 | Minority Share Bench Gates | Run the fw v28 share ladder and the CAL-6 dropout sweep on the bench | P1 | M | blocked:owner-machine | — | bench |
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
-| WQ-068 | Feedforward Measurement Logging | Log and observe the fw v39 feedforward in Run, on the bench and on HIL | P1 | L | claimed:round-20261130-5 | — | firmware |
+| WQ-068 | Feedforward Measurement Logging | Log and observe the fw v39 feedforward in Run, on the bench and on HIL | P1 | L | blocked:owner-machine | — | firmware |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | WQ-068 | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
@@ -1079,8 +1079,8 @@ its block B (feedforward off and on).
 
 ### WQ-068 Feedforward Measurement Logging — Log and observe the fw v39 feedforward in Run, on the bench and on HIL
 
-- **Status:** claimed:round-20261130-5 · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-30 by orchestration session (round-20261130-5; WQ-065 Fw39 Pending Check Wiring finding; D-145 Feedforward Measurement Revision)
+- **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
+- **Added:** 2026-11-30 by orchestration session (round-20261130-5; WQ-065 Fw39 Pending Check Wiring finding; D-145 Feedforward Measurement Revision) · **Updated:** 2026-11-30 by orchestration session (agent-verifiable half landed: commits d8e1005, 5e678cd, f6936ea, 2ba50b9, 2efc2e0, c429371, merged in c24e4ca; firmware 6290 / 732 / 6556 / 51, stdlib 2842, numpy 3636, Teensy HIL 0 warnings code 337112; flashed on the HIL Teensy 2026-11-30 with Ricky's approval. Owner-verifiable remaining: the `sd-log-ab-meas-ff` A/B result from the WQ-062 campaign, and a pulled card decoded and correlated with `tools/hil_sd_log.py`)
 - **Depends on:** — · **Blocks:** WQ-064, WQ-003, WQ-062
 
 **Context.** WQ-065 Fw39 Pending Check Wiring found that fw v39 cannot measure its own feedforward (`docs/HIL_SCENARIOS.md`
