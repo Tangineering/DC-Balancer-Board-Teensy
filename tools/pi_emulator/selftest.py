@@ -18,6 +18,9 @@ PASS/FAIL line per check and returns 0 only when all pass.
   live      WQ-077: the Pi's bridge, simple EMS and drive-cycle nodes on a 2 s
             cycle: Idle -> Run -> Finish -> Idle, 22-byte frames only, the
             rosbag written with /vehicle_state, /ems_command, /drive_cycle.
+  plan      WQ-079: a two-step test plan (Idle rates with the Run log, the
+            loopback profile) on one fake Teensy: both steps done, and
+            plan.json's BLG names and '#' rate lines equal the sidecars'.
 """
 
 import hashlib
@@ -184,6 +187,72 @@ def live_loopback_run(runs_dir, ems="simple", cycle_text=LIVE_TEST_CYCLE,
         link.close()
 
 
+def loopback_plan_def(steps=None, plan_id="selftest-plan", rest_gap_s=0.2,
+                      required_build=None):
+    """WQ-079: a short plan for the loopback: an Idle-rates step (1 s, Run log
+    armed) and the 1.6 s loopback profile ('#' every 0.5 s, Run log on)."""
+    return {"id": plan_id, "title": "self-test loopback plan",
+            "required_build": required_build or {"fw": 39, "use_drive_feedforward": 1,
+                                                 "bench_test": 1},
+            "rest_gap_s": rest_gap_s,
+            "steps": steps or [
+                {"id": "idle", "kind": "idle-rates", "purpose": "self-test: Idle rates",
+                 "dwell_s": 1.0, "run_log": True},
+                {"id": "loop", "kind": "profile", "purpose": "self-test: loopback profile",
+                 "profile": "selftest:loopback", "run_log": True, "rate_every": 0.5}]}
+
+
+def plan_args(runs_dir, **kw):
+    from . import app as A
+    a = A.build_parser().parse_args([])
+    a.teensy_ip = "127.0.0.1"
+    a.bind_ip = "127.0.0.1"
+    a.runs_dir = runs_dir
+    a.preflight_s = 0.5
+    for k, v in kw.items():
+        setattr(a, k, v)
+    return a
+
+
+def loopback_plan(runs_dir, plan_def=None, fake_kw=None, choose=None, gap_keys=None,
+                  session_keys=None, numbers=None, resume_dir=None, quiet=True, args_kw=None,
+                  fake_hook=None):
+    """WQ-079: run a plan (or resume one) against ONE fake Teensy, as on the
+    bench; (record, plan folder, fake).  `fake_hook(fake)` runs after the fake
+    starts (for example to build the choose / key sources around it)."""
+    from . import plan as PL
+    link = Link(teensy_ip="127.0.0.1", bind_ip="127.0.0.1", telemetry_port=0,
+                command_port=0)
+    fake = FakeTeensy(("127.0.0.1", link.bind[1]), **(fake_kw or {}))
+    link.teensy = ("127.0.0.1", fake.addr[1])
+    fake.start()
+    console = UsbConsole(fake.console, "FAKE")
+    noop = (lambda s: None)
+    try:
+        time.sleep(0.15)
+        if fake_hook is not None:
+            fake_hook(fake)
+        profs = P.catalog()[0] + [loopback_profile()]
+        args = plan_args(runs_dir, **(args_kw or {}))
+        kw = dict(out=noop if quiet else print, out_live=noop if quiet else None,
+                  choose=choose, gap_keys=gap_keys or KeyAt(None),
+                  session_kw={"keys": session_keys or KeyAt(None),
+                              "out_live": noop if quiet else (lambda s: None)})
+        if resume_dir is not None:
+            rec = PL.resume(resume_dir, args, link, console, profs=profs, **kw)
+            d = resume_dir
+        else:
+            plan = PL.validate_plan(plan_def or loopback_plan_def(), profs)
+            rec, d = PL.start_new(plan, args, link, console,
+                                  numbers or [s.number for s in plan.steps], **kw)
+        time.sleep(0.1)
+        return rec, d, fake
+    finally:
+        console.close()
+        fake.close()
+        link.close()
+
+
 def run_selftest(out=print):
     results = []
 
@@ -263,6 +332,31 @@ def run_selftest(out=print):
                 % (res["end_reason"], states, sorted(lens), len(topics)))
         except Exception as exc:
             rec("live", False, "error: %r" % (exc,))
+        try:
+            # WQ-079: a two-step plan (Idle rates, loopback profile) on one fake.
+            import json as _json
+            prec, pdir, fake = loopback_plan(tmp)
+            ok = prec is not None and prec["status"] == "complete"
+            detail = []
+            for s in (prec or {}).get("steps", []):
+                side = os.path.join(pdir, s["run_folder"] or "-", "sidecar.json")
+                try:
+                    with open(side) as fh:
+                        r = _json.load(fh)["results"]
+                except (OSError, ValueError, KeyError, TypeError):
+                    ok = False
+                    detail.append("step %d: no sidecar" % s["number"])
+                    continue
+                same = (s["status"] == "done" and r["end_reason"] == "complete"
+                        and s["blg_name"] == r["run_log"]["blg_name"]
+                        and s["rate_lines"] == [ln for _p, ln in r["rate_lines"]]
+                        and len(s["rate_lines"]) >= 2)
+                ok = ok and same
+                detail.append("step %d %s %s %s, %d '#' lines" % (
+                    s["number"], s["id"], s["status"], s["blg_name"], len(s["rate_lines"])))
+            rec("plan", ok, "; ".join(detail) or "no plan record")
+        except Exception as exc:
+            rec("plan", False, "error: %r" % (exc,))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     ok = all(results)

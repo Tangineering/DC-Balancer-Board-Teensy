@@ -67,7 +67,9 @@ def match(hdr, run):
     return None
 
 
-def correlate(card_dir, runs_dir):
+def card_headers(card_dir):
+    """The BLG headers of the card folder's *.BLG files (unreadable files and
+    files that are not BLG are left out).  Reads only; never changes the card."""
     files = []
     seen = set()
     for p in sorted(glob.glob(os.path.join(card_dir, "*.BLG")) + glob.glob(os.path.join(card_dir, "*.blg"))):
@@ -75,7 +77,11 @@ def correlate(card_dir, runs_dir):
         if k not in seen:
             seen.add(k)
             files.append(p)
-    hdrs = [h for h in (read_blg_header(p) for p in files) if h is not None]
+    return [h for h in (read_blg_header(p) for p in files) if h is not None]
+
+
+def correlate(card_dir, runs_dir):
+    hdrs = card_headers(card_dir)
     runs = load_runs(runs_dir)
     card_to_run = []
     for h in hdrs:

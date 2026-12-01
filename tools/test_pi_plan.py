@@ -1,0 +1,455 @@
+"""Tests of the laptop Pi emulator's bench test plans (WQ-079 Bench Test Plans).
+
+Runs under pytest (both tools suites) AND as a plain script on a bare Python
+3.8 without pytest:
+
+    py -3.8 tools/test_pi_plan.py
+
+The plan runs use the fake Teensy on 127.0.0.1 in real time (about 5-15 s
+each); nothing touches the board, the Ethernet adapter or an SD card.
+"""
+
+import contextlib
+import hashlib
+import io
+import json
+import os
+import shutil
+import struct
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+from pi_emulator import plan as PL, profiles as P, app as A  # noqa: E402
+from pi_emulator.selftest import (loopback_plan, loopback_plan_def, loopback_profile,  # noqa: E402
+                                  LIVE_TEST_CYCLE)
+
+
+class Skip(Exception):
+    pass
+
+
+def _profs():
+    return P.catalog()[0] + [loopback_profile()]
+
+
+def _tmp():
+    return tempfile.mkdtemp(prefix="pi_plan_test_")
+
+
+def _sidecar(plan_dir, srec):
+    with io.open(os.path.join(plan_dir, srec["run_folder"], "sidecar.json"), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def _on_disk(plan_dir):
+    return PL.read_record(plan_dir)
+
+
+class FaultInRun(object):
+    """A session key source that latches a fault in the fake once, `delay_s`
+    after the board first enters Run (never presses a key)."""
+
+    def __init__(self, fake, delay_s=0.4):
+        self.fake = fake
+        self.delay_s = delay_s
+        self.t_run = None
+        self.fired = False
+
+    def poll(self):
+        if not self.fired and self.fake.state == 2:
+            if self.t_run is None:
+                self.t_run = time.perf_counter()
+            elif time.perf_counter() - self.t_run >= self.delay_s:
+                self.fired = True
+                self.fake.inject_fault()
+        return None
+
+
+class Script(object):
+    """Scripted answers to the plan prompts; `before` runs a side effect
+    (the operator's reboot) before an answer is returned."""
+
+    def __init__(self, answers, before=None):
+        self.answers = list(answers)
+        self.before = before or {}
+        self.asked = []
+
+    def __call__(self, prompt, valid):
+        a = self.answers.pop(0)
+        self.asked.append((prompt, a))
+        assert a in valid, (prompt, a)
+        if a in self.before:
+            self.before[a]()
+        return a
+
+
+class PressOnce(object):
+    def __init__(self):
+        self.done = False
+
+    def poll(self):
+        if not self.done:
+            self.done = True
+            return "stop"
+        return None
+
+
+def _three_step_def(tmp):
+    cyc = os.path.join(tmp, "plan_test_cycle.csv")
+    with open(cyc, "w") as fh:
+        fh.write(LIVE_TEST_CYCLE)
+    d = loopback_plan_def()
+    d["steps"].append({"id": "live", "kind": "live", "purpose": "test: live simple",
+                       "ems": "simple", "cycle": cyc, "gaps_s": [0.3, 0.2, 0.1],
+                       "cycle_params": {"start_delay": 0.3}, "tail_s": 0.8,
+                       "record": True, "run_log": True})
+    return d
+
+
+# ── definitions ─────────────────────────────────────────────────────────────
+def test_shipped_plans_load_with_their_steps():
+    plans = PL.load_plans()
+    by = dict((p.id, p) for p in plans)
+    assert sorted(by) == ["fw39-bench", "fw39-ffoff"]
+    b, f = by["fw39-bench"], by["fw39-ffoff"]
+    assert len(b.steps) == 13 and len(f.steps) == 3
+    assert [s.id for s in b.steps] == [
+        "idle-rates-nolog", "idle-rates-log", "exact-tick-log", "exact-tick-nolog",
+        "ripple-ff", "ripple-fb", "ftp75-ff", "ftp75-drop10", "step-22", "la-fallback",
+        "live-simple-ftp75", "live-sweep", "live-sdp-ftp75"]
+    assert [s.id for s in f.steps] == ["ripple-ffoff", "ftp75-ffoff", "step-22-ffoff"]
+    assert b.required_build == {"fw": 39, "use_drive_feedforward": 1, "bench_test": 1}
+    assert f.required_build == {"fw": 1039, "use_drive_feedforward": 0}
+    # live steps last, Idle steps first (shortest risk first)
+    assert [s.kind for s in b.steps[:2]] == ["idle-rates"] * 2
+    assert [s.kind for s in b.steps[-3:]] == ["live"] * 3
+    assert b.step(8).raw["drop_every"] == 10 and b.step(6).raw["lookahead"] == "off"
+    assert b.step(4).raw["run_log"] is False and b.step(1).raw["run_log"] is False
+    assert b.step(12).raw["duration_s"] == 120.0
+    for p in plans:
+        assert p.est_s() > sum(s.est_s for s in p.steps)      # plus the gaps
+        for s in p.steps:
+            assert s.purpose.strip() and s.est_s > 0
+
+
+def test_plan_list_command_prints_both_plans_with_durations():
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = A.main(["plan", "list"])
+    text = buf.getvalue()
+    assert rc == 0
+    assert "fw39-bench" in text and "fw39-ffoff" in text
+    assert "13 of 13 steps, about" in text and "3 of 3 steps, about" in text
+
+
+def _bad(tmp, mutate):
+    with io.open(PL.plans_path(), encoding="utf-8") as fh:
+        data = json.load(fh)
+    mutate(data)
+    p = os.path.join(tmp, "plans.json")
+    with io.open(p, "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    try:
+        PL.load_plans(p)
+    except PL.PlanError as exc:
+        return str(exc)
+    raise AssertionError("malformed plan file loaded")
+
+
+def test_malformed_plan_file_fails_at_load_naming_plan_and_step():
+    tmp = _tmp()
+    try:
+        def unknown_profile(d):
+            d["plans"][0]["steps"][2]["profile"] = "hil:no-such-leg"
+        msg = _bad(tmp, unknown_profile)
+        assert "plan 'fw39-bench' step 3 'exact-tick-log'" in msg and "unknown profile" in msg
+
+        def unknown_cycle(d):
+            d["plans"][1]["steps"][1]["profile"] = "cycle:NoSuchCycle"
+        msg = _bad(tmp, unknown_cycle)
+        assert "plan 'fw39-ffoff' step 2 'ftp75-ffoff'" in msg
+
+        def unknown_live_cycle(d):
+            d["plans"][0]["steps"][10]["cycle"] = "NoSuchCycle"
+        msg = _bad(tmp, unknown_live_cycle)
+        assert "step 11 'live-simple-ftp75'" in msg and "unknown drive cycle" in msg
+
+        def typo_key(d):
+            d["plans"][0]["steps"][4]["rate_evry"] = 5
+        msg = _bad(tmp, typo_key)
+        assert "step 5 'ripple-ff'" in msg and "rate_evry" in msg
+
+        def faults_without_lookahead(d):
+            d["plans"][0]["steps"][7]["lookahead"] = "off"
+        msg = _bad(tmp, faults_without_lookahead)
+        assert "step 8 'ftp75-drop10'" in msg and "look-ahead" in msg
+
+        def no_purpose(d):
+            del d["plans"][0]["steps"][0]["purpose"]
+        assert "step 1 'idle-rates-nolog'" in _bad(tmp, no_purpose)
+
+        def bad_build(d):
+            d["plans"][1]["required_build"]["usedriveff"] = 0
+        assert "plan 'fw39-ffoff'" in _bad(tmp, bad_build)
+
+        def dup_id(d):
+            d["plans"][0]["steps"][1]["id"] = "idle-rates-nolog"
+        assert "used twice" in _bad(tmp, dup_id)
+        # the command line refuses the same file with exit code 2
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = A.main(["plan", "list", "--plans-file", os.path.join(tmp, "plans.json")])
+        assert rc == 2 and "used twice" in buf.getvalue()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_parse_steps():
+    assert PL.parse_steps("1,3-5", 13) == [1, 3, 4, 5]
+    assert PL.parse_steps(None, 3) == [1, 2, 3]
+    for bad in ("0", "14", "a", "3-x"):
+        try:
+            PL.parse_steps(bad, 13)
+        except PL.PlanError:
+            continue
+        raise AssertionError(bad)
+
+
+# ── loopback plan ───────────────────────────────────────────────────────────
+def test_loopback_plan_completes_and_records_match_the_sidecars():
+    tmp = _tmp()
+    try:
+        rec, d, fake = loopback_plan(tmp, plan_def=_three_step_def(tmp))
+        assert rec["status"] == "complete"
+        disk = _on_disk(d)
+        assert disk == json.loads(json.dumps(rec, default=str))
+        assert os.path.basename(d).startswith("plan_selftest-plan_")
+        folders = sorted(x for x in os.listdir(d) if os.path.isdir(os.path.join(d, x)))
+        assert [f[:3] for f in folders] == ["01_", "02_", "03_"]
+        assert folders[0].startswith("01_idle_") and folders[1].startswith("02_loop_")
+        for s in disk["steps"]:
+            r = _sidecar(d, s)["results"]
+            assert s["status"] == "done" and r["end_reason"] == "complete"
+            assert s["blg_name"] == r["run_log"]["blg_name"] is not None
+            assert s["teensy_ms_at_open"] == r["run_log"]["teensy_ms_at_open"]
+            assert s["rate_lines"] == [ln for _p, ln in r["rate_lines"]]
+            assert len(s["attempts"]) == 1
+        names = [s["blg_name"] for s in disk["steps"]]
+        assert names == ["RL0007.BLG", "RL0008.BLG", "RL0009.BLG"]
+        idle, loop, live = disk["steps"]
+        # Idle rates: '#' at start and end, the Run log closed, never a Run request
+        assert len(idle["rate_lines"]) == 2 and idle["blg_closed"] is not None
+        side = _sidecar(d, idle)["results"]
+        assert side["board_entered_run"] is False
+        with io.open(os.path.join(d, idle["run_folder"], "commands.csv")) as fh:
+            modes = set(line.split(",")[5] for line in list(fh)[1:])
+        assert modes == {"4"}
+        assert len(loop["rate_lines"]) >= 3
+        assert live["rosbag"] and os.path.isdir(os.path.join(d, live["rosbag"]))
+        assert live["rosbag"].startswith(live["run_folder"])
+        assert fake.states[-1][1] == 1
+        # the plan's index.csv lives in the plan folder (one row per step)
+        with io.open(os.path.join(d, "index.csv")) as fh:
+            assert len(list(fh)) == 4
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_stopped_step_retry_after_reboot_completes():
+    tmp = _tmp()
+    try:
+        box = {}
+
+        def hook(fake):
+            box["keys"].fake = fake
+            box["choose"].before = {"r": fake.reboot}
+        box["keys"] = FaultInRun(None)
+        box["choose"] = Script(["r"])
+        rec, d, fake = loopback_plan(tmp, choose=box["choose"], session_keys=box["keys"],
+                                     fake_hook=hook)
+        disk = _on_disk(d)
+        assert disk["status"] == "complete"
+        loop = disk["steps"][1]
+        assert loop["status"] == "done" and len(loop["attempts"]) == 2
+        assert loop["attempts"][0]["end_reason"].startswith("stopped: S-11")
+        assert loop["attempts"][1]["end_reason"] == "complete"
+        assert loop["attempts"][0]["run_folder"] != loop["attempts"][1]["run_folder"]
+        assert box["choose"].asked[0][0].startswith("[R] retry")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_stopped_step_skip_goes_on_and_gap_pause_continues():
+    tmp = _tmp()
+    try:
+        box = {"keys": FaultInRun(None), "choose": Script(["c", "s"])}
+
+        def hook(fake):
+            box["keys"].fake = fake
+            box["choose"].before = {"s": fake.reboot}
+        d3 = loopback_plan_def()
+        d3["steps"].append({"id": "idle2", "kind": "idle-rates", "purpose": "test: after skip",
+                            "dwell_s": 1.0, "run_log": False})
+        rec, d, fake = loopback_plan(tmp, plan_def=d3, choose=box["choose"],
+                                     session_keys=box["keys"], gap_keys=PressOnce(),
+                                     fake_hook=hook)
+        disk = _on_disk(d)
+        assert [s["status"] for s in disk["steps"]] == ["done", "skipped", "done"]
+        assert disk["steps"][1]["end_reason"].startswith("stopped: S-11")
+        assert disk["status"] == "complete"
+        # the pause in the first rest gap, then the R/S/A prompt of step 2
+        assert [a for _p, a in box["choose"].asked] == ["c", "s"]
+        assert box["choose"].asked[0][0].startswith("[C] continue")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_abort_then_resume_starts_at_the_first_step_not_done():
+    tmp = _tmp()
+    try:
+        box = {"keys": FaultInRun(None), "choose": Script(["a"])}
+
+        def hook(fake):
+            box["keys"].fake = fake
+        rec, d, _fake = loopback_plan(tmp, plan_def=_three_step_def(tmp), choose=box["choose"],
+                                      session_keys=box["keys"], fake_hook=hook)
+        disk = _on_disk(d)
+        assert disk["status"] == "aborted"
+        assert [s["status"] for s in disk["steps"]] == ["done", "stopped", "pending"]
+        assert PL.newest_incomplete(tmp)[0] == d
+        assert PL.next_step(disk)["number"] == 2
+        first_folder = disk["steps"][0]["run_folder"]
+        # resume on a freshly booted board
+        rec2, d2, _f2 = loopback_plan(tmp, resume_dir=d, fake_kw={"blg_index": 20})
+        disk = _on_disk(d)
+        assert d2 == d and disk["status"] == "complete"
+        assert [s["status"] for s in disk["steps"]] == ["done", "done", "done"]
+        assert disk["steps"][0]["run_folder"] == first_folder
+        assert len(disk["steps"][0]["attempts"]) == 1
+        assert len(disk["steps"][1]["attempts"]) == 2
+        assert disk["steps"][1]["blg_name"] == "RL0020.BLG"
+        assert len(disk["sessions"]) == 2
+        assert PL.newest_incomplete(tmp)[0] is None
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_build_mismatch_refuses_before_the_first_frame():
+    tmp = _tmp()
+    try:
+        rec, d, fake = loopback_plan(tmp, fake_kw={"fw": 1039, "use_drive_feedforward": 0})
+        assert rec is None and d is None
+        assert fake.packets == []
+        assert not [x for x in os.listdir(tmp) if x.startswith("plan_")]
+        # the FF-off plan accepts the same board
+        plan_def = loopback_plan_def(plan_id="ffoff", required_build={
+            "fw": 1039, "use_drive_feedforward": 0})
+        plan_def["steps"] = plan_def["steps"][:1]
+        rec, d, fake = loopback_plan(tmp, plan_def=plan_def,
+                                     fake_kw={"fw": 1039, "use_drive_feedforward": 0})
+        assert rec["status"] == "complete"
+        assert "FW=1039" in rec["build_seen"] and "USE_DRIVE_FEEDFORWARD=0" in rec["build_seen"]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ── plan-collect ────────────────────────────────────────────────────────────
+def _blg(path, start_ms, fw=39, run=True):
+    hdr = bytearray(64)
+    hdr[0:4] = b"BLG1"
+    hdr[4] = 10
+    hdr[6] = 0x10 if run else 0x01
+    struct.pack_into("<I", hdr, 8, start_ms)
+    struct.pack_into("<H", hdr, 18, fw)
+    with io.open(path, "wb") as fh:
+        fh.write(bytes(hdr) + os.urandom(200))
+
+
+def _snapshot(folder):
+    out = {}
+    for f in sorted(os.listdir(folder)):
+        p = os.path.join(folder, f)
+        with io.open(p, "rb") as fh:
+            out[f] = (hashlib.sha256(fh.read()).hexdigest(), os.path.getmtime(p))
+    return out
+
+
+def test_plan_collect_copies_matched_logs_and_leaves_the_card_unchanged():
+    tmp = _tmp()
+    try:
+        plan = PL.validate_plan(_three_step_def(tmp), _profs())
+        d = os.path.join(tmp, "runs", "plan_selftest-plan_20261201_120000")
+        os.makedirs(d)
+        rec = PL.new_record(plan, [1, 2, 3], "[BUILD] FW=39")
+        specs = [("RL0007.BLG", 10000), (None, None), ("RL0009.BLG", 90000)]
+        for s, (name, ms) in zip(rec["steps"], specs):
+            folder = "%02d_%s_20261201_120000" % (s["number"], s["id"])
+            os.makedirs(os.path.join(d, folder))
+            side = {"run_label": folder, "config": {"profile": {"key": "k"}},
+                    "results": {"run_log": {"blg_name": name, "teensy_ms_at_open": ms},
+                                "rate_lines": []}}
+            with io.open(os.path.join(d, folder, "sidecar.json"), "w", encoding="utf-8") as fh:
+                json.dump(side, fh)
+            s.update(status="done", end_reason="complete", run_folder=folder, blg_name=name,
+                     teensy_ms_at_open=ms, packet_rate_verdict="PASS",
+                     rate_lines=["rate: dt=1 a", "rate: dt=2 b"] if name else [])
+        rec["steps"][2]["rosbag"] = os.path.join(rec["steps"][2]["run_folder"], "rosbag_simple_x")
+        PL.write_record(d, rec)
+        card = os.path.join(tmp, "card")
+        os.makedirs(card)
+        _blg(os.path.join(card, "RL0007.BLG"), 10500)      # step 1 (inside the window)
+        _blg(os.path.join(card, "RL0009.BLG"), 200000)     # step 3 name, wrong millis
+        _blg(os.path.join(card, "RL0010.BLG"), 5000)       # no step
+        _blg(os.path.join(card, "ML0001.BLG"), 5000, run=False)
+        before = _snapshot(card)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = A.main(["plan-collect", "--card", card, "--runs-dir", os.path.join(tmp, "runs")])
+        assert rc == 0
+        assert _snapshot(card) == before
+        s1 = os.path.join(d, rec["steps"][0]["run_folder"], "RL0007.BLG")
+        with io.open(s1, "rb") as a, io.open(os.path.join(card, "RL0007.BLG"), "rb") as b:
+            assert a.read() == b.read()
+        assert not os.path.exists(os.path.join(d, rec["steps"][2]["run_folder"], "RL0009.BLG"))
+        with io.open(os.path.join(d, "summary.csv"), encoding="utf-8") as fh:
+            import csv
+            rows = list(csv.reader(fh))
+        assert rows[0] == PL.SUMMARY_COLS
+        assert [r[5] for r in rows[1:]] == ["RL0007.BLG", "no Run log", "RL0009.BLG not found on card"]
+        assert rows[1][9] == "rate: dt=1 a" and rows[1][10] == "rate: dt=2 b"
+        assert rows[3][7].endswith("rosbag_simple_x")
+        with io.open(os.path.join(d, "summary.txt"), encoding="utf-8") as fh:
+            txt = fh.read()
+        assert "Card files that match no step: 3" in txt
+        for n in ("RL0009.BLG", "RL0010.BLG", "ML0001.BLG"):
+            assert n in txt
+        assert "RL0010.BLG" in buf.getvalue()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ── plain-script runner (Python 3.8 without pytest) ─────────────────────────
+if __name__ == "__main__":
+    names = sorted(n for n in dir() if n.startswith("test_"))
+    passed = failed = skipped = 0
+    for n in names:
+        try:
+            globals()[n]()
+        except Skip as exc:
+            skipped += 1
+            print("SKIP %s: %s" % (n, exc))
+        except Exception as exc:
+            failed += 1
+            import traceback
+            traceback.print_exc()
+            print("FAIL %s: %r" % (n, exc))
+        else:
+            passed += 1
+            print("ok   %s" % n)
+    print("%d passed, %d failed, %d skipped (Python %s)"
+          % (passed, failed, skipped, sys.version.split()[0]))
+    sys.exit(1 if failed else 0)

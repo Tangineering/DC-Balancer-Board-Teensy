@@ -131,6 +131,26 @@ class FakeTeensy(object):
         self._set_state(99)
         self.console.emit("[STATE 99] error_code=0x%X (FAKE)  fault_flags=0x%X" % (code, bit))
 
+    def reboot(self):
+        """The operator's reboot after a latched fault (WQ-079 plan retry): a
+        power cycle clears the latch and returns to State 1 (Idle); an open
+        Run log is lost with the power (fw v39 has no close on reset), and the
+        card's next file name follows."""
+        self.fault_latched = 0
+        self.error_code = 0
+        self.error_source = 0
+        self.change_to_run = self.change_to_fin = False
+        if self.run_log_open:
+            self.blg_index += 1
+        self.run_log_open = False
+        self.run_log_close_pending = False
+        self.la_seen = False
+        self.ever = False
+        self.v_setpoint = 0.0
+        self._t_boot = time.perf_counter()
+        self._set_state(1)
+        self.boot_banner()
+
     # -- console keys --------------------------------------------------------
     def key(self, ch):
         if ch in ("L", "l") and self.state in (2, 3) and self.run_log_open:
@@ -160,6 +180,7 @@ class FakeTeensy(object):
     def _close_log(self):
         self.run_log_open = False
         self.console.emit("[SD] closed: RL%04d.BLG 12345 records, 0 dropped" % self.blg_index)
+        self.blg_index += 1          # the next open takes the card's next free name
 
     # -- the firmware's packet parse -----------------------------------------
     def _process(self, data):

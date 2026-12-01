@@ -11,8 +11,12 @@ Pi's own ROS 2 nodes (tools/pi_ros_nodes/) run under an in-process rclpy
 stand-in (rosshim.py) behind the same sender and stop path, and each live run
 records a rosbag2-layout MCAP (rosbag_mcap.py).
 
+Version 1.2 (WQ-079 Bench Test Plans) adds test plans (plan.py,
+data/test_plans.json): a whole bench session queued once and run step by
+step through the single-run path, with plan.json, resume and plan-collect.
+
 Operator procedure: docs/LAPTOP_PI_EMULATOR.md.  Stdlib only; Python 3.8+
 (the SDP node also needs numpy and scipy).
 """
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"

@@ -366,9 +366,11 @@ class RunFolder(object):
                   "v_setpoint", "share", "charge_goal", "la_n", "frame", "v1",
                   "v2", "kind", "hex"]
 
-    def __init__(self, runs_dir, profile_key):
+    def __init__(self, runs_dir, profile_key, name=None):
         stamp = time.strftime("%Y%m%d_%H%M%S")
-        base = "%s_%s" % (stamp, safe_name(profile_key))
+        # `name` (WQ-079 test plans): the folder name in place of
+        # "<stamp>_<profile key>", e.g. "03_exact-tick-log_<stamp>".
+        base = safe_name(name) if name else "%s_%s" % (stamp, safe_name(profile_key))
         path = os.path.join(runs_dir, base)
         n = 1
         while os.path.exists(path):
@@ -477,7 +479,8 @@ class RunSession(object):
     def __init__(self, stream, link, runs_dir, console=None, keys=None,
                  out=None, out_live=None, run_log=True, rate_every_s=0.0,
                  vbatt_stop_v=VBATT_STOP_V, expect_ip=None, options=None,
-                 banner=None, clock=time.perf_counter, require_idle=True):
+                 banner=None, clock=time.perf_counter, require_idle=True,
+                 folder_name=None):
         self.stream = stream
         self.link = link
         self.console = console
@@ -493,7 +496,7 @@ class RunSession(object):
         self.require_idle = bool(require_idle)
         self.tm = TelemetryMonitor(expect_ip)
         self.stats = PacketStats()
-        self.folder = RunFolder(runs_dir, stream.profile.key)
+        self.folder = RunFolder(runs_dir, stream.profile.key, name=folder_name)
         self.board_state = None
         self.state_lines = []
         self.rate_lines = []
@@ -671,6 +674,11 @@ class RunSession(object):
         with self._lock:
             self.stream.stop(t, reason)
 
+    def _tick(self, now, t):
+        """Called once per main-loop pass (WQ-079: the Idle-rates step's '#'
+        keys).  Nothing here for a single run."""
+        return None
+
     # -- live line --------------------------------------------------------------
     def live_text(self, now, t):
         tel = self.tm.last
@@ -788,6 +796,7 @@ class RunSession(object):
                             if next_rate is not None and now >= next_rate:
                                 self.console.send("#")
                                 next_rate = now + self.rate_every_s
+                        self._tick(now, t)
                         if self.stream.stopped:
                             if stop_deadline is None:
                                 stop_deadline = self.t0 + self.stream.stop_t + STOP_HOLD_MAX_S

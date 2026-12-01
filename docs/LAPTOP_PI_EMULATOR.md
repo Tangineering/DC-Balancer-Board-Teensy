@@ -3,7 +3,8 @@
 The laptop Pi emulator lets the bench laptop replace the Raspberry Pi on the Teensy Ethernet link. It sends the
 Pi command packets (22 bytes, or 33 bytes with look-ahead) at 50 Hz from fixed profiles, receives telemetry v4, and
 applies the Pi safety reactions. Each run writes one folder that correlates with the board's `RLnnnn.BLG`. Section 7
-describes the live EMS entries, which run the Pi's own EMS nodes (WQ-077 Laptop Live EMS).
+describes the live EMS entries, which run the Pi's own EMS nodes (WQ-077 Laptop Live EMS). Section 8 describes the
+test plans, which run a whole bench session step by step (WQ-079 Bench Test Plans).
 
 ## 1 One-time setup
 
@@ -100,6 +101,7 @@ the encoder and a loopback run on 127.0.0.1 and needs no board.
 | Firmware build line | `[BUILD] fw=.. BENCH_TEST=.. HIL_SIM=.. USE_ETHERNET=.. USE_DRIVE_FEEDFORWARD=.. FC_CHARGE_ALLOWED=..` | WQ-078 |
 | Signal table | `references/FCHEV_Signal_Table_2026-11-30B.xlsx` | D-140 |
 | Build | `tools/pi_emulator/build_exe.ps1` | WQ-076 |
+| Test plans | `tools/pi_emulator/data/test_plans.json`; plan record `plan.json` in each plan folder | WQ-079 |
 
 ## 7 Live EMS (WQ-077)
 
@@ -198,3 +200,103 @@ NOTE: The build prints "numpy and scipy found: live:sdp is included". With an in
 `.venv_benchlog`) it prints "live:sdp is unavailable in the exe" and the build continues. The 1.1.0 release was built
 with Python 3.12, PyInstaller, numpy and scipy 1.18.1 (versions in `release/BUILD_INFO.txt`); its zip is
 `tools/pi_emulator/release/PiEmulator_1.1.0.zip`.
+
+## 8 Test plans (WQ-079)
+
+A test plan is a whole bench session that the emulator runs step by step. Each step is one run of section 3 or
+section 7, or an Idle-rates dwell. Each step keeps the pre-run check, the Idle check, the SAFE stop path, the S-11,
+S-02 and V_batt stops, the share clamp and `charge_goal` 0. The plans are in `data\test_plans.json` of the release.
+
+### 8.1 The plans
+
+`fw39-bench` needs the `[BUILD]` line `fw=39`, `USE_DRIVE_FEEDFORWARD=1` and `BENCH_TEST=1`. It has 13 steps and
+takes about 34 min with the 20 s rest gaps.
+
+| No. | Step | Kind | What it does | Serves |
+|---|---|---|---|---|
+| 1 | `idle-rates-nolog` | Idle rates | 30 s in Idle, no Run log, `#` at start and end | WQ-049 |
+| 2 | `idle-rates-log` | Idle rates | 30 s in Idle with the Run log armed, `#` at start and end, then close | WQ-049 |
+| 3 | `exact-tick-log` | profile | `hil:exact-tick`, look-ahead on, Run log on, `#` every 5 s | WQ-076, WQ-049 |
+| 4 | `exact-tick-nolog` | profile | as step 3 with the Run log off | WQ-049 |
+| 5 | `ripple-ff` | profile | `hil:drive-ripple-meas-ff`, look-ahead on, `#` every 5 s | WQ-064 |
+| 6 | `ripple-fb` | profile | as step 5 with look-ahead off (the fw v38 law on the same build) | WQ-064 |
+| 7 | `ftp75-ff` | profile | `cycle:FTP75_smoothed_50Hz_3.5mps`, look-ahead on | WQ-064 |
+| 8 | `ftp75-drop10` | profile | as step 7 with `drop_every` 10 | WQ-064 |
+| 9 | `step-22` | profile | `step:2p0-1p2` (22-byte packets) | WQ-064 |
+| 10 | `la-fallback` | profile | `hil:lookahead-fallback` (drop, late and 22-byte faults) | WQ-064 |
+| 11 | `live-simple-ftp75` | live | `live simple` on the FTP-75 smoothed cycle, rosbag on | WQ-077 |
+| 12 | `live-sweep` | live | `live sweep`, staircase, `period_s` 20.0, `v_hold` 1.0, 120 s, rosbag on | WQ-077 |
+| 13 | `live-sdp-ftp75` | live | `live sdp` on the FTP-75 smoothed cycle, rosbag on | WQ-077 |
+
+`fw39-ffoff` needs `fw=1039` and `USE_DRIVE_FEEDFORWARD=0` (the FF-off build). It has 3 steps, about 8 min:
+`ripple-ffoff` (as step 5), `ftp75-ffoff` (as step 7) and `step-22-ffoff` (as step 9). Run it after you flash the
+FF-off build.
+
+NOTE: Every step uses the Run log unless the table says otherwise. An Idle-rates step sends SAFE frames (`mode_cmd`
+4, `v_sp` 0) on the 50 Hz grid and never requests Run.
+
+### 8.2 Before a plan
+
+1. Do steps 1 to 9 of section 2.
+2. Charge the battery pack. The bench does not charge it, and a step stops at V_batt below 7.6 V.
+3. For step 13 (`live-sdp-ftp75`), make sure that the SOC is above 0.30.
+4. Put an SD card in the Teensy.
+
+### 8.3 Run a plan
+
+1. Press Enter for the menu.
+2. Push T.
+3. Type the plan number.
+4. Read the steps, their purposes and the estimated duration.
+5. To remove a step or put it back, type its number.
+6. To start at step n, type `F` and the number, for example `F5`.
+7. Push S to start the plan.
+8. Make sure that the build check shows PASS. A mismatch stops the plan before the first frame.
+9. Keep the emulator window in focus.
+
+NOTE: Between two steps the emulator waits for the Idle reply, then counts down the rest gap on the live line. To
+pause the plan, push the space bar or Esc during the rest gap. Then push C to continue or A to stop the plan.
+
+NOTE: The command line does the same without the menu, for example:
+
+    PiEmulator.exe plan list
+    PiEmulator.exe plan run fw39-bench --steps 1-10
+    PiEmulator.exe plan run fw39-ffoff --yes
+
+`--force` starts a plan after a build mismatch or a preflight FAIL.
+
+### 8.4 When a step does not complete
+
+The plan stops before the next step when a step ends with any reason other than `complete`: an operator stop, a
+latched fault (S-11), telemetry loss, the V_batt stop, or a refusal.
+
+1. Read the end reason.
+2. When the emulator says that the board is in State 99, reboot the Teensy. Then do the State-98 `G` bring-up and push
+   `Q`, so that the board is in Idle.
+3. Push R to do the step again, S to skip it, or A to stop the plan.
+
+NOTE: A retry does the pre-run check again and makes a new run folder. `plan.json` keeps each attempt.
+
+### 8.5 Resume a plan
+
+1. Push T in the menu.
+2. Push N to resume the newest plan that did not finish.
+
+NOTE: A plan that was stopped with A, or that ended with a crash or a closed window, continues at its first step that
+is not `done` or `skipped`. The command line form is `PiEmulator.exe plan resume [<plan folder>]`. A step that ran
+while the window closed is done again.
+
+### 8.6 After a plan
+
+1. Find the plan folder `runs\plan_<plan id>_<date>_<time>\`. It holds `plan.json` and one run folder per step, for
+   example `03_exact-tick-log_<date>_<time>\`.
+2. Pull the SD card and put it in the laptop.
+3. Run `PiEmulator.exe plan-collect --card <card folder>`. Without `--plan` it uses the newest plan folder.
+4. Read `summary.txt` in the plan folder: the end reason, the `RLnnnn.BLG` name, the rosbag folder, the packet-rate
+   verdict and the first and last `#` rate line of each step.
+5. Make sure that each step that has a Run log shows its `RLnnnn.BLG` name.
+6. Read the card files that match no step at the end of `summary.txt`.
+
+NOTE: `plan-collect` copies each matched `RLnnnn.BLG` into the run folder of its step. It does not move or delete a
+card file. It matches by the file name and the `start_millis` of the BLG header, as `correlate` does. It also writes
+`summary.csv` with the same columns.
