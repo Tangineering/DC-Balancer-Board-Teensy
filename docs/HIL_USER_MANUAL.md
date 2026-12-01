@@ -2125,6 +2125,22 @@ The effect on a leg is as follows:
 
 An offline host-plant run of `ems-drive-cycle` (look-ahead off, no board attached) measured 2900 packets over 57.98 s, that is 50.000 packets per second, with packet intervals from 19.1 to 20.8 ms. `tools/test_hil_lookahead.py` pins the re-captured 22-byte digest (500 packets over 0 to 12 s with a mute at 10 s; before WQ-066, 499 packets).
 
+### WQ-070 Look-Ahead Grid Sampling: frames sampled on the 20 ms grid
+
+WQ-070 Look-Ahead Grid Sampling changes the sample time of the look-ahead frames. This block supersedes the "at t" wording of Section 8.2 for the look-ahead stream.
+
+In look-ahead mode, `PiCommander.tick()` samples each frame at its deadline-grid time (`PiCommander._la_due()`): the instant at which the 20 ms grid makes the frame due, not the jittered host tick at which it leaves. The rules are as follows:
+
+- An EMS frame that follows `ems_v_profile` carries the profile value at the grid time in the present slot, and the values at the next two grid points in the two future slots.
+- A timeline is walked up to the grid time on a due tick, so the frame carries the state that the timeline holds at that instant. The two future slots peek the next two grid points, rounded to 1 ns.
+- The 22-byte fallback window of `pi_lookahead_faults` is decided on the grid time.
+- When the grid re-anchors after a whole missed period, the frame is sampled at the re-anchor time.
+- The frame index, the timestamp field, the drop and late hooks and the 22-byte stream (look-ahead off) are unchanged.
+
+Before WQ-070, successive frames of an EMS ramp disagreed by the ramp slope times the host jitter, about 0.01 m/s per frame on the 0.5 m/s^2 ramp of `lookahead-fallback`. FFL-18 takes the discrete slope of the frames as a_ref, so each disagreement became a one-tick motor-current pulse of about 1 A (Block A of WQ-062 Fw39 HIL Campaign: `la_faulted_ramp_smooth` 1.1099 A, `exact-tick` 1.2197 A, `purge-dip` 0.8054 A). The real Pi sends grid-exact 50 Hz table values (thesis D-547). The timeline ramp of `share-step` also changes: on 98 of its frames the peek at t + 20 ms gave 4.039999999999999 s and missed the 4.04 s entry.
+
+An offline run of `hil_plant_sim.main()` with a jittered fake clock (each 1 ms host tick 0 to 0.9 ms long) and a capture socket checked every 33-byte frame of `exact-tick`, `lookahead-fallback` and `purge-dip`. In each leg the present slot equals the profile at the frame index times 20 ms, each future slot equals the present slot of the later frame, and each frame-to-frame difference equals the profile's grid difference (all three maxima 0). The same run with the pre-WQ-070 commander gave a 0.00066 m/s frame-to-frame disagreement at this jitter.
+
 ## 9. SD-card Run logs on HIL runs (WQ-068)
 
 ### 9.1 Purpose

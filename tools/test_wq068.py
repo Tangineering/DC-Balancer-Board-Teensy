@@ -521,8 +521,14 @@ def test_sd_log_on_sends_arm_frames_with_the_csv_run_tag_and_records_the_sidecar
 # Captured with the pre-WQ-068 hil_plant_sim.py (main 8f071da): the first 20 s
 # of the commander of each scenario, release_late() before tick() as main()
 # does: (packets, sha256 over the packets in send order).
+# RE-PINNED by WQ-070 Look-Ahead Grid Sampling (D-136): ("share-step", True)
+# moved because the timeline look-ahead peeks the next grid points rounded to
+# 1 ns (4.02 + 0.02 = 4.039999999999999 missed the 4.04 ramp entry on 98
+# frames).  Old value (1001,
+# "4e309220fb943572a99b585f02bfda48c5116a1f33b6e63c506d5b4e762057a0").  The
+# three other streams (both 22-byte ones included) are unchanged.
 CAPTURED_STREAMS = {
-    ("share-step", True): (1001, "4e309220fb943572a99b585f02bfda48c5116a1f33b6e63c506d5b4e762057a0"),
+    ("share-step", True): (1001, "9acca8f4a67d8bbf51e9f28f92afa220653c1277bfac79adce97e62318579bd2"),
     ("share-step", False): (1001, "b7cf49130358a2a54a57118934ccd9521f3d81b5de5a0f64d1929f685fdb8046"),
     ("charge-cruise", False): (1001, "241a55b13912c8a45efa8ff810442794c6fb7395f889f6cd048f0c3cd8ae17e5"),
     ("charge-cruise", True): (1001, "2f532b27997bfc7d807c89bcae1f8bf36e5865616da3d845919bbdfe47d9be26"),
@@ -1426,3 +1432,111 @@ def test_controller_closed_flag_after_a_gap_is_a_close_not_a_lost_log():
     _tick(c, 1.0, _obs(state=1, flags=0, **live), s)             # the lost timer starts
     _tick(c, 1.6, _obs(state=1, flags=CLOSED, **live), s)        # 0.6 s later: CLOSED is a sign of life
     assert c.phase == "closed" and c.error is None
+
+
+# ─────────────────────────────────────────────────────────────────────────
+# 11. WQ-070 Look-Ahead Grid Sampling: the phase-error scope and ff_path_clean
+# ─────────────────────────────────────────────────────────────────────────
+
+def _judged_faults(path, faults):
+    spec = {"lookahead_rate": rhs._fw39_la_spec(faulted=True),
+            "pending": [rhs._FW39_PENDING_PHASE]}
+    meta = {"results": {"pi_lookahead_counts": {"sent_33": 0, "frames": 1}},
+            "config": {"pi_lookahead": True, "pi_lookahead_faults": faults}}
+    m = rhs.scan_fw39(path, spec, meta, 14.0)
+    return {c["name"]: c for c in rhs.judge_fw39(spec, m)}["fw39_ff_phase_error"], m
+
+
+def test_wq070_phase_scope_from_faults():
+    assert rhs._fw39_phase_scope(None) == ([], 0.5)
+    assert rhs._fw39_phase_scope({"drop_every": 10}) == ([], 0.5)
+    win, b = rhs._fw39_phase_scope({"fallback_from_s": 12.0, "fallback_until_s": 16.0,
+                                    "late_every": 5, "late_ms": 8.0})
+    assert win == [(12.0, 16.0)] and b == pytest.approx(0.5)    # 8/20 + 0.1
+    assert rhs._fw39_phase_scope({"late_every": 5, "late_ms": 12.0})[1] == pytest.approx(0.7)
+    assert rhs._fw39_phase_scope({"late_every": 5, "late_ms": 2.0})[1] == 0.5   # never below D-623
+    win, _ = rhs._fw39_phase_scope({"fallback_from_s": 3.0})
+    assert win == [(3.0, float("inf"))]
+
+
+def test_wq070_fallback_window_is_not_scored(tmp_path):
+    # Run starts at row 300 (t = 0.300 s); frames change every 20 rows; ph -1 for
+    # t in [5.0, 7.0) only (the 22-byte window's dropped-packet signature).
+    p = str(tmp_path / "fb.csv")
+    _gen_csv(p, ph_fn=lambda i: -1.0 if 4700 <= i < 6700 else 0.2)
+    c, m = _judged_faults(p, None)
+    assert not c["passed"] and m["frame"]["phase"]["n_over"] > 0
+    c, m = _judged_faults(p, {"fallback_from_s": 5.0, "fallback_until_s": 7.0})
+    assert c["passed"], c["detail"]
+    assert m["frame"]["phase"]["n_excluded"] == 100 and "22-byte window" in c["detail"]
+    # a window that misses the bad frames does not hide them
+    c, _m = _judged_faults(p, {"fallback_from_s": 5.5, "fallback_until_s": 7.0})
+    assert not c["passed"]
+
+
+def test_wq070_read_position_skips_rows_before_a_d2_arrival(tmp_path):
+    # Frames step by 1 every 20 rows, except one step by 2 at run row 3020;
+    # x reaches the hold (2.0) on the rows just before it.
+    def ff(i):
+        i = max(i, 0)
+        return i // 20 + (1 if i >= 3020 else 0)
+    p = str(tmp_path / "d2.csv")
+    _gen_csv(p, ff_fn=ff, x_fn=lambda i: 2.0 if 3010 <= i < 3020 else 1.0)
+    c, m = _judged_faults(p, None)
+    assert c["passed"], c["detail"]
+    assert m["frame"]["phase"]["n_x_d2_excluded"] == 20
+    assert m["frame"]["phase"]["x_max"] == 1.0
+    # the same rows before a d = 1 arrival still fail
+    q = str(tmp_path / "d1.csv")
+    _gen_csv(q, x_fn=lambda i: 2.0 if 3010 <= i < 3020 else 1.0)
+    c, m = _judged_faults(q, None)
+    assert not c["passed"] and m["frame"]["phase"]["n_x_hold"] == 10
+
+
+def test_wq070_late_frame_bound_applies_on_a_delayed_leg(tmp_path):
+    p = str(tmp_path / "late.csv")
+    _gen_csv(p, ph_fn=lambda i: 0.65 if i == 3000 else 0.2)
+    assert not _judged_faults(p, None)[0]["passed"]                       # D-623 0.5
+    c, _m = _judged_faults(p, {"late_every": 5, "late_ms": 12.0})         # 0.7 frame
+    assert c["passed"] and "bound 0.7 frame" in c["detail"]
+
+
+def _ffp_csv(path, bits, n_run=500, n_idle=50, tail=True):
+    cols = ["t", "state", "current"] + (["board_us", "ff_bits"] if tail else [])
+    with open(path, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(cols)
+        for k in range(n_idle + n_run):
+            st = 1 if k < n_idle else 2
+            row = ["%.3f" % (k / 1000.0), st, 0.0]
+            if tail:
+                row += [1000 + k * 1000, bits(k - n_idle) if st == 2 else 22]
+            w.writerow(row)
+
+
+def test_wq070_ff_path_clean_three_cases(tmp_path):
+    clear, setb, old = (str(tmp_path / n) for n in ("c.csv", "s.csv", "o.csv"))
+    _ffp_csv(clear, lambda i: 22)
+    _ffp_csv(setb, lambda i: 31 if i >= 100 else 22)
+    _ffp_csv(old, None, tail=False)
+    c = rhs.ff_path_clean_check(rhs.scan_ff_path_clean(clear))
+    assert c["name"] == "ff_path_clean" and c["passed"]
+    c = rhs.ff_path_clean_check(rhs.scan_ff_path_clean(setb))
+    assert not c["passed"]
+    assert "400 of 500 State-2 frames" in c["detail"] and "t = 0.150 s" in c["detail"]
+    assert rhs.ff_path_clean_check(rhs.scan_ff_path_clean(old)) is None      # 18-byte board
+    # a CSV with the columns but blank tail cells (an 18-byte board) is absent too
+    blank = str(tmp_path / "b.csv")
+    with open(blank, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["t", "state", "current", "board_us", "ff_bits"])
+        w.writerow(["0.001", 2, 0.0, "", ""])
+    assert rhs.ff_path_clean_check(rhs.scan_ff_path_clean(blank)) is None
+
+
+def test_wq070_ff_path_clean_applies_to_22_byte_legs_only():
+    f = rhs.ff_path_clean_applies
+    assert f({"config": {"pi_lookahead": False, "pi_lookahead_source": "default"}})
+    assert not f({"config": {"pi_lookahead": True, "pi_lookahead_source": "scenario"}})
+    assert not f({"config": {"pi_lookahead": False, "pi_lookahead_source": "pi-live"}})
+    assert not f({"config": {}}) and not f(None)

@@ -15047,11 +15047,53 @@ def _ff_x_hold():
     return _FF_X_HOLD_CACHE[0]
 
 
-def _scan_obs_tail(csv_path, settle_s=1.0, t_window=None):
+def _commit_x(ph, xs, x_hold):
+    """WQ-070: fold read positions into the phase record's x_max / n_x_hold."""
+    for x in xs:
+        ph["x_max"] = x if ph["x_max"] is None else max(ph["x_max"], x)
+        if x_hold is not None and x >= x_hold:
+            ph["n_x_hold"] += 1
+
+
+def _fw39_phase_scope(faults, period_s=0.02):
+    """WQ-070: (exclude windows, phase bound) of one run from its look-ahead
+    faults (the sidecar's config.pi_lookahead_faults). The 22-byte fallback
+    window [from, until) is excluded (until None = to the end of the run); a
+    leg that delays frames on purpose gets the late-frame bound late_ms / 20 +
+    0.1 frame, never below D-623's 0.5; every other leg keeps 0.5."""
+    f = faults or {}
+    win = []
+    if f.get("fallback_from_s") is not None:
+        until = f.get("fallback_until_s")
+        win.append((float(f["fallback_from_s"]),
+                    float("inf") if until is None else float(until)))
+    bound = FW39_PHASE_ERR_MAX_FRAMES
+    if f.get("late_every") and f.get("late_ms") is not None:
+        bound = max(bound, float(f["late_ms"]) / (period_s * 1000.0) + 0.1)
+    return win, bound
+
+
+def _scan_obs_tail(csv_path, settle_s=1.0, t_window=None, phase_exclude=(),
+                   phase_bound=None):
     """Frame-tail statistics of one CSV (see the block comment). Pure apart
     from reading the file. `settle_s` drops the first seconds of State 2 from
     the loop / drive / rate statistics; `t_window` (s, s) additionally bounds
-    them when given (the exact-tick window)."""
+    them when given (the exact-tick window).
+
+    WQ-070 Look-Ahead Grid Sampling (the phase-error scope):
+      * `phase_exclude` is a list of host-time windows [t0, t1) (the run's
+        declared 22-byte fallback windows, _fw39_phase_scope()). A frame
+        whose row falls inside one is not scored: a dropped 22-byte packet is
+        invisible to the board (no frame index), so the next one counts as
+        d = 1 with ph about -1 frame. The frame counter still follows them.
+      * The read-position criterion skips the rows that precede a d >= 2
+        arrival (a dropped frame: the reference runs toward DRIVE_FF_X_HOLD
+        for a 40 ms gap by design); `n_x_d2_excluded` counts those rows.
+      * `phase_bound` (frames) replaces D-623's 0.5 for a leg that delays
+        frames on purpose (late_ms / 20 + 0.1); None = D-623."""
+    if phase_bound is None:
+        phase_bound = FW39_PHASE_ERR_MAX_FRAMES
+    phase_exclude = [tuple(w) for w in (phase_exclude or ())]
     out = {"available": False, "reason": None}
     try:
         fh = open(csv_path, newline="")
@@ -15073,7 +15115,10 @@ def _scan_obs_tail(csv_path, settle_s=1.0, t_window=None):
         dt_fw_sum = dt_fw_n = dt_pauses = 0
         gaps = 0
         ph = {"n_new": 0, "max_abs": None, "n_over": 0, "x_max": None,
-              "n_x_hold": 0, "prev_frame": None}
+              "n_x_hold": 0, "prev_frame": None, "bound": float(phase_bound),
+              "excluded_windows": [list(w) for w in phase_exclude],
+              "n_excluded": 0, "n_x_d2_excluded": 0}
+        x_pend = []            # read positions since the last new frame (WQ-070)
         la_first = la_last = None
         la_run = []            # (board_us, la_rx_count, host count) on State-2 frames
         n_scored = n_active = 0   # review M2: scored frames, and those with the log ACTIVE
@@ -15140,20 +15185,38 @@ def _scan_obs_tail(csv_path, settle_s=1.0, t_window=None):
             # Phase clock: every FFL-18 frame in Run (no settle exclusion: the
             # D-623 criterion holds at EVERY new frame).
             if in_run and (cur["ff_bits"] & FF_BIT_PATH_FFL18):
-                if ph["prev_frame"] is not None and cur["ff_frame"] != ph["prev_frame"]:
+                excl = any(w0 <= t < w1 for w0, w1 in phase_exclude)
+                new = (ph["prev_frame"] is not None
+                       and cur["ff_frame"] != ph["prev_frame"])
+                if excl:
+                    # WQ-070: the 22-byte fallback window is not scored.
+                    if new:
+                        ph["n_excluded"] += 1
+                    x_pend = []
+                    ph["prev_frame"] = cur["ff_frame"]
+                    prev = cur
+                    continue
+                if new:
                     ph["n_new"] += 1
                     if cur["ph"] is not None:
                         a = abs(cur["ph"])
                         ph["max_abs"] = a if ph["max_abs"] is None else max(ph["max_abs"], a)
-                        if a > FW39_PHASE_ERR_MAX_FRAMES:
+                        if a > ph["bound"]:
                             ph["n_over"] += 1
+                    # WQ-070: the rows read since the previous arrival count
+                    # for the read-position criterion only when this arrival
+                    # is d = 1 (a d >= 2 arrival ends a designed 40 ms gap).
+                    d = (cur["ff_frame"] - ph["prev_frame"]) & 0xFFFF
+                    if d >= 2:
+                        ph["n_x_d2_excluded"] += len(x_pend)
+                    else:
+                        _commit_x(ph, x_pend, x_hold)
+                    x_pend = []
                 ph["prev_frame"] = cur["ff_frame"]
                 if cur["x"] is not None:
-                    ph["x_max"] = (cur["x"] if ph["x_max"] is None
-                                   else max(ph["x_max"], cur["x"]))
-                    if x_hold is not None and cur["x"] >= x_hold:
-                        ph["n_x_hold"] += 1
+                    x_pend.append(cur["x"])
             prev = cur
+        _commit_x(ph, x_pend, x_hold)
     if n_frames == 0:
         out["reason"] = ("no WQ-068 frame tail in the CSV: the board sent the "
                          "pre-WQ-068 18-byte frame")
@@ -15230,18 +15293,27 @@ def _judge_fw39_scored(pd, spec, m, la_counts):
               and ph.get("max_abs") is not None and x_ok)
         return {"name": name, "passed": ok,
                 "detail": ("D-623 phase error at every new FFL-18 frame: %d new "
-                           "frames, max |ff_ph_err| %s (bound %.1f frame, %d "
+                           "frames, max |ff_ph_err| %s (bound %.2g frame, %d "
                            "over), max read position %s against DRIVE_FF_X_HOLD "
-                           "%s (%d frames at the hold) (PROVISIONAL: first "
+                           "%s (%d frames at the hold)%s (PROVISIONAL: first "
                            "registration, WQ-068)"
                            % (ph.get("n_new", 0),
                               "n/a" if ph.get("max_abs") is None
                               else "%.4f" % ph["max_abs"],
-                              FW39_PHASE_ERR_MAX_FRAMES, ph.get("n_over", 0),
+                              ph.get("bound", FW39_PHASE_ERR_MAX_FRAMES),
+                              ph.get("n_over", 0),
                               "n/a" if ph.get("x_max") is None
                               else "%.4f" % ph["x_max"],
                               "n/a" if xh is None else "%g" % xh,
-                              ph.get("n_x_hold", 0)))}
+                              ph.get("n_x_hold", 0),
+                              ("; WQ-070 scope: %d frames in the 22-byte "
+                               "window(s) %s and %d read positions before a "
+                               "d >= 2 arrival not scored"
+                               % (ph.get("n_excluded", 0),
+                                  ph.get("excluded_windows"),
+                                  ph.get("n_x_d2_excluded", 0)))
+                              if (ph.get("excluded_windows")
+                                  or ph.get("n_x_d2_excluded")) else ""))}
     if name == "fw39_lookahead_rx_rate":
         la = fr.get("la_rx") or {}
         la_spec = spec.get("lookahead_rate") or {}
@@ -15271,6 +15343,96 @@ def _judge_fw39_scored(pd, spec, m, la_counts):
                            "+ 0.2 %%); %s"
                            % (delta, span_txt, sent, FW39_LA_COUNT_TOL, rate_txt))}
     return None
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# WQ-070 (scope added by the orchestrator): `ff_path_clean`, a precondition of
+# every leg whose Pi stream is 22-byte only.
+#
+# Block A/B of the fw v39 campaign found that driveFfLa_seen and
+# driveFfLa_laSeen survive hilWarmReset(), so a 22-byte leg run after a
+# look-ahead leg on the same boot runs FFL-18 with the hold rule instead of the
+# fw v38 feedback law: its frames show ff_bits 31 (bit0 = FFL-18 path in use)
+# instead of 22. The check FAILS when any State-2 frame of a 65-byte board has
+# bit0 set, and names the first time and the count. On an 18-byte board (no
+# frame tail) it is absent. The firmware fix is a separate item; this check
+# only makes the leak visible on every affected leg.
+# ═════════════════════════════════════════════════════════════════════════════
+def scan_ff_path_clean(csv_path):
+    """State-2 frames with ff_bits bit0 set, over the distinct frames of one
+    CSV (a frame repeats on host ticks without a new one; distinct by
+    `board_us`). Returns {"available": False, "reason"} when the CSV has no
+    frame tail or no frame carries one (an 18-byte board). Streams the CSV."""
+    out = {"available": False, "reason": None}
+    try:
+        fh = open(csv_path, newline="")
+    except (OSError, TypeError) as exc:
+        out["reason"] = "could not open %r: %s" % (csv_path, exc)
+        return out
+    n_frames = n_run = n_bit0 = 0
+    first_t = None
+    prev_bu = None
+    with fh:
+        rd = csv.DictReader(fh)
+        if not rd.fieldnames or "board_us" not in rd.fieldnames \
+                or "ff_bits" not in rd.fieldnames:
+            out["reason"] = "the CSV has no WQ-068 frame tail columns"
+            return out
+        for row in rd:
+            bu = _fnum(row.get("board_us"))
+            if bu is None:
+                continue
+            bu = int(bu)
+            if bu == prev_bu:
+                continue
+            prev_bu = bu
+            n_frames += 1
+            st, t = _fnum(row.get("state")), _fnum(row.get("t"))
+            if st is None or int(st) != 2:
+                continue
+            n_run += 1
+            if int(_fnum(row.get("ff_bits")) or 0) & FF_BIT_PATH_FFL18:
+                n_bit0 += 1
+                if first_t is None:
+                    first_t = t
+    if n_frames == 0:
+        out["reason"] = "no frame tail: the board sent the 18-byte frame"
+        return out
+    out.update(available=True, n_frames=n_frames, n_run_frames=n_run,
+               n_ffl18=n_bit0, first_t=first_t)
+    return out
+
+
+def ff_path_clean_applies(run_meta):
+    """True when the run's Pi stream was 22-byte only: the sidecar records
+    the look-ahead off and a PiCommander (not the real Pi) owned the link."""
+    cfg = (run_meta or {}).get("config") or {}
+    if "pi_lookahead" not in cfg:
+        return False
+    return (not cfg.get("pi_lookahead")
+            and cfg.get("pi_lookahead_source") != "pi-live")
+
+
+def ff_path_clean_check(m):
+    """The `ff_path_clean` check from scan_ff_path_clean(), or None when the
+    board sent no frame tail (absent on an 18-byte board)."""
+    if not (m or {}).get("available"):
+        return None
+    ok = m["n_ffl18"] == 0 and m["n_run_frames"] > 0
+    if m["n_run_frames"] == 0:
+        detail = ("no State-2 frame in the run: the 22-byte leg's drive path "
+                  "was not observed")
+    elif ok:
+        detail = ("22-byte leg on the fw v38 feedback law: 0 of %d State-2 "
+                  "frames show ff_bits bit0 (FFL-18 path)" % m["n_run_frames"])
+    else:
+        detail = ("22-byte leg ran FFL-18: %d of %d State-2 frames show "
+                  "ff_bits bit0 (FFL-18 path), first at t = %.3f s. The "
+                  "look-ahead latch (driveFfLa_seen / driveFfLa_laSeen) "
+                  "survived hilWarmReset() from an earlier look-ahead leg on "
+                  "this boot, so this leg's drive results are not the fw v38 "
+                  "law's" % (m["n_ffl18"], m["n_run_frames"], m["first_t"]))
+    return {"name": "ff_path_clean", "passed": ok, "detail": detail}
 
 
 def sd_log_opened_check(res):
@@ -15449,9 +15611,12 @@ def scan_fw39(csv_path, spec, run_meta=None, duration_s=None):
     if spec.get("pending") or spec.get("sd_log_ab"):
         ab = spec.get("sd_log_ab") or {}
         win = (dt_spec or {}).get("t_window")
+        _ex, _pb = _fw39_phase_scope(
+            ((run_meta or {}).get("config") or {}).get("pi_lookahead_faults"))
         out["frame"] = _scan_obs_tail(csv_path,
                                       settle_s=float(ab.get("settle_s", 1.0)),
-                                      t_window=tuple(win) if win else None)
+                                      t_window=tuple(win) if win else None,
+                                      phase_exclude=_ex, phase_bound=_pb)
         if ab:
             pcsv = _partner_csv(csv_path, ab["partner"])
             out["partner_csv"] = pcsv
@@ -18860,6 +19025,14 @@ def _run_plan(plan, args, problems, results, write_outputs):
                     (_rm.get("results") or {}).get("sd_log"))
                 checks.append(_sdc)
                 passed = passed and _sdc["passed"]
+            # WQ-070: every 22-byte-only leg gets `ff_path_clean` (absent on
+            # an 18-byte board and on a --pi-live run).
+            if (not getattr(args, "pi_live", False)
+                    and ff_path_clean_applies(_rm)):
+                _fpc = ff_path_clean_check(scan_ff_path_clean(item["csv"]))
+                if _fpc is not None:
+                    checks.append(_fpc)
+                    passed = passed and _fpc["passed"]
             if fw_m is not None:
                 metrics["fw39"] = fw_m
             if dr_m is not None:
