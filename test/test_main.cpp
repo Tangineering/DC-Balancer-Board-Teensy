@@ -31621,6 +31621,7 @@ static void test_wq59_second_cause_same_pass() {
 #endif
 
 #include "test_wq068.h"   // WQ-068: Run log, HIL control frame, 65-byte observation frame
+#include "test_wq074.h"   // WQ-074: loop / share / drive execution counters and the # rate line
 
 int main() {
     printf("teensy_controller.ino — unit tests\n");
@@ -32361,6 +32362,15 @@ int main() {
 #if HIL_SIM
     test_wq068_hil_send_tick_is_65_bytes_with_live_tail();
 #endif
+
+    // WQ-074 Share Loop Rate Counter (every build).
+    test_wq074_rate_arithmetic();
+    test_wq074_counters();
+    test_wq074_key_idle_and_run();
+    test_wq074_print_does_not_change_control();
+    test_wq074_print_never_blocks();
+    test_wq074_peek_only();
+    test_wq074_status_dump_and_reset();
 
     printf("\n===================================\n");
     printf("Results: %d passed, %d failed\n", g_tests_passed, g_tests_failed);
