@@ -492,17 +492,39 @@ def _function_body(src, signature):
     return src[i:j + 2]
 
 
+def _strip_comments(src):
+    src = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+    return re.sub(r"//[^\n]*", "", src)
+
+
 def test_wq065_bench_log_is_sampled_only_in_state_98():
-    src = _ino()
-    calls = [m.start() for m in re.finditer(r"^\s*logSampleTick\(\);", src,
-                                            re.M)]
-    assert len(calls) == 1, "logSampleTick() call sites changed: revisit WQ-065"
+    # WQ-068 re-pin (D-136). Old: exactly ONE call site (doState98), counted with
+    # r"^\s*logSampleTick\(\);" -- a regex that misses a guarded call such as
+    # "if (logRunOwned && logActive) logSampleTick();", so it passed vacuously
+    # once runLogTick() gained its call. New: exactly TWO call sites in code
+    # (comments stripped, the "void logSampleTick();" prototype excluded): doState98()
+    # and runLogTick(), the latter guarded by the Run-log ownership and never
+    # reached in State 98.
+    src = _strip_comments(_ino())
+    calls = [m.start() for m in re.finditer(r"(?<!void )\blogSampleTick\(\)\s*;",
+                                            src)]
+    assert len(calls) == 2, "logSampleTick() call sites changed: revisit WQ-068"
     body = _function_body(src, "void doState98() {")
     assert "logSampleTick();" in body
-    # and loop() only drains (no sampling outside State 98)
+    rl_body = _function_body(src, "void runLogTick() {")
+    assert len(re.findall(r"\blogSampleTick\(\)\s*;", rl_body)) == 1
+    assert re.search(r"if\s*\(\s*logRunOwned\s*&&\s*logActive\s*\)\s*logSampleTick\(\)\s*;",
+                     rl_body)
+    # runLogTick() leaves State 98 before it can sample (State 98 samples itself)
+    assert rl_body.index("mainState == 98") < rl_body.index("logSampleTick();")
+    assert "return;" in rl_body[rl_body.index("mainState == 98"):
+                                rl_body.index("logSampleTick();")]
+    # loop() calls runLogTick() once and never samples itself
     loop_body = _function_body(src, "void loop() {")
     assert "logDrainTick();" in loop_body
+    assert loop_body.count("runLogTick();") == 1
     assert "logSampleTick();" not in loop_body
+    assert loop_body.index("runLogTick();") < loop_body.index("logDrainTick();")
     for st in ("void doState1() {", "void doState2() {"):
         assert "logSampleTick" not in _function_body(src, st), st
 
@@ -520,8 +542,13 @@ def test_wq065_pending_records_stay_pending_and_name_the_route():
             continue
         for pd in fw.get("pending", []):
             seen.add(pd["name"])
-            assert "WQ-065 finding" in pd["needs"], (name, pd["name"])
-            assert "BLG v10 is no route" in pd["needs"]
+            # WQ-068 re-pin (D-136). Old: "WQ-065 finding" and "BLG v10 is no
+            # route" in the needs text. New: the route text now says the checks
+            # are scored from the 65-byte frame and stay PENDING only on the
+            # pre-WQ-068 18-byte frame.
+            assert "WQ-068" in pd["needs"], (name, pd["name"])
+            assert "65-byte observation frame" in pd["needs"]
+            assert "18-byte frame" in pd["needs"]
     assert seen == set(_PENDING_NAMES)
     spec = rhs.FAULT_EXPECTATIONS["exact-tick"]["fw39"]
     good = {"drive_tick": {"n_changes": 6000, "span_s": 12.0,

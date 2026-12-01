@@ -1362,6 +1362,12 @@ def test_picommander_always_active_50hz_cadence_matches_pi_cmd_hz():
 # 7. SCENARIOS registry
 # ─────────────────────────────────────────────────────────────────────────
 
+# WQ-068 re-pin (D-136): every CSV now ends with the WQ-068 tail, the 19 OBS_EXT_FIELDS
+# columns and the host_la_sent_33 column (20 columns), appended AFTER h2_gfc_cum_g and
+# v_true / fly_theta. Tests that pinned a column by its offset from the END of the header
+# now take the offset on the header without that tail.
+WQ068_TAIL = 20
+
 EXPECTED_SCENARIO_NAMES = {
     "steady", "step-load", "sag", "v-bus-sense-offset", "comm-loss", "drive",
     "charge-cruise", "charge-regen", "charge-fault", "soc-depletion",
@@ -1413,6 +1419,8 @@ EXPECTED_SCENARIO_NAMES = {
     "exact-tick", "lookahead-fallback", "share-step", "purge-dip",
     # WQ-067 (2026-11-30): the smoothed 50 Hz FTP-75 bench cycle, FF off / on.
     "ems-ftp75-smooth", "ems-ftp75-smooth-ff",
+    # WQ-068 re-pin (old: 59 names; new: 60): the SD-logging A/B leg.
+    "sd-log-ab-meas-ff",
 }
 
 
@@ -1550,6 +1558,7 @@ EXPECTED_SCENARIO_DURATIONS_S = {
     # WQ-061: the twins carry their parent's duration; the four new legs.
     "drive-ripple-meas-ff": 67.0,
     "drive-ripple-force-ff": 67.0,
+    "sd-log-ab-meas-ff": 67.0,      # WQ-068 re-pin: new entry, the partner duration
     "ems-drive-cycle-ff": 58.0,
     "exact-tick": 26.0,
     "lookahead-fallback": 28.0,
@@ -2139,6 +2148,10 @@ def test_csv_schema_sim_mode_appends_soc(tmp_path):
     # h2_gfc_cum_g (2026-09-08, the H-20 map round) is appended LAST OF ALL,
     # after the board-field tail, in simulated mode only -- see the
     # `header_row += ["h2_gfc_cum_g"]` guard in hil_plant_sim.main().
+    # WQ-068 re-pin: old header[-1] == "h2_gfc_cum_g"; new: the last 20 columns are the WQ-068
+    # tail and h2_gfc_cum_g is the column before it (every slice below is on the header minus it).
+    assert header[-WQ068_TAIL:] == list(hil.OBS_EXT_FIELDS) + ["host_la_sent_33"]
+    header = header[:-WQ068_TAIL]
     assert header[-1] == "h2_gfc_cum_g"
     assert header[-5:-1] == ["fc_ceil", "bt_ceil", "sel_armed", "sel_fc"]
     assert header[-17:-5] == ["mppt_thresh_cnt", "error_code",
@@ -2160,6 +2173,10 @@ def test_csv_schema_hifi_mode_appends_elec_columns(tmp_path):
     # (fw v28, aux bits 6/7) are appended after the MPC
     # block in BOTH schemas -- observed BOARD fields, like mppt_thresh_cnt.
     # h2_gfc_cum_g (2026-09-08) is appended LAST OF ALL, simulated mode only.
+    # WQ-068 re-pin: old header[-1] == "h2_gfc_cum_g"; new: the last 20 columns are the WQ-068
+    # tail and h2_gfc_cum_g is the column before it (every slice below is on the header minus it).
+    assert header[-WQ068_TAIL:] == list(hil.OBS_EXT_FIELDS) + ["host_la_sent_33"]
+    header = header[:-WQ068_TAIL]
     assert header[-1] == "h2_gfc_cum_g"
     assert header[-5:-1] == ["fc_ceil", "bt_ceil", "sel_armed", "sel_fc"]
     assert header[-17:-5] == ["mppt_thresh_cnt", "error_code",
@@ -2209,6 +2226,10 @@ def test_csv_schema_replay_mode_appends_cmd_columns_after_replay_rec(tmp_path):
                   "mpc_solve_ms", "mpc_share_pred_err",
                   "mpc_budget_hit", "fc_ceil", "bt_ceil",
                   "sel_armed", "sel_fc"]
+    # WQ-068 re-pin (D-136): old header ended at the sel_fc power tail; new: the 20-column
+    # WQ-068 tail (19 OBS_EXT_FIELDS + host_la_sent_33) follows it, so it is checked and cut first.
+    assert header[-WQ068_TAIL:] == list(hil.OBS_EXT_FIELDS) + ["host_la_sent_33"]
+    header = header[:-WQ068_TAIL]
     assert header == (REPLAY_CSV_HEADER_PIN
                       + ["cmd_v_sp", "cmd_share_sp", "mppt_thresh_cnt",
                          "error_code"] + POWER_TAIL)
@@ -2469,6 +2490,10 @@ def test_replay_commands_csv_header_cmd_columns_after_replay_rec(tmp_path):
     header, _rows = _run_main_csv(
         tmp_path, ["--replay", blg_path, "--replay-commands", "--duration", "0.02"],
         name="replay_cmds.csv")
+    # WQ-068 re-pin (D-136): old header ended at the sel_fc power tail; new: the 20-column
+    # WQ-068 tail (19 OBS_EXT_FIELDS + host_la_sent_33) follows it, so it is checked and cut first.
+    assert header[-WQ068_TAIL:] == list(hil.OBS_EXT_FIELDS) + ["host_la_sent_33"]
+    header = header[:-WQ068_TAIL]
     assert header == (REPLAY_CSV_HEADER_PIN
                       + ["cmd_v_sp", "cmd_share_sp", "mppt_thresh_cnt",
                          "error_code", "p_mot_w", "p_fc_w", "p_batt_w",
@@ -2487,6 +2512,10 @@ def test_replay_plain_csv_header_unchanged_cmd_columns_blank(tmp_path):
     blg_path = _write_synthetic_blg(tmp_path, fw_version=14, v3=True)
     header, rows = _run_main_csv(
         tmp_path, ["--replay", blg_path, "--duration", "0.02"], name="replay_plain.csv")
+    # WQ-068 re-pin (D-136): old header ended at the sel_fc power tail; new: the 20-column
+    # WQ-068 tail (19 OBS_EXT_FIELDS + host_la_sent_33) follows it, so it is checked and cut first.
+    assert header[-WQ068_TAIL:] == list(hil.OBS_EXT_FIELDS) + ["host_la_sent_33"]
+    header = header[:-WQ068_TAIL]
     assert header == (REPLAY_CSV_HEADER_PIN
                       + ["cmd_v_sp", "cmd_share_sp", "mppt_thresh_cnt",
                          "error_code", "p_mot_w", "p_fc_w", "p_batt_w",
@@ -2806,6 +2835,10 @@ def test_m3_hifi_with_csv_creates_events_sidecar(tmp_path):
     # (fw v28, aux bits 6/7) are appended after the MPC
     # block in BOTH schemas -- observed BOARD fields, like mppt_thresh_cnt.
     # h2_gfc_cum_g (2026-09-08) is appended LAST OF ALL, simulated mode only.
+    # WQ-068 re-pin: old header[-1] == "h2_gfc_cum_g"; new: the last 20 columns are the WQ-068
+    # tail and h2_gfc_cum_g is the column before it (every slice below is on the header minus it).
+    assert header[-WQ068_TAIL:] == list(hil.OBS_EXT_FIELDS) + ["host_la_sent_33"]
+    header = header[:-WQ068_TAIL]
     assert header[-1] == "h2_gfc_cum_g"
     assert header[-5:-1] == ["fc_ceil", "bt_ceil", "sel_armed", "sel_fc"]
     assert header[-17:-5] == ["mppt_thresh_cnt", "error_code",
@@ -3389,6 +3422,10 @@ def test_pi_live_csv_cmd_columns_blank(tmp_path):
     # (fw v28, aux bits 6/7) are appended after the MPC
     # block in BOTH schemas -- observed BOARD fields, like mppt_thresh_cnt.
     # h2_gfc_cum_g (2026-09-08) is appended LAST OF ALL, simulated mode only.
+    # WQ-068 re-pin: old header[-1] == "h2_gfc_cum_g"; new: the last 20 columns are the WQ-068
+    # tail and h2_gfc_cum_g is the column before it (every slice below is on the header minus it).
+    assert header[-WQ068_TAIL:] == list(hil.OBS_EXT_FIELDS) + ["host_la_sent_33"]
+    header = header[:-WQ068_TAIL]
     assert header[-1] == "h2_gfc_cum_g"
     assert header[-5:-1] == ["fc_ceil", "bt_ceil", "sel_armed", "sel_fc"]
     assert header[-17:-5] == ["mppt_thresh_cnt", "error_code",
@@ -9077,6 +9114,10 @@ def test_csv_header_carries_h2_sdp_cum_g_at_expected_position(tmp_path):
     # h2_gfc_cum_g (2026-09-08) is appended LAST OF ALL, simulated mode only,
     # so it moves every negative offset below it by one -- asserted by NAME
     # here rather than re-deriving another negative-offset pin.
+    # WQ-068 re-pin: old header[-1] == "h2_gfc_cum_g"; new: the last 20 columns are the WQ-068
+    # tail and h2_gfc_cum_g is the column before it (every slice below is on the header minus it).
+    assert header[-WQ068_TAIL:] == list(hil.OBS_EXT_FIELDS) + ["host_la_sent_33"]
+    header = header[:-WQ068_TAIL]
     assert header[-1] == "h2_gfc_cum_g"
     assert header[-5:-1] == ["fc_ceil", "bt_ceil", "sel_armed", "sel_fc"]
     assert header[-17:-5] == ["mppt_thresh_cnt", "error_code",
@@ -9373,7 +9414,8 @@ def test_csv_mppt_thresh_cnt_blank_before_the_first_frame_then_populated(
     header, rows = _run_scripted_csv(tmp_path, monkeypatch, frames,
                                      duration=0.1, port=58961)
     idx = header.index("mppt_thresh_cnt")
-    assert idx == len(header) - 17     # error_code + 7 power + 3 mpc + 2 ceil
+    # WQ-068 re-pin: old len(header) - 17; new len(header) - 17 - WQ068_TAIL (the tail follows).
+    assert idx == len(header) - 17 - WQ068_TAIL     # error_code + 7 power + 3 mpc + 2 ceil
                                        # + 2 selector (fw v28) + h2_gfc_cum_g
                                        # (2026-09-08) after
     assert rows[0][idx] == ""                          # no frame yet
@@ -9459,7 +9501,8 @@ def test_csv_ceiling_columns_blank_before_the_first_frame_then_zero_or_one(
     bt = header.index("bt_ceil")
     # h2_gfc_cum_g (2026-09-08) is now the LAST column, pushing fc_ceil/
     # bt_ceil back one from the tail.
-    assert (fc, bt) == (len(header) - 5, len(header) - 4)
+    # WQ-068 re-pin: old (len - 5, len - 4); new the same minus WQ068_TAIL.
+    assert (fc, bt) == (len(header) - 5 - WQ068_TAIL, len(header) - 4 - WQ068_TAIL)
     assert rows[0][fc] == "" and rows[0][bt] == ""      # no frame yet
     assert rows[-1][fc] == "1"
     assert rows[-1][bt] == "0"                          # observed clear, not blank
@@ -9499,7 +9542,8 @@ def test_csv_error_code_blank_before_the_first_frame_then_populated(
     header, rows = _run_scripted_csv(tmp_path, monkeypatch, frames,
                                      duration=0.1, port=58971)
     idx = header.index("error_code")
-    assert idx == len(header) - 16     # 7 power + 3 mpc + 2 ceil + 2 selector
+    # WQ-068 re-pin: old len(header) - 16; new len(header) - 16 - WQ068_TAIL.
+    assert idx == len(header) - 16 - WQ068_TAIL     # 7 power + 3 mpc + 2 ceil + 2 selector
                                        # (fw v28) + h2_gfc_cum_g (2026-09-08)
                                        # columns after
     assert rows[0][idx] == ""                           # no frame yet
@@ -10689,6 +10733,9 @@ def test_power_balance_csv_header_tail_both_schemas(tmp_path):
         tmp_path, ["--scenario", "steady", "--electrical", "simple",
                    "--duration", "0.02"], name="sim.csv")
     # h2_gfc_cum_g (2026-09-08) is appended LAST OF ALL, simulated mode only.
+    # WQ-068 re-pin: old sim_header[-1] == "h2_gfc_cum_g"; new: it sits before the 20-column tail.
+    assert sim_header[-WQ068_TAIL:] == list(hil.OBS_EXT_FIELDS) + ["host_la_sent_33"]
+    sim_header = sim_header[:-WQ068_TAIL]
     assert sim_header[-1] == "h2_gfc_cum_g"
     assert sim_header[-5:-1] == ["fc_ceil", "bt_ceil", "sel_armed", "sel_fc"]
     assert sim_header[-15:-5] == ["p_mot_w", "p_fc_w", "p_batt_w",
@@ -10700,6 +10747,9 @@ def test_power_balance_csv_header_tail_both_schemas(tmp_path):
     replay_header, _ = _run_main_csv(
         tmp_path, ["--replay", blg_path, "--duration", "0.02"],
         name="replay.csv")
+    # WQ-068 re-pin: old replay_header[-4:] ended at sel_fc; new: the 20-column tail follows it.
+    assert replay_header[-WQ068_TAIL:] == list(hil.OBS_EXT_FIELDS) + ["host_la_sent_33"]
+    replay_header = replay_header[:-WQ068_TAIL]
     assert replay_header[-4:] == ["fc_ceil", "bt_ceil", "sel_armed", "sel_fc"]
     assert replay_header[-14:-4] == ["p_mot_w", "p_fc_w", "p_batt_w",
                                   "p_chop_w", "p_aux_w", "p_bal_w",
@@ -11421,7 +11471,12 @@ def test_mpc_csv_columns_follow_p_chg_loss_w():
     # last append of all.
     r = src.index('header_row += ["v_true", "fly_theta"]')
     assert m < r
-    assert src.rindex("header_row += [") == r
+    # WQ-068 re-pin: old src.rindex("header_row += [") == r; new: the last append of all is the
+    # host_la_sent_33 column, after the OBS_EXT_FIELDS append, which follows v_true / fly_theta.
+    e = src.index("header_row += list(OBS_EXT_FIELDS)")
+    w = src.index('header_row += ["host_la_sent_33"]')
+    assert r < e < w
+    assert src.rindex("header_row += [") == w
     # The row site mirrors the header: three values, blank when no MPC ran.
     assert 'if mpc_src is None:\n                    row += ["", "", ""]' in src
 
@@ -14790,7 +14845,9 @@ def _ripple_cli(tmp_path, scenario, name="r.csv"):
 def test_ripple_csv_has_v_true_and_fly_theta_as_the_last_two_columns(
         tmp_path, scenario):
     header, rows, meta = _ripple_cli(tmp_path, scenario)
-    assert header[-3:] == ["h2_gfc_cum_g", "v_true", "fly_theta"]
+    # WQ-068 re-pin: old header[-3:]; new the same three columns just before the 20-column tail.
+    assert header[-WQ068_TAIL:] == list(hil.OBS_EXT_FIELDS) + ["host_la_sent_33"]
+    assert header[-3 - WQ068_TAIL:-WQ068_TAIL] == ["h2_gfc_cum_g", "v_true", "fly_theta"]
     assert header.count("v_true") == header.count("fly_theta") == 1
     assert rows and all(len(r) == len(header) for r in rows)
     cfg = meta["config"]["drive_ripple"]
@@ -14803,7 +14860,8 @@ def test_ripple_csv_has_v_true_and_fly_theta_as_the_last_two_columns(
 def test_ripple_columns_and_sidecar_key_absent_from_other_scenarios(tmp_path):
     header, _rows, meta = _ripple_cli(tmp_path, "steady", name="s.csv")
     assert "v_true" not in header and "fly_theta" not in header
-    assert header[-1] == "h2_gfc_cum_g"
+    # WQ-068 re-pin: old header[-1]; new header[-1 - WQ068_TAIL].
+    assert header[-1 - WQ068_TAIL] == "h2_gfc_cum_g"
     assert "drive_ripple" not in meta["config"]
     assert "drive_ripple" not in meta
 
@@ -14822,10 +14880,12 @@ def test_ripple_key_is_registered_on_exactly_the_two_scenarios():
     have = {n for n, m in hil.SCENARIOS.items() if "drive_ripple" in m}
     # WQ-061: the two FF-on twins carry their parent's hook, and exact-tick
     # carries the meas hook so the drive output moves every tick.
+    # WQ-068 re-pin: sd-log-ab-meas-ff is a dict copy of drive-ripple-meas-ff, so it carries the
+    # hook too (old: 5 names; new: 6).
     assert have == {"drive-ripple-meas", "drive-ripple-force",
                     "drive-ripple-meas-ff", "drive-ripple-force-ff",
-                    "exact-tick"}
-    assert set(hil.DRIVE_RIPPLE_SCENARIOS) == have - {"exact-tick"}
+                    "exact-tick", "sd-log-ab-meas-ff"}
+    assert set(hil.DRIVE_RIPPLE_SCENARIOS) == have - {"exact-tick", "sd-log-ab-meas-ff"}
     m, f = (hil.SCENARIOS["drive-ripple-meas"]["drive_ripple"],
             hil.SCENARIOS["drive-ripple-force"]["drive_ripple"])
     assert m["meas_a"] == 0.020 and m["force_n"] == 0.0 and m["meas2_a"] == 0.0

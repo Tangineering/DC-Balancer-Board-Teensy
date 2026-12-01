@@ -549,6 +549,28 @@ static void reset_test_state() {
     resetControlRateLimiters();
     // WQ-055: loop-period / drive-tick / telemetry-interval instrumentation back to boot values.
     resetLoopPeriodStats();
+    // WQ-068: the Run-log state, the HIL control-frame counters and the look-ahead receive count.
+    // (loopPeriodMaxSinceFrame_us is cleared by resetLoopPeriodStats() above.)
+    logRunOwned        = false;
+    logIoFailed        = false;
+    logOpenRunTag      = 0;
+    runLogOpenPending  = false;
+    runLogPendingType  = 0;
+    runLogPendingTag   = 0;
+    runLogClosePending = false;
+    runLogClosed       = false;
+    runLogIsHil        = false;
+    runLogErr          = RUNLOG_ERR_NONE;
+    runLogFileIdx      = 0;
+    runLogTag          = 0;
+    runLogLastRecords  = 0;
+    runLogLastDropped  = 0;
+    runLogOpenMs       = 0;
+    runLogCloseMs      = 0;
+    hilCtlAccepted     = 0;
+    hilCtlRejected     = 0;
+    hilCtlForeign      = 0;
+    piLaPacketsAccepted = 0;
 }
 
 // ── Encoder-defect harness, REGRESSION mode (WORK_QUEUE 7d item 2a) ──────────────────────────
@@ -1498,13 +1520,15 @@ static void test_hil_pack_output_frame() {
     // fw v25: error_code appended at 16, checksum moved to 17 (span 1..16). Every offset above is
     // unchanged — the frame is append-only and the host selects the layout by LENGTH.
     check(buf[16] == 0x42,     "hilPackOutputFrame: offset 16 error_code (fw v25)");
-    check(HIL_OUTPUT_SIZE == 18, "hilPackOutputFrame: observation frame is 18 bytes (fw v25)");
-    check(buf[17] == xor_checksum_span(buf, 1, 17),
-          "hilPackOutputFrame: offset 17 checksum spans bytes 1..16");
+    // WQ-068 re-pin (D-136): the frame grew from 18 B (fw v25; checksum at 17 over 1..16) to 65 B
+    // (checksum at 64 over 1..63). Bytes 0..16 are unchanged and pinned below to a CAPTURED literal.
+    check(HIL_OUTPUT_SIZE == 65, "hilPackOutputFrame: observation frame is 65 bytes (WQ-068; was 18)");
+    check(buf[64] == xor_checksum_span(buf, 1, 64),
+          "hilPackOutputFrame: offset 64 checksum spans bytes 1..63 (WQ-068; was offset 17 over 1..16)");
     // The checksum must actually COVER the new byte: flipping error_code alone has to change it.
     uint8_t buf2[HIL_OUTPUT_SIZE] = {};
     hilPackOutputFrame(buf2, 0x33, 2, 0x15, 0x0A, motorCurrent, mdacFC, mdacBT, faults, 0x1C, 0x43);
-    check(buf2[17] != buf[17],
+    check(buf2[64] != buf[64],
           "hilPackOutputFrame: the checksum span includes offset 16 (error_code changes it)");
     check(memcmp(buf, buf2, 16) == 0,
           "hilPackOutputFrame: bytes 0..15 are byte-identical to the fw v24 layout (append-only)");
@@ -2551,7 +2575,8 @@ static void test_hil_wiring_send_tick() {
     check(sentFlt == fault_flags,    "hilSendTick: fault_flags matches the live global");
     check(out[15] == ag105MpptRegCnt, "hilSendTick: mppt_thresh_count (offset 15) matches ag105MpptRegCnt (fw v24)");
     check(out[16] == error_code, "hilSendTick: error_code (offset 16) matches the live global (fw v25)");
-    check(out[17] == xor_checksum_span(out, 1, 17), "hilSendTick: checksum valid over bytes 1..16 (fw v25)");
+    check(out[64] == xor_checksum_span(out, 1, 64),
+          "hilSendTick: checksum at offset 64 valid over bytes 1..63 (WQ-068; was offset 17 over 1..16)");
 
     // 1 ms cadence gate: calling again in the SAME millis must not resend.
     Udp.reset();
@@ -13622,8 +13647,8 @@ static void test_hil_frame_error_code_byte() {
           "latched HIL_STALE: offset 16 disambiguates it as ERR_HIL_STALE");
     check((uint8_t)ERR_HIL_STALE != (uint8_t)ERR_PI_TIMEOUT,
           "ERR_HIL_STALE and ERR_PI_TIMEOUT are distinct codes — the byte is a real discriminator");
-    check(buf[17] == xor_checksum_span(buf, 1, 17),
-          "latched frame: checksum still spans bytes 1..16");
+    check(buf[64] == xor_checksum_span(buf, 1, 64),
+          "latched frame: checksum still spans bytes 1..63 (WQ-068; was offset 17 over 1..16)");
 
     // The PI-watchdog twin latches the SAME fault bit with a different code.
     reset_test_state();
@@ -31501,6 +31526,8 @@ static void test_wq59_second_cause_same_pass() {
 }
 #endif
 
+#include "test_wq068.h"   // WQ-068: Run log, HIL control frame, 65-byte observation frame
+
 int main() {
     printf("teensy_controller.ino — unit tests\n");
     printf("===================================\n");
@@ -32193,6 +32220,50 @@ int main() {
     test_wq050_long_passes();
     test_wq050_reanchor_edge();
     test_wq050_other_grid_writers();
+
+    // WQ-068 Feedforward Measurement Logging: the Run log, the HIL control frame and the extended
+    // observation frame (every build; HIL-only and non-HIL-only cases are guarded inside the header).
+    test_wq068_names_and_index_scan();
+    test_wq068_header_type_and_tag();
+    test_wq068_arm_key_open_close_idempotent();
+    test_wq068_arm_state_rules();
+    test_wq068_one_sample_per_pass_idle_run_finish();
+    test_wq068_state98_entry_closes_and_no_double_sample();
+    test_wq068_deferred_disarm_in_run();
+    test_wq068_finish_held_off_in_run_and_finish();
+    test_wq068_write_failure_held_then_finished();
+    test_wq068_fault_closes_at_state99_phase3();
+    test_wq068_counters_timings_and_drops();
+    test_wq068_help_and_status_text();
+    test_wq068_ctl_frame_parse();
+#if HIL_SIM
+    test_wq068_ctl_dispatch_host_lock();
+    test_wq068_ctl_arm_through_loop_and_frame();
+    test_wq068_link_age_freeze_open_and_close();
+#else
+    test_wq068_ctl_frame_dropped_in_non_hil_build();
+#endif
+    test_wq068_obs_frame_head_is_the_captured_pre_wq068_packing();
+    test_wq068_obs_frame_tail_offsets();
+    test_wq068_fill_obs_tail_reads_the_right_globals();
+    test_wq068_frame_local_loop_max_is_independent();
+    test_wq068_la_packet_counter();
+    test_wq068_l2_arm_waits_for_a_closing_log();
+    test_wq068_l3_refusal_keeps_a_standing_error();
+    test_wq068_r2_disarm_in_state_3_defers_to_idle();
+    test_wq068_r2_no_card_end_publishes_the_close();
+    test_wq068_r2_l_key_cancels_a_pending_arm();
+    test_wq068_r2_k_commands_refused_while_the_run_log_closes();
+    test_wq068_r2_state98_profile_start_does_not_cut_the_run_log();
+#if HIL_SIM
+    test_wq068_r2_ctl_close_in_state_3_defers_to_idle();
+#endif
+#if HIL_SIM
+    test_wq068_l4_warm_reset_drops_run_log_requests();
+#endif
+#if HIL_SIM
+    test_wq068_hil_send_tick_is_65_bytes_with_live_tail();
+#endif
 
     printf("\n===================================\n");
     printf("Results: %d passed, %d failed\n", g_tests_passed, g_tests_failed);

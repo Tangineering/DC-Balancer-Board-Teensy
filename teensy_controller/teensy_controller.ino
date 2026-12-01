@@ -83,6 +83,28 @@
  *   The 'S' dump and the State-99 1 Hz line print the telemetry word beside the live one.
  *   Records: docs/firmware-versions.md row 39 (WQ-059 block), PLAN.md section 6b, signal table
  *   references/FCHEV_Signal_Table_2026-11-30B.xlsx (docs/signal_table_changes_2026-11-30B.md).
+ * fw v39 REV (WQ-068 Feedforward Measurement Logging, 2026-11-30, PENDING FLASH; FW_VERSION stays
+ *   39, D-131; D-145 Feedforward Measurement Revision) - A RUN LOG AND A 65-BYTE HIL FRAME, so the
+ *   fw v39 feedforward can be measured in Run. (1) RUN LOG: a BLG v10 file opened in Idle that
+ *   samples through Idle, Run and Finish (one logSampleTick() per loop pass from runLogTick() in
+ *   loop(), outside State 98; doState98() keeps its own call). Arming: the State-1 USB key 'L'
+ *   (RLnnnn.BLG, LOG_TYPE_RUN 0x10) and, under HIL_SIM, an 8-byte HIL control frame (sync 0xB7,
+ *   cmd 1 arm / 2 close, u32 run tag, XOR) accepted only from the locked injection host
+ *   (HLnnnn.BLG, LOG_TYPE_HILRUN 0x20, tag in header bytes 28-31). The open runs only in State 1
+ *   (an arm in State 0 waits for Idle; one in any other state is refused); a close in State 2/3
+ *   waits for Run exit, and the finish (trailer, truncate, close) of a Run log is held off in
+ *   States 2/3 (logFinishHeldOff()); a fault closes it through the state99Phase == 3 rule. Under
+ *   HIL_SIM the open and finish in State 0/1 restore the injection-link age afterwards
+ *   (runLogIoAgeBegin()/End()), so a card stall cannot enter the stale hold or latch
+ *   ERR_HIL_STALE. State-98 entry closes a Run log (LOG_CLOSE_TEST_ENTRY 8; close by the arming
+ *   route = LOG_CLOSE_DISARM 7). Record layout and LOG_FORMAT_VERSION 10 unchanged. (2) HIL
+ *   OBSERVATION FRAME 18 -> 65 B: bytes 0..16 unchanged; a tail with micros(), the WQ-055 loop
+ *   period (last, a frame-local max with its own window, loopSeq), the drive-tick seq and last
+ *   interval, driveFf_phErr, the read position, driveFf_frame, ff_bits, a count of accepted
+ *   33-byte Pi packets (piLaPacketsAccepted) and the Run-log state; checksum at byte 64 over 1..63.
+ *   No control, drive-tick, FFL-18, setpoint, command, sequencing or fault path reads any new
+ *   state; telemetry v4 / 58 B and the 22/33-byte command parse are unchanged. Records:
+ *   docs/firmware-versions.md row 39 (WQ-068 block), docs/HIL_MODE.md, PLAN.md (WQ-068 block).
  *
  * DRIVE REFERENCE FEEDFORWARD PROTOTYPE (2026-11-23, branch claude/drive-ff on fw v38; NOT A
  *   VERSION, default OFF). USE_DRIVE_FEEDFORWARD 1 adds a reference shaper (rate limit 2.0 m/s^2,
@@ -4042,6 +4064,10 @@ static inline uint16_t loopStatSatU16(uint32_t v) {
 // of the PREVIOUS iteration. Published at the start of the iteration that follows it.
 uint16_t loopPeriodLast_us          = 0;     // last completed loop period; 0 until two loop starts
 uint16_t loopPeriodMaxSinceRecord_us = 0;    // max completed period since the last take (below)
+// WQ-068: the HIL observation frame's OWN maximum window (frame-local), taken by hilFillObsTail()
+// at every frame. A separate accumulator, so the frame never consumes the BLG record's window
+// (loopStatsTakeMaxForRecord()) and the BLG never consumes the frame's.
+uint16_t loopPeriodMaxSinceFrame_us = 0;
 uint8_t  loopSeq                    = 0;     // +1 at every loop() start, wraps 255 -> 0
 uint32_t loopStartPrev_us           = 0;     // micros() at the previous loop() start
 bool     loopStartHavePrev          = false; // false until the first loop() start (no bogus period)
@@ -4072,6 +4098,7 @@ void loopStatsOnLoopStart(uint32_t now_us) {
         uint16_t p = loopStatSatU16(now_us - loopStartPrev_us);
         loopPeriodLast_us = p;
         if (p > loopPeriodMaxSinceRecord_us) loopPeriodMaxSinceRecord_us = p;
+        if (p > loopPeriodMaxSinceFrame_us)  loopPeriodMaxSinceFrame_us  = p;   // WQ-068
     }
     loopStartPrev_us  = now_us;
     loopStartHavePrev = true;
@@ -4116,6 +4143,7 @@ void telemAvgOnSend(uint32_t now_us) {
 void resetLoopPeriodStats() {
     loopPeriodLast_us           = 0;
     loopPeriodMaxSinceRecord_us = 0;
+    loopPeriodMaxSinceFrame_us  = 0;   // WQ-068
     loopSeq                     = 0;
     loopStartPrev_us            = 0;
     loopStartHavePrev           = false;
@@ -4836,7 +4864,8 @@ uint16_t       pkt_counter_T = 0;
 // and settled, so initAg105Charger()'s read-verify-write sequence and its ERR_INIT_FAIL /
 // ERR_I2C_CHARGER paths are NOT exercised in a HIL build. Those remain bench-only.
 //
-// OUTPUT FRAME (Teensy -> simulator), 18 bytes, little-endian:
+// OUTPUT FRAME (Teensy -> simulator), 65 bytes since WQ-068 (18 bytes fw v25 to fw v39 before
+// WQ-068; the WQ-068 tail and the moved checksum are tabled below), little-endian:
 //   off | size | field
 //   ----+------+---------------------------------------------------------------
 //    0  |  1   | sync 0xB6
@@ -4867,7 +4896,8 @@ uint16_t       pkt_counter_T = 0;
 //       |      |   fw v24 — every offset above is unchanged.
 //   16  |  1   | error_code (ErrorCode_t; the LATCHED first-cause code, 0 = ERR_NONE). APPENDED
 //       |      |   fw v25 — every offset above is unchanged.
-//   17  |  1   | XOR checksum over bytes 1..16
+//   17  |  1   | XOR checksum over bytes 1..16 — the 18-BYTE layout only; since WQ-068 byte 17
+//       |      |   starts the tail (board_us) and the checksum is byte 64 (table further below)
 //
 // OUTPUT FRAME SIZE 17 -> 18 (fw v25). WHY: FAULT_PI_TIMEOUT and FAULT_HIL_LINK share fault bit
 // 0x0010 (fault_flags is protocol-frozen and has no free bit), so a 0x8010 union on the wire was
@@ -4880,10 +4910,62 @@ uint16_t       pkt_counter_T = 0;
 // Consumption of the new byte on the simulator side is a SEPARATE tooling round —
 // tools/hil_plant_sim.py accepts 16- and 17-byte frames with a length-derived checksum span and
 // must learn 18 before an HIL campaign is run against fw v25.
+//
+// OUTPUT FRAME SIZE 18 -> 65 (fw v39 revision, WQ-068 Feedforward Measurement Logging). Bytes
+// 0..16 are UNCHANGED; the checksum moves from byte 17 to byte 64 and spans bytes 1..63, so the
+// length still selects the layout and the checksum span on the host. The appended tail lets a HIL
+// leg score the WQ-055 loop timing, the FFL-18 phase clock and the board-side look-ahead receive
+// count, and follow the WQ-068 Run log, without a card:
+//   17  |  4   | board_us — micros() when the frame was packed
+//   21  |  2   | loop_period_last_us — loopPeriodLast_us (WQ-055)
+//   23  |  2   | loop_period_max_us — FRAME-LOCAL max loop period since the previous frame was
+//       |      |   packed (loopPeriodMaxSinceFrame_us; its own window — the BLG take
+//       |      |   loopStatsTakeMaxForRecord() is not touched)
+//   25  |  1   | loop_seq — loopSeq (u8, +1 per loop() start)
+//   26  |  1   | drive_tick_seq — low byte of driveTickSeq (+1 per drive-law execution)
+//   27  |  2   | drive_tick_last_us — driveTickLast_us (WQ-055)
+//   29  |  4   | ff_ph_err — driveFf_phErr [frames] (phase error of the last new frame, D-623)
+//   33  |  4   | ff_x_read — driveFf_x - driveFf_xInc [frames] (position read on the last tick)
+//   37  |  2   | ff_frame — driveFf_frame (frame index of the shaper's present frame)
+//   39  |  1   | ff_bits — the BLG v10 ff_bits byte (bit0 path in use = FFL-18, bit1 runtime
+//       |      |   enable, bit2 driveFfLa_seen, bit3 driveFfLa_laSeen, bit4 USE_DRIVE_FEEDFORWARD,
+//       |      |   bit5 DRIVE_FF_PROTOTYPE)
+//   40  |  4   | la_rx_count — 33-byte Pi packets accepted (sync + checksum) since boot
+//   44  |  1   | rlog_flags — RUNLOG_F_* (pending, active, closing, close deferred, card,
+//       |      |   closed, HIL route)
+//   45  |  1   | rlog_err — RUNLOG_ERR_* of the last arm / log
+//   46  |  2   | rlog_file_idx — NNNN of the current / last Run log (0 = none)
+//   48  |  4   | rlog_records — records written to the card (live; the final count once closed)
+//   52  |  4   | rlog_dropped — samples dropped on a full ring (live / final)
+//   56  |  2   | rlog_open_ms — duration of the last Run-log open (saturating)
+//   58  |  2   | rlog_close_ms — duration of the last Run-log finish (saturating)
+//   60  |  4   | rlog_tag — run tag of the current / last HL file (header bytes 28-31)
+//   64  |  1   | XOR checksum over bytes 1..63
 #define HIL_SYNC_INJECT   0xB5u
 #define HIL_SYNC_OUTPUT   0xB6u
 #define HIL_INJECT_SIZE   40
-#define HIL_OUTPUT_SIZE   18
+#define HIL_OUTPUT_SIZE_V25 18   // the fw v25..v39 (pre-WQ-068) layout: bytes 0..16 + checksum
+#define HIL_OUTPUT_SIZE   65     // WQ-068: bytes 0..16 unchanged, tail 17..63, checksum at 64.
+                                 // NOTE the host name differs: tools/hil_plant_sim.py keeps
+                                 // HIL_OUTPUT_SIZE = 18 (the fw v25 layout) and calls this
+                                 // length HIL_OUTPUT_SIZE_WQ068 (= 65); HIL_OUTPUT_SIZE_V25 here
+                                 // is the host's HIL_OUTPUT_SIZE.
+// WQ-068 HIL CONTROL FRAME, host -> Teensy, 8 bytes, little-endian, same UDP port:
+//    0  1  sync 0xB7
+//    1  1  cmd: HIL_CTL_CMD_ARM (1) arms the HIL Run log, HIL_CTL_CMD_CLOSE (2) closes it
+//    2  4  run tag (u32; written to header bytes 28-31 of the HLnnnn.BLG it opens)
+//    6  1  reserved (sent 0, ignored)
+//    7  1  XOR checksum over bytes 1..6
+// Accepted only from the LOCKED injection host (the same lock the injection frame uses); a frame
+// from any other source, a bad sync / checksum / command, or one received in a non-HIL build is
+// counted and ignored. Its length (8) is distinct from the 22/33-byte Pi packets and the 40-byte
+// injection frame, so receiveCommands()' length dispatch cannot confuse them.
+#define HIL_SYNC_CTL      0xB7u
+#define HIL_CTL_SIZE      8
+#define HIL_CTL_CMD_ARM   0x01u
+#define HIL_CTL_CMD_CLOSE 0x02u
+static_assert(HIL_CTL_SIZE != HIL_INJECT_SIZE, "receiveCommands() dispatches by length");
+static_assert(HIL_OUTPUT_SIZE == 65, "WQ-068 observation frame: 17 head bytes + 47 tail + checksum");
 #define HIL_STALE_MS      50u    // injection older than this -> hold last values, flag stale
 #define HIL_ZERO_MS       250u   // ...and older than THIS -> force safe zeros (dead link)
 #define HIL_SEND_PERIOD_MS 1u    // observation frame rate (1 kHz)
@@ -4911,6 +4993,40 @@ struct HilInjectFrame {
 // prototype insertion, which is why the suite never caught this.
 bool hilParseInjectFrame(const uint8_t *buf, int len, HilInjectFrame &out);
 
+// WQ-068: the observation-frame tail (bytes 17..63) and the decoded control frame. Manual
+// prototypes for the functions that take them, for the reason given above.
+struct HilObsTail {
+    uint32_t board_us;
+    uint16_t loop_period_last_us;
+    uint16_t loop_period_max_us;
+    uint8_t  loop_seq;
+    uint8_t  drive_tick_seq;
+    uint16_t drive_tick_last_us;
+    float    ff_ph_err;
+    float    ff_x_read;
+    uint16_t ff_frame;
+    uint8_t  ff_bits;
+    uint32_t la_rx_count;
+    uint8_t  rlog_flags;
+    uint8_t  rlog_err;
+    uint16_t rlog_file_idx;
+    uint32_t rlog_records;
+    uint32_t rlog_dropped;
+    uint16_t rlog_open_ms;
+    uint16_t rlog_close_ms;
+    uint32_t rlog_tag;
+};
+struct HilCtlFrame {
+    uint8_t  cmd;
+    uint32_t tag;
+};
+void hilPackOutputFrameExt(uint8_t *buf, uint8_t seqEcho, uint8_t stateByte,
+                           uint8_t switchState, uint8_t auxState, float motorCurrent,
+                           uint16_t mdacFC, uint16_t mdacBT, uint16_t faults,
+                           uint8_t mpptCnt, uint8_t errCode, const HilObsTail &tail);
+void hilFillObsTail(HilObsTail &t);
+bool hilParseCtlFrame(const uint8_t *buf, int len, HilCtlFrame &out);
+
 // ── HIL link state (grouped; only read/written by the HIL paths) ─────────────
 HilInjectFrame hilInject      = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 bool           hilHaveFrame   = false;  // true after the first ACCEPTED injection frame
@@ -4925,6 +5041,11 @@ IPAddress      hilHostIp(0, 0, 0, 0);   // learned on the first accepted frame, 
                                         // first frame after the link goes dead (see receiveCommands)
 uint16_t       hilHostPort   = 0;
 bool           hilHostLocked = false;   // true while a host is bound; cleared when the link dies
+// WQ-068 control-frame counters ('S' dump). Accepted = applied; rejected = bad sync / checksum /
+// command; foreign = well-formed but not from the locked host (or no host locked yet).
+uint32_t       hilCtlAccepted = 0;
+uint32_t       hilCtlRejected = 0;
+uint32_t       hilCtlForeign  = 0;
 
 // ── HIL auto-recovery from a latched State 99 (fw v22, extended fw v23) ──────
 // A dead injection link latches State 99 (FAULT_HIL_LINK / ERR_HIL_STALE) by design — with no
@@ -5093,13 +5214,14 @@ bool hilParseInjectFrame(const uint8_t *buf, int len, HilInjectFrame &out) {
     return true;
 }
 
-// Packs the 18-byte observation frame. Pure, for the same testability reason.
-// `mpptCnt` is at offset 15 (fw v24); `errCode` is APPENDED (fw v25) at offset 16 — see the
-// frame table above.
-void hilPackOutputFrame(uint8_t *buf, uint8_t seqEcho, uint8_t stateByte,
-                        uint8_t switchState, uint8_t auxState, float motorCurrent,
-                        uint16_t mdacFC, uint16_t mdacBT, uint16_t faults,
-                        uint8_t mpptCnt, uint8_t errCode) {
+// Packs the HIL_OUTPUT_SIZE (65-byte, WQ-068) observation frame. Pure, for the same testability
+// reason. `mpptCnt` is at offset 15 (fw v24); `errCode` is APPENDED (fw v25) at offset 16; the
+// WQ-068 tail is APPENDED at offsets 17..63 and the checksum is the last byte — see the frame
+// table above. Bytes 0..16 are written exactly as before WQ-068.
+void hilPackOutputFrameExt(uint8_t *buf, uint8_t seqEcho, uint8_t stateByte,
+                           uint8_t switchState, uint8_t auxState, float motorCurrent,
+                           uint16_t mdacFC, uint16_t mdacBT, uint16_t faults,
+                           uint8_t mpptCnt, uint8_t errCode, const HilObsTail &tail) {
     int idx = 0;
     buf[idx++] = (uint8_t)HIL_SYNC_OUTPUT;
     buf[idx++] = seqEcho;
@@ -5112,7 +5234,53 @@ void hilPackOutputFrame(uint8_t *buf, uint8_t seqEcho, uint8_t stateByte,
     memcpy(&buf[idx], &faults, 2); idx += 2;
     buf[idx++] = mpptCnt;
     buf[idx++] = errCode;
+    // WQ-068 tail (offset 17).
+    memcpy(&buf[idx], &tail.board_us, 4);            idx += 4;
+    memcpy(&buf[idx], &tail.loop_period_last_us, 2); idx += 2;
+    memcpy(&buf[idx], &tail.loop_period_max_us, 2);  idx += 2;
+    buf[idx++] = tail.loop_seq;
+    buf[idx++] = tail.drive_tick_seq;
+    memcpy(&buf[idx], &tail.drive_tick_last_us, 2);  idx += 2;
+    memcpy(&buf[idx], &tail.ff_ph_err, 4);           idx += 4;
+    memcpy(&buf[idx], &tail.ff_x_read, 4);           idx += 4;
+    memcpy(&buf[idx], &tail.ff_frame, 2);            idx += 2;
+    buf[idx++] = tail.ff_bits;
+    memcpy(&buf[idx], &tail.la_rx_count, 4);         idx += 4;
+    buf[idx++] = tail.rlog_flags;
+    buf[idx++] = tail.rlog_err;
+    memcpy(&buf[idx], &tail.rlog_file_idx, 2);       idx += 2;
+    memcpy(&buf[idx], &tail.rlog_records, 4);        idx += 4;
+    memcpy(&buf[idx], &tail.rlog_dropped, 4);        idx += 4;
+    memcpy(&buf[idx], &tail.rlog_open_ms, 2);        idx += 2;
+    memcpy(&buf[idx], &tail.rlog_close_ms, 2);       idx += 2;
+    memcpy(&buf[idx], &tail.rlog_tag, 4);            idx += 4;
     buf[idx++] = hilChecksum(buf, HIL_OUTPUT_SIZE);
+}
+
+// The pre-WQ-068 signature, kept so every existing caller compiles: packs the full 65-byte frame
+// with an all-zero tail. Bytes 0..16 are identical to hilPackOutputFrameExt()'s.
+void hilPackOutputFrame(uint8_t *buf, uint8_t seqEcho, uint8_t stateByte,
+                        uint8_t switchState, uint8_t auxState, float motorCurrent,
+                        uint16_t mdacFC, uint16_t mdacBT, uint16_t faults,
+                        uint8_t mpptCnt, uint8_t errCode) {
+    HilObsTail zero;
+    memset(&zero, 0, sizeof(zero));
+    hilPackOutputFrameExt(buf, seqEcho, stateByte, switchState, auxState, motorCurrent,
+                          mdacFC, mdacBT, faults, mpptCnt, errCode, zero);
+}
+
+// Validates and decodes an 8-byte HIL control frame (WQ-068). Returns false (leaving `out`
+// untouched) on a wrong length, sync, checksum or command. Pure, like hilParseInjectFrame().
+bool hilParseCtlFrame(const uint8_t *buf, int len, HilCtlFrame &out) {
+    if (buf == NULL || len != HIL_CTL_SIZE) return false;
+    if (buf[0] != (uint8_t)HIL_SYNC_CTL)    return false;
+    if (hilChecksum(buf, HIL_CTL_SIZE) != buf[HIL_CTL_SIZE - 1]) return false;
+    if (buf[1] != HIL_CTL_CMD_ARM && buf[1] != HIL_CTL_CMD_CLOSE) return false;
+    HilCtlFrame f;
+    f.cmd = buf[1];
+    memcpy(&f.tag, &buf[2], 4);
+    out = f;
+    return true;
 }
 
 #if HIL_SIM
@@ -5129,10 +5297,12 @@ void hilSendTick() {
     hilLastSendMs = now;
 
     uint8_t frame[HIL_OUTPUT_SIZE];
-    hilPackOutputFrame(frame, hilInject.seq, (uint8_t)mainState,
-                       readSwitchState(), readHilAuxState(), current,
-                       mdacLastCodeFC, mdacLastCodeBT, fault_flags,
-                       ag105MpptRegCnt, error_code);
+    HilObsTail tail;
+    hilFillObsTail(tail);   // WQ-068: reads globals and takes the frame-local loop max
+    hilPackOutputFrameExt(frame, hilInject.seq, (uint8_t)mainState,
+                          readSwitchState(), readHilAuxState(), current,
+                          mdacLastCodeFC, mdacLastCodeBT, fault_flags,
+                          ag105MpptRegCnt, error_code, tail);
     Udp.beginPacket(hilHostIp, hilHostPort);
     Udp.write(frame, HIL_OUTPUT_SIZE);
     Udp.endPacket();
@@ -6222,6 +6392,14 @@ extern bool     driveFfPathLast;
 #define LOG_TYPE_DC  0x04
 #define LOG_TYPE_MANUAL 0x08   // fw v9: operator-driven run, no profile ('K 1'). Exclusive in
                                // practice — the 'K 1' guards refuse while any profile is active.
+// WQ-068 (fw v39 revision): the RUN LOG. Opened in Idle (State 1), it samples through Idle, Run
+// and Finish, so a Pi- or simulator-driven Run (FFL-18 included) is recorded. Two arming routes,
+// one mechanism (runLogArm()): the State-1 USB key 'L' (bench, RLnnnn.BLG) and, under HIL_SIM
+// only, the 8-byte HIL control frame from the locked host (HLnnnn.BLG; the frame's 32-bit run
+// tag is written to header bytes 28-31). The record layout is the v10 record, unchanged; the
+// header gains a type bit and the tag in its one reserved region, so LOG_FORMAT_VERSION stays 10.
+#define LOG_TYPE_RUN    0x10   // bench Run log ('L' in State 1)
+#define LOG_TYPE_HILRUN 0x20   // HIL Run log (HIL control frame); header bytes 28-31 = run tag
 
 // Trailer close-reason codes (decoder-visible: why the run ended).
 #define LOG_CLOSE_COMPLETE 1   // profile ran to natural completion
@@ -6230,6 +6408,8 @@ extern bool     driveFfPathLast;
 #define LOG_CLOSE_Q        4   // State 98 exit
 #define LOG_CLOSE_FAULT    5   // triggerFault() — error_code carries the cause
 #define LOG_CLOSE_IO_ERROR 6   // mid-run write failure (card full / I/O error)
+#define LOG_CLOSE_DISARM   7   // WQ-068: Run log closed by its arming route ('L' / HIL close)
+#define LOG_CLOSE_TEST_ENTRY 8 // WQ-068: Run log closed because State 98 was entered ('T')
 
 // One sample. Packed + fixed size so the ring is trivially indexable and the decoder can
 // struct.unpack() it directly. Little-endian native (Teensy 4.1 and the host tests are both LE).
@@ -6596,6 +6776,16 @@ bool     logManualActive   = false;   // fw v9: this file was opened by 'K 1', n
                                       // logActive clears: logFinishFile() (the close bottleneck)
                                       // and logDrainTick()'s !sdAvailable early-clear, which is
                                       // the one path that clears the flags without closing.
+// WQ-068: this file is a RUN LOG (RL/HL, opened by runLogTick()). Ownership like logManualActive:
+// cleared wherever logActive clears for good (logFinishFile() and logDrainTick()'s !sdAvailable
+// early-clear). While it is set, loop() samples the log outside State 98 (runLogTick()), and the
+// FINISH (trailer, truncate(), close()) is held off in States 2 and 3 (logFinishHeldOff()).
+bool     logRunOwned       = false;
+// WQ-068: a drain write failed while the finish was held off. Further writes are skipped and the
+// file is finished (ok = false) at the first tick the hold-off allows. Cleared by logFinishFile().
+bool     logIoFailed       = false;
+uint32_t logOpenRunTag     = 0;       // WQ-068: run tag written to header bytes 28-31 by the next
+                                      // logOpenForProfile() of a LOG_TYPE_HILRUN file (else 0)
 uint8_t  logCloseReason    = 0;
 uint32_t logCloseRequestMs = 0;       // millis() at the request, for LOG_CLOSE_DEADLINE_MS
 uint32_t logRecordCount    = 0;       // records committed to the ring this file
@@ -6614,6 +6804,73 @@ DMAMEM uint8_t logRing[LOG_RING_BYTES];   // static ring; byte indices, whole-re
 uint32_t logRingHead       = 0;       // next write offset (bytes, always a multiple of LOG_REC_SIZE)
 uint32_t logRingTail       = 0;       // next drain offset  (bytes, always a multiple of LOG_REC_SIZE)
 uint32_t logRingCount      = 0;       // records pending in the ring
+
+// ── WQ-068 Run-log state (runLogArm() / runLogDisarm() / runLogTick()) ────────────────────────
+// Observation only: nothing in a control, fault, sequencing or wire path reads any of these. The
+// HIL observation frame (bytes 44-63) and the 'K' status line report them.
+#define RUNLOG_ERR_NONE      0u   // no error since the last arm
+#define RUNLOG_ERR_STATE     1u   // arm refused or dropped: the board was not in State 0/1 when the
+                                  // arm arrived, or left State 0/1 before the open was serviced
+#define RUNLOG_ERR_NO_CARD   2u   // the open found no card (logging disabled for this boot)
+#define RUNLOG_ERR_OPEN      3u   // the open failed (directory scan, create, header write or a
+                                  // busy card behind a previous file); the console says which
+#define RUNLOG_ERR_IO        4u   // a drain write failed mid-log (card full / I/O error)
+// rlog_flags bits (HIL observation frame byte 44).
+#define RUNLOG_F_PENDING     0x01u   // an arm is waiting for the open (State 0: waits for Idle)
+#define RUNLOG_F_ACTIVE      0x02u   // a Run log is open and sampling
+#define RUNLOG_F_CLOSING     0x04u   // a Run log close is requested and not yet finished
+#define RUNLOG_F_CLOSE_DEFER 0x08u   // a close arrived in State 2/3 and waits for Run exit
+#define RUNLOG_F_CARD        0x10u   // sdAvailable (the boot probe found a card)
+#define RUNLOG_F_CLOSED      0x20u   // a Run log was finished since the last arm (counts final)
+#define RUNLOG_F_HIL         0x40u   // the current / last Run log is an HL (HIL route) file
+bool     runLogOpenPending  = false;  // armed, open not yet serviced by runLogTick()
+uint8_t  runLogPendingType  = 0;      // LOG_TYPE_RUN or LOG_TYPE_HILRUN
+uint32_t runLogPendingTag   = 0;      // HIL run tag of the pending arm (0 on the bench route)
+bool     runLogClosePending = false;  // a close that arrived in State 2/3, applied at Run exit
+bool     runLogClosed       = false;  // a Run log finished since the last arm (RUNLOG_F_CLOSED)
+bool     runLogIsHil        = false;  // the current / last Run log is an HL file
+uint8_t  runLogErr          = RUNLOG_ERR_NONE;
+uint16_t runLogFileIdx      = 0;      // NNNN of the current / last Run log (0 = none yet)
+uint32_t runLogTag          = 0;      // run tag of the current / last Run log
+uint32_t runLogLastRecords  = 0;      // records written / dropped by the last FINISHED Run log
+uint32_t runLogLastDropped  = 0;
+uint16_t runLogOpenMs       = 0;      // duration of the last Run-log open (saturating u16 ms)
+uint16_t runLogCloseMs      = 0;      // duration of the last Run-log finish (saturating u16 ms)
+
+// HIL_SIM: freeze the injection-link age across a blocking card operation in State 0/1.
+// WHY: updateSensors() measures the link age (millis() - hilLastFrameMs) BEFORE receiveCommands()
+// commits the frames that queued up, so a card open or close of S ms in State 1 would read as an
+// S ms link gap at the next pass: S > HIL_STALE_MS (50 ms) enters the stale HOLD (and calls
+// haltMotorOutput()), and S > HIL_ZERO_MS (250 ms) forces zeros and latches ERR_HIL_STALE. The
+// board was blind, not the link dead: frames kept arriving and wait in the socket. The helpers
+// restore the age the link had when the operation began, so the blind window does not count. A
+// link that is truly dead still latches HIL_ZERO_MS of REAL (non-blind) silence after the
+// operation ends. Used only around Run-log opens and finishes in State 0/1; State 98 logging and
+// the State-99 run-boundary recovery are untouched. Nested use is safe (the outer call restores
+// last). No-op in non-HIL builds.
+static inline uint32_t runLogIoAgeBegin() {
+#if HIL_SIM
+    return hilHaveFrame ? (uint32_t)(millis() - hilLastFrameMs) : 0u;
+#else
+    return 0u;
+#endif
+}
+static inline void runLogIoAgeEnd(uint32_t ageAtBegin) {
+#if HIL_SIM
+    if (hilHaveFrame && (mainState == 0 || mainState == 1)) hilLastFrameMs = millis() - ageAtBegin;
+#else
+    (void)ageAtBegin;
+#endif
+}
+static inline uint16_t runLogSatMs(uint32_t ms) { return (ms > 65535u) ? (uint16_t)65535u : (uint16_t)ms; }
+
+// WQ-068: the finish (trailer write, truncate(), close()) of a RUN LOG is blocking card I/O and is
+// held off in States 2 (Run) and 3 (Finish). The drain itself (one non-busy chunk per tick) runs
+// in every state, as it does for the State-98 profile logs. Other logs are never held off, so the
+// State-98 logging behaviour is unchanged.
+static inline bool logFinishHeldOff() {
+    return logRunOwned && (mainState == 2 || mainState == 3);
+}
 
 // Clear every per-file counter/index. Called at open and at close so a stale count can never
 // bleed into the next run's trailer (or the 'K' line).
@@ -6672,6 +6929,10 @@ static bool logNextFileName(uint8_t typeMask, char *out, size_t outLen) {
                        // Manual ('K 1') is exclusive in practice, but it is placed AFTER the two
                        // combined-mask tests and BEFORE the single-bit ones to keep the chain's
                        // documented "combined masks first" discipline intact.
+                       // WQ-068 Run logs: single bits, exclusive in practice (runLogTick() opens
+                       // them alone), tested with the manual bit before the profile bits.
+                       : (typeMask & LOG_TYPE_HILRUN) ? "HL"
+                       : (typeMask & LOG_TYPE_RUN) ? "RL"
                        : (typeMask & LOG_TYPE_MANUAL) ? "ML"
                        : (typeMask & LOG_TYPE_PS) ? "PS"
                        : (typeMask & LOG_TYPE_TP) ? "TP"
@@ -6699,7 +6960,9 @@ static bool logNextFileName(uint8_t typeMask, char *out, size_t outLen) {
                                (nm[0] == 'D' && nm[1] == 'C') ||
                                (nm[0] == 'Y' && nm[1] == 'P') ||   // combined DC+PS profile
                                (nm[0] == 'W' && nm[1] == 'P') ||   // combined TP+PS profile
-                               (nm[0] == 'M' && nm[1] == 'L');    // manual run ('K 1', fw v9)
+                               (nm[0] == 'M' && nm[1] == 'L') ||  // manual run ('K 1', fw v9)
+                               (nm[0] == 'R' && nm[1] == 'L') ||  // bench Run log (WQ-068)
+                               (nm[0] == 'H' && nm[1] == 'L');    // HIL Run log (WQ-068)
             if (!knownPrefix) continue;
             if (strcmp(nm + 6, ".BLG") != 0) continue;
             uint32_t idx = 0;
@@ -6729,6 +6992,11 @@ static bool logNextFileName(uint8_t typeMask, char *out, size_t outLen) {
 // trailer is far easier to interpret than one without) but its result is ignored.
 static void logFinishFile(bool ok) {
     uint32_t abandoned = logRingCount;   // records sampled but never written (wedged-card close)
+    // WQ-068: a Run log's finish is timed (runLogCloseMs) and, under HIL_SIM in State 0/1, does
+    // not count against the injection-link age (runLogIoAgeBegin()).
+    const bool     runOwned  = logRunOwned;
+    const uint32_t finAge    = runOwned ? runLogIoAgeBegin() : 0u;
+    const uint32_t finT0Ms   = millis();
     if (logFile.isOpen()) {
         // Trailer = one record-sized block with the t_us sentinel, so a decoder that walks
         // fixed-size records finds it naturally — no header rewrite, hence no seek back to the
@@ -6774,7 +7042,22 @@ static void logFinishFile(bool ok) {
     logManualActive   = false;   // fw v9: the single close bottleneck — profile force-finish,
                                  // drain-complete, deadline abandon and IO-error close all land
                                  // here, so manual ownership can never outlive its file.
+    if (runOwned) {
+        // WQ-068: keep the finished Run log's counts for the HIL frame and the 'K' line.
+        runLogLastRecords = logLastRecordsWritten;
+        runLogLastDropped = logLastDropped;
+        runLogClosed      = true;
+        if (!ok && runLogErr == RUNLOG_ERR_NONE) runLogErr = RUNLOG_ERR_IO;
+    }
+    logRunOwned       = false;   // WQ-068: same bottleneck rule as logManualActive
+    logIoFailed       = false;
     logResetBuffers();
+    if (runOwned) {
+        runLogCloseMs = runLogSatMs(millis() - finT0Ms);
+        // A State-99 finish (fault close, state99Phase == 3) runs WITHOUT the link-age restore
+        // (runLogIoAgeEnd() acts only in State 0/1): harmless, the link is dead or latched by then.
+        runLogIoAgeEnd(finAge);
+    }
 }
 
 // Open a file for a profile run. Called from the three profile start paths. Every failure mode
@@ -6803,6 +7086,15 @@ void logOpenForProfile(uint8_t typeMask) {
     // handle or splice two runs into one file. Finish the old file, then decide whether this run
     // can still be logged. logFinishFile() (not logRequestClose()) because a stale OPEN HANDLE
     // with logActive/logCloseRequested already clear would make the request a no-op and leak it.
+    // WQ-068 review round 2: a Run log still open or draining is never handed over to another
+    // file type (a State-98 profile start or 'K 1' while it drains after State-98 entry): the
+    // handover branch below would finish it at once and cut its ring short. This run is then not
+    // logged, exactly as for the busy-card case below; the profile itself runs unchanged.
+    if (logRunOwned && (logActive || logCloseRequested) &&
+        !(typeMask & (LOG_TYPE_RUN | LOG_TYPE_HILRUN))) {
+        Serial.println("[SD] Run log still closing — this run is NOT logged (retry after it closes)");
+        return;
+    }
     if (logActive || logCloseRequested || logFile.isOpen()) {
         // Whether the NEW run can also be logged turns on the card being idle. Opening a file is
         // not free — logNextFileName() walks the directory and preAllocate() claims 32 MB — and
@@ -6912,6 +7204,9 @@ void logOpenForProfile(uint8_t typeMask) {
     // Bytes 28–31 are the only reserved region; the memset above already zeroed them. (Byte 19 is
     // NOT reserved — it is the high byte of the 2-byte fwVersion written at hdr+18 below, and it
     // merely happens to read zero while FW_VERSION < 256.)
+    // WQ-068: an HL (HIL Run log) file carries the host's 32-bit run tag there (little-endian), so
+    // a pulled card correlates with its HIL report folder and leg. Every other type keeps zero.
+    if (typeMask & LOG_TYPE_HILRUN) memcpy(hdr + 28, &logOpenRunTag, 4);
 
     uint32_t startMs = millis();
     uint32_t startUs = micros();
@@ -6968,7 +7263,9 @@ void logRequestClose(uint8_t reason) {
     logCloseRequestMs = millis();
 }
 
-// One sample into the ring. Called from the State-98 tick spine. Cost is a rate-limit check plus a
+// One sample into the ring. Called from the State-98 tick spine and (WQ-068) from runLogTick() in
+// loop() while a Run log is open outside State 98 — at most one of the two per loop pass, because
+// runLogTick() does not sample in State 98 and a Run log is closed at State-98 entry. Cost is a rate-limit check plus a
 // LOG_REC_SIZE-byte (172 B at format v10) memcpy — deliberately the only logger code that runs in
 // the control path.
 void logSampleTick() {
@@ -7188,6 +7485,17 @@ void logDrainTick() {
         logManualActive   = false;   // fw v9: the ONE path that clears the flags without calling
                                      // logFinishFile() — clear the ownership flag here too, or a
                                      // 'K 1' on a cardless board would latch it forever.
+        if (logRunOwned) {
+            // WQ-068 review round 2: this path ends a Run log without logFinishFile(), so publish
+            // the end here too (final counts, closed, an I/O error) or the HIL host would wait on
+            // a log that is neither active nor closed.
+            runLogLastRecords = logRecordsWritten;
+            runLogLastDropped = logDroppedCount;
+            runLogClosed      = true;
+            runLogErr         = RUNLOG_ERR_IO;
+        }
+        logRunOwned       = false;   // WQ-068: same rule for the Run-log ownership flag
+        logIoFailed       = false;
         return;
     }
 
@@ -7203,9 +7511,19 @@ void logDrainTick() {
     // would otherwise take the early return forever: the deadline check below would never be
     // reached, the file would never close, logCloseRequested would never clear, and every later
     // profile start would hit the double-open branch — silent, session-wide loss of logging.
+    // WQ-068: a Run log whose drain write failed while the finish was held off (State 2/3). No
+    // further write is attempted; the file is finished (ok = false) once the hold-off allows.
+    if (logIoFailed) {
+        if (logFinishHeldOff()) return;
+        logFinishFile(false);
+        return;
+    }
+
     bool timedOut = logCloseRequested &&
                     ((uint32_t)(millis() - logCloseRequestMs) >= LOG_CLOSE_DEADLINE_MS);
-    if (timedOut) {
+    // WQ-068: a Run log's deadline close waits for Run exit like its normal finish; the drain
+    // below keeps going meanwhile. (Never true for any other log, so their path is unchanged.)
+    if (timedOut && !logFinishHeldOff()) {
         // Abandon whatever is still in the ring (counted into the trailer) and close NOW.
         // HONEST CAVEAT: the trailer write / truncate / close inside logFinishFile() may itself
         // busy-wait inside SdFat on a wedged card. That is tolerable ONLY because this path runs
@@ -7237,6 +7555,16 @@ void logDrainTick() {
             // this path is reached with it still 0 (no logRequestClose() ran) — an undocumented
             // reason 0 in the trailer decodes as "unknown" instead of "I/O aborted".
             logCloseReason = LOG_CLOSE_IO_ERROR;
+            if (logFinishHeldOff()) {
+                // WQ-068: a Run log in State 2/3 — stop sampling, write nothing more, and leave
+                // the blocking trailer/truncate/close to the first tick after Run exit.
+                logIoFailed       = true;
+                logActive         = false;
+                logCloseRequested = true;
+                logCloseRequestMs = millis();
+                runLogErr         = RUNLOG_ERR_IO;
+                return;
+            }
             logFinishFile(false);
             return;
         }
@@ -7246,8 +7574,8 @@ void logDrainTick() {
     }
 
     // Ring empty and a close pending → write the trailer and close. (The timed-out case was
-    // handled above, ahead of the busy guard.)
-    if (logCloseRequested && logRingCount == 0) logFinishFile(true);
+    // handled above, ahead of the busy guard.) WQ-068: not for a Run log in State 2/3.
+    if (logCloseRequested && logRingCount == 0 && !logFinishHeldOff()) logFinishFile(true);
 }
 
 // 'K' — SD status snapshot. Deliberately does NOT call freeClusterCount() or any other FAT-scanning
@@ -7266,7 +7594,9 @@ void printSdStatus() {
     // Ownership marker (review 2026-08-16, S2): 'K 0' is refused on a profile-owned log, so the
     // status line must let the operator tell WHOSE log is open — the filename prefix alone is an
     // indirect tell. Only printed while a log is running; ownership of a closed file is history.
-    Serial.println(!running ? "" : (logManualActive ? "  (manual — K 0 stops)" : "  (profile-owned)"));
+    Serial.println(!running ? "" : (logManualActive ? "  (manual — K 0 stops)"
+                                    : logRunOwned     ? "  (Run log — 'L' in Idle stops)"
+                                    :                   "  (profile-owned)"));
     // While a run is live these are the live counters; once closed they are cleared, so fall back
     // to the LAST run's numbers — a status line reading rec=0 straight after a run looks broken.
     // Field labels stay fixed either way; the "(last run)" suffix says which is being shown.
@@ -7296,7 +7626,151 @@ void printSdStatus() {
     Serial.print(" B/record, ring "); Serial.print(LOG_RING_BYTES);
     Serial.print(" B, drain ");     Serial.print((LOG_CHUNK_MAX / LOG_REC_SIZE) * LOG_REC_SIZE);
     Serial.println(" B/tick");
+    // WQ-068: the Run log (RL bench / HL HIL), from the state the HIL frame reports.
+    Serial.print("run log:   ");
+    Serial.print(logRunOwned ? (logActive ? "ACTIVE" : "closing")
+                             : (runLogOpenPending ? "armed (opens in Idle)" : "off"));
+    Serial.print("  last=");
+    Serial.print(runLogIsHil ? "HL" : "RL");
+    Serial.print(runLogFileIdx);
+    Serial.print(" err=");      Serial.print(runLogErr);
+    Serial.print(" openMs=");   Serial.print(runLogOpenMs);
+    Serial.print(" closeMs=");  Serial.println(runLogCloseMs);
     Serial.println("=================");
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// WQ-068 RUN LOG — a BLG v10 log that samples through Idle, Run and Finish
+// ═════════════════════════════════════════════════════════════════════════════
+// Arming routes: the State-1 USB key 'L' (bench, LOG_TYPE_RUN, RLnnnn.BLG) and, under HIL_SIM, the
+// 8-byte HIL control frame from the locked host (LOG_TYPE_HILRUN, HLnnnn.BLG, run tag in header
+// bytes 28-31). Both call runLogArm() / runLogDisarm(), which only set flags; runLogTick() in
+// loop() does the work:
+//   * OPEN: only in State 1 (Idle). An arm received in State 0 waits for the bring-up to reach
+//     Idle (opening during the staged bring-up would stretch its millis()-deadline phases and could
+//     time a gate out); an arm received in any other state, or one still pending when the board
+//     leaves State 0/1 for another state, is refused (RUNLOG_ERR_STATE). runLogTick() runs AFTER
+//     the state machine, so a Run entered on the same pass as the arm refuses the open instead of
+//     opening it in State 2. The open is logOpenForProfile() (directory scan, preAllocate(),
+//     header): blocking, timed into runLogOpenMs, and under HIL_SIM excused from the link age
+//     (runLogIoAgeBegin()).
+//   * SAMPLE: one logSampleTick() per loop pass while a Run log is open and the board is not in
+//     State 98 (doState98() keeps its own single call; the Run log is closed at State-98 entry, so
+//     a pass never samples twice). Same 1000 us gate and one-record-per-loop rule as State 98.
+//   * CLOSE: a close request (runLogDisarm()) is a flag (logRequestClose(LOG_CLOSE_DISARM));
+//     received in State 2/3 it is deferred to Run exit (runLogClosePending) so the log covers
+//     the whole Run. logDrainTick() drains in every state and finishes the file outside States
+//     2/3 (logFinishHeldOff()); a fault closes it through triggerFault() and the existing
+//     state99Phase == 3 rule.
+// Observation only: no control, fault, sequencing, wire or stimulus path reads any Run-log state.
+
+// NNNN of a "XXNNNN.BLG" name, 0 when the name does not have that shape.
+static uint16_t runLogParseIndex(const char *name) {
+    if (name == NULL || strlen(name) != 10) return 0;
+    uint16_t idx = 0;
+    for (int i = 2; i < 6; i++) {
+        if (name[i] < '0' || name[i] > '9') return 0;
+        idx = (uint16_t)(idx * 10u + (uint16_t)(name[i] - '0'));
+    }
+    return idx;
+}
+
+// Arm (request) a Run log. `type` is LOG_TYPE_RUN or LOG_TYPE_HILRUN; `tag` is the HIL run tag (0
+// on the bench route). Idempotent while a Run log is already open (the HIL host repeats the arm
+// until its frame shows RUNLOG_F_ACTIVE). Flag-set only, no card I/O.
+void runLogArm(uint8_t type, uint32_t tag) {
+    if (logRunOwned && logActive) return;              // already open and sampling: no-op
+    if (mainState != 0 && mainState != 1) {
+        // Review L3: record the refusal only when no earlier error is standing, so a repeated
+        // arm cannot overwrite the cause the host has not read yet.
+        if (runLogErr == RUNLOG_ERR_NONE) runLogErr = RUNLOG_ERR_STATE;
+        return;
+    }
+    runLogOpenPending  = true;
+    runLogPendingType  = type;
+    runLogPendingTag   = tag;
+    runLogClosePending = false;
+    runLogClosed       = false;
+    runLogErr          = RUNLOG_ERR_NONE;
+}
+
+// Disarm: cancel a pending arm, and close an open Run log (deferred to Run exit in State 2/3).
+// Flag-set only, no card I/O. Never touches a log it does not own.
+void runLogDisarm() {
+    runLogOpenPending = false;
+    if (!logRunOwned || !logActive) return;
+    if (mainState == 2 || mainState == 3) {
+        runLogClosePending = true;
+        return;
+    }
+    runLogClosePending = false;
+    logRequestClose(LOG_CLOSE_DISARM);
+}
+
+// RUNLOG_F_* flag byte for the HIL observation frame.
+uint8_t runLogFlags() {
+    uint8_t f = 0;
+    if (runLogOpenPending)                f |= RUNLOG_F_PENDING;
+    if (logRunOwned && logActive)         f |= RUNLOG_F_ACTIVE;
+    if (logRunOwned && logCloseRequested) f |= RUNLOG_F_CLOSING;
+    if (runLogClosePending)               f |= RUNLOG_F_CLOSE_DEFER;
+    if (sdAvailable)                      f |= RUNLOG_F_CARD;
+    if (runLogClosed)                     f |= RUNLOG_F_CLOSED;
+    if (runLogIsHil)                      f |= RUNLOG_F_HIL;
+    return f;
+}
+
+// Called from loop() once per pass, after the state machine and BEFORE logDrainTick().
+void runLogTick() {
+    // State-98 entry ('T' in Idle) closes an open Run log: State 98 owns the logger (its profile
+    // starts and 'K 1' would otherwise meet an open file), and doState98() has its own sampling
+    // call. Detected here, on the pass that set mainState = 98, before doState98() first runs.
+    if (mainState == 98) {
+        runLogOpenPending  = false;
+        runLogClosePending = false;
+        if (logRunOwned && logActive) logRequestClose(LOG_CLOSE_TEST_ENTRY);
+        return;
+    }
+    // A close that arrived during Run is applied at the first pass outside States 2/3.
+    if (runLogClosePending && mainState != 2 && mainState != 3) {
+        runLogClosePending = false;
+        if (logRunOwned && logActive) logRequestClose(LOG_CLOSE_DISARM);
+    }
+    // Pending open: State 0 waits for Idle; any other state refuses it.
+    // Review L2: in Idle the arm also stays pending while ANOTHER log is open or still closing
+    // (a State-98 profile or manual log after 'Q', or a previous Run log draining its ring).
+    // logOpenForProfile()'s handover branch would otherwise finish that file at once and cut
+    // its ring short; waiting lets logDrainTick() finish it normally (or at its own deadline).
+    // A stale open handle with both flags clear has nothing to cut short and is handed over.
+    if (runLogOpenPending && mainState == 1 && (logActive || logCloseRequested)) {
+        // keep pending; the sampling below still runs for an active Run log
+    } else if (runLogOpenPending && mainState != 0) {
+        runLogOpenPending = false;
+        if (mainState != 1) {
+            runLogErr = RUNLOG_ERR_STATE;
+        } else {
+            const uint32_t age   = runLogIoAgeBegin();
+            const uint32_t t0Ms  = millis();
+            logOpenRunTag = (runLogPendingType & LOG_TYPE_HILRUN) ? runLogPendingTag : 0u;
+            logOpenForProfile(runLogPendingType);
+            logOpenRunTag = 0;
+            runLogOpenMs  = runLogSatMs(millis() - t0Ms);
+            runLogIoAgeEnd(age);
+            if (logActive) {
+                logRunOwned   = true;
+                runLogIsHil   = (runLogPendingType & LOG_TYPE_HILRUN) != 0;
+                runLogTag     = runLogIsHil ? runLogPendingTag : 0u;
+                runLogFileIdx = runLogParseIndex(logFileName);
+                runLogErr     = RUNLOG_ERR_NONE;
+                Serial.print("[SD] Run log open in ");  Serial.print(runLogOpenMs);
+                Serial.println(" ms (samples through Idle, Run and Finish)");
+            } else {
+                runLogErr = sdAvailable ? RUNLOG_ERR_OPEN : RUNLOG_ERR_NO_CARD;
+            }
+        }
+    }
+    // The one loop-level sampling call (State 98 samples in doState98()).
+    if (logRunOwned && logActive) logSampleTick();
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -7453,6 +7927,12 @@ void loop() {
         case 99:
         default: doState99(); break;
     }
+
+    // WQ-068: the Run log (open in Idle, close requests, the loop-level sample outside State 98).
+    // After the state machine, so this pass's record reflects this pass's outputs and an open is
+    // never serviced on a pass that has just entered Run; before the drain, like doState98()'s
+    // sample. Idle cost: three flag tests.
+    runLogTick();
 
     // SD bench-log drain. Deliberately here and NOT in doState98(): a fault that latches State 99
     // mid-profile must still be able to flush and close the file, and 'Q' must not lose it either.
@@ -8203,6 +8683,11 @@ bool     driveFfLa_seen   = false;
 // on such a link, so a 22-byte-only stream keeps the fw v38 law (FINDING A at
 // driveFfPathSelected()). Cleared with driveFfLa_seen by checkPiWatchdog().
 bool     driveFfLa_laSeen = false;
+// WQ-068: 33-byte packets accepted (sync and checksum good) since boot. Observation only (HIL
+// observation frame offset 40, 'S' dump); never cleared, wraps at 2^32.
+uint32_t piLaPacketsAccepted = 0;
+static_assert(PI_CMD_SIZE != HIL_CTL_SIZE && PI_CMD_LA_SIZE != HIL_CTL_SIZE,
+              "receiveCommands() dispatches by length (WQ-068 control frame)");
 
 // Consumes and applies ONE queued Pi command datagram of PI_CMD_SIZE (22) or PI_CMD_LA_SIZE (33)
 // bytes. Split out of receiveCommands() in fw v21 so the drain loop can dispatch several datagrams
@@ -8232,6 +8717,8 @@ static void processPiCommandPacket(int len) {
             Serial.println("Checksum mismatch — packet dropped");
         return;
     }
+
+    if (len == PI_CMD_LA_SIZE) piLaPacketsAccepted++;   // WQ-068: observation counter only
 
     int idx = 1;
 
@@ -8304,6 +8791,43 @@ static void processPiCommandPacket(int len) {
     }
 }
 
+// WQ-068: the observation-frame tail (offsets 17..63). Plain copies of globals, like the BLG v10
+// record (the ff_x_read difference and the ff_bits packing are the BLG's own); the one side
+// effect is the frame-local loop-max take, which restarts the FRAME window only.
+void hilFillObsTail(HilObsTail &t) {
+    t.board_us            = micros();
+    t.loop_period_last_us = loopPeriodLast_us;
+    t.loop_period_max_us  = loopPeriodMaxSinceFrame_us;
+    loopPeriodMaxSinceFrame_us = 0;
+    t.loop_seq            = loopSeq;
+    t.drive_tick_seq      = (uint8_t)driveTickSeq;
+    t.drive_tick_last_us  = driveTickLast_us;
+    t.ff_ph_err           = driveFf_phErr;
+    t.ff_x_read           = driveFf_x - driveFf_xInc;
+    t.ff_frame            = driveFf_frame;
+    uint8_t fb = 0;
+    if (driveFfPathLast)  fb |= 0x01;
+    if (driveFfEnable)    fb |= 0x02;
+    if (driveFfLa_seen)   fb |= 0x04;
+    if (driveFfLa_laSeen) fb |= 0x08;
+#if USE_DRIVE_FEEDFORWARD
+    fb |= 0x10;
+#endif
+#if DRIVE_FF_PROTOTYPE
+    fb |= 0x20;
+#endif
+    t.ff_bits             = fb;
+    t.la_rx_count         = piLaPacketsAccepted;
+    t.rlog_flags          = runLogFlags();
+    t.rlog_err            = runLogErr;
+    t.rlog_file_idx       = runLogFileIdx;
+    t.rlog_records        = logRunOwned ? logRecordsWritten : runLogLastRecords;
+    t.rlog_dropped        = logRunOwned ? logDroppedCount   : runLogLastDropped;
+    t.rlog_open_ms        = runLogOpenMs;
+    t.rlog_close_ms       = runLogCloseMs;
+    t.rlog_tag            = runLogTag;
+}
+
 // BOUNDED RECEIVE DRAIN (fw v21 review MED-1).
 // Previously this consumed at most ONE datagram per loop tick. With HIL injection running at
 // 1 kHz that is at best break-even with the main loop, so a single long tick left a permanent,
@@ -8371,6 +8895,29 @@ void receiveCommands() {
 #endif
             // Non-HIL builds silently drop the frame (a stray HIL packet must never reach the
             // command parser). The read is skipped; parsePacket() discards it on the next call.
+            continue;
+        }
+        if (packetSize == HIL_CTL_SIZE) {
+#if HIL_SIM
+            // WQ-068 HIL control frame: arms / closes the HIL Run log. Accepted ONLY from the
+            // locked injection host (no host locked yet = foreign): a stray or spoofed datagram
+            // must not open files on the board. runLogArm() / runLogDisarm() only set flags; the
+            // open happens in runLogTick() after the state machine, in Idle only.
+            uint8_t cbuf[HIL_CTL_SIZE];
+            Udp.read(cbuf, HIL_CTL_SIZE);
+            HilCtlFrame cf;
+            if (!hilParseCtlFrame(cbuf, HIL_CTL_SIZE, cf)) {
+                hilCtlRejected++;
+            } else if (!hilHostLocked || !(Udp.remoteIP() == hilHostIp)
+                       || Udp.remotePort() != hilHostPort) {
+                hilCtlForeign++;
+            } else {
+                hilCtlAccepted++;
+                if (cf.cmd == HIL_CTL_CMD_ARM) runLogArm(LOG_TYPE_HILRUN, cf.tag);
+                else                           runLogDisarm();
+            }
+#endif
+            // Non-HIL builds drop it unread, like a stray injection frame.
             continue;
         }
         // Command lengths (WQ-052): 22 B (no look-ahead) and 33 B (look-ahead). Anything else
@@ -8646,6 +9193,27 @@ void doState1() {
             Serial.println(sensorStream ? "Sensor stream ON (1 Hz)" : "Sensor stream OFF");
             lastSensorPrint = millis() - 1000;  // print immediately on enable
         }
+        // WQ-068: 'L' toggles the bench Run log (RLnnnn.BLG). Arm opens it in Idle on this same
+        // pass (runLogTick(), after the state machine); the log then samples through Idle, Run
+        // and Finish until the next 'L' in Idle, State-98 entry or a fault. Observation only.
+        if (c == 'L' || c == 'l') {
+            if (logRunOwned && logActive) {
+                runLogDisarm();
+                Serial.println("Run log: close requested (drains, then closes in Idle)");
+            } else if (runLogOpenPending) {
+                // Review round 2: an arm still pending (waiting for another log to finish
+                // closing) is CANCELLED by 'L', never re-armed.
+                runLogOpenPending = false;
+                Serial.println("Run log: disarmed (pending arm cancelled)");
+            } else {
+                runLogArm(LOG_TYPE_RUN, 0u);
+                Serial.println("Run log: armed (opens now; 'L' again in Idle closes it)");
+            }
+        }
+        if (c == '?' || c == 'H' || c == 'h') {   // WQ-068: the State-1 key list
+            Serial.println("Idle keys: T = State 98 (TEST) | S = 1 Hz sensor stream on/off | "
+                           "L = Run log on/off (RLnnnn.BLG, samples Idle/Run/Finish) | ? = this list");
+        }
     }
 
     if (sensorStream && (millis() - lastSensorPrint >= 1000)) {
@@ -8846,6 +9414,12 @@ void hilWarmReset() {
     faultFlagsLatched  = 0;   // WQ-059: the telemetry latch clears with error_code
     error_code         = ERR_NONE;
     error_source_state = 0;
+    // WQ-068 review L4 (defence in depth): the warm reset is admitted only with the bench log fully
+    // closed, so logRunOwned is already false; the two Run-log requests are dropped with the run.
+    // runLogErr / the file index / the counts are kept: they describe the last Run log.
+    logRunOwned        = false;
+    runLogOpenPending  = false;
+    runLogClosePending = false;
     state99Phase       = 0;   // doState99()'s function-static phaseStart is re-stamped by case 0
                               // on the next entry, so it needs no separate reset.
 
@@ -11525,6 +12099,10 @@ void parseKLogLine(const char *line) {
             Serial.println("REFUSED: a profile owns the log — it logs automatically");
             return;
         }
+        if (logRunOwned && (logActive || logCloseRequested)) {   // WQ-068 review round 2
+            Serial.println("REFUSED: the Run log is still closing — retry when it has closed (K for status)");
+            return;
+        }
         if (logActive || logCloseRequested) {
             Serial.println("REFUSED: a log is already open/closing (K 0 to stop, K for status)");
             return;
@@ -11549,7 +12127,10 @@ void parseKLogLine(const char *line) {
         return;
     }
     if (!logManualActive) {
-        Serial.println("REFUSED: the running log belongs to a profile — stop the profile instead");
+        // WQ-068 review round 2: name the Run log when it is the owner ('L' in Idle closes it).
+        Serial.println(logRunOwned
+            ? "REFUSED: the running log is the Run log — it closes itself (or 'L' in Idle)"
+            : "REFUSED: the running log belongs to a profile — stop the profile instead");
         return;
     }
     // LOG_CLOSE_STOP is the right existing reason (operator ended the run); no new trailer code,
@@ -13247,6 +13828,11 @@ void printTestStatus() {
     // fw v21 LOW-3: frames from a source other than the locked host. Non-zero means something
     // besides the bound simulator is transmitting on this port — they are ignored, not applied.
     Serial.print(" / ");                  Serial.println(hilFramesForeign);
+    // WQ-068: the 8-byte control frame (Run log arm / close) and the 33-byte Pi packet count.
+    Serial.print("ctl acc/rej/fgn:    "); Serial.print(hilCtlAccepted);
+    Serial.print(" / ");                  Serial.print(hilCtlRejected);
+    Serial.print(" / ");                  Serial.print(hilCtlForeign);
+    Serial.print("  la33 rx: ");          Serial.println(piLaPacketsAccepted);
     Serial.print("host:               ");
     if (hilHostLocked) {
         // Port only: the host test harness's IPAddress mock has neither a Serial formatter nor

@@ -7,7 +7,9 @@ The firmware writer lives in teensy_controller/teensy_controller.ino
   Header (32 B, LE): magic b'BLG1', u8 version(=1|2|3|4), u8 record_size
     (=52 for v1/v2, 68 for v3/v4), u8 profile_type (bitmask: 1=PS, 2=TP,
     4=DC, 8=MANUAL -- the fw v9 operator-driven 'K 1' run, filed as
-    MLnnnn.BLG and carrying no profile parameters), u8 pad/param_flags
+    MLnnnn.BLG and carrying no profile parameters; WQ-068: 0x10=RUN, the bench
+    Run log ('L' in Idle, RLnnnn.BLG), 0x20=HILRUN, the HIL Run log (the HIL
+    control frame, HLnnnn.BLG)), u8 pad/param_flags
     (see below), u32 start_millis, u32
     start_micros, u16 K_DROOP_x1000 (ohms x1000), then in format v2+ a u16
     fw_version at offset 18 (the FW_VERSION the firmware was built with,
@@ -24,8 +26,10 @@ The firmware writer lives in teensy_controller/teensy_controller.ino
     param-valid flags byte: bit0 = profileAmp valid, bit1 = profileB valid.
     Bytes 20-23 (LE f32) carry profileAmp (Imax for T/W profiles, Vmax for
     Y; invalid/0.0 for R/D). Bytes 24-27 (LE f32) carry profileB (the W/Y
-    share-clip bound b; invalid/0.0 otherwise). Byte 19 and bytes 28-31 are
-    reserved zero. A value is only trusted when its valid bit is set --
+    share-clip bound b; invalid/0.0 otherwise). Byte 19 is the high byte of
+    fw_version; bytes 28-31 are reserved zero EXCEPT in an HL file
+    (profile_type 0x20, WQ-068), where they carry the u32 LE HIL run tag
+    (DecodeResult.run_tag). A value is only trusted when its valid bit is set --
     decode_blg() reports it as None in the header dict and omits it from
     the banner line when the bit is clear, regardless of what garbage (or
     stale zero) sits in the float bytes.
@@ -223,7 +227,9 @@ The firmware writer lives in teensy_controller/teensy_controller.ino
 
   Trailer: a record with t_us == 0xFFFFFFFF (sentinel), reinterpreted as
     u32 sentinel, u32 records_written, u32 dropped_count, u8 close_reason
-    (1=complete, 2=stop, 3=X, 4=Q, 5=fault, 6=io_error), u8 error_code,
+    (1=complete, 2=stop, 3=X, 4=Q, 5=fault, 6=io_error; WQ-068: 7=disarm,
+    the Run log closed by its arming route, 8=test_entry, the Run log closed
+    by State-98 entry), u8 error_code,
     u32 abandoned (sampled but never drained -- wedged-card close),
     rest zero -- padded out to the version's full record size (52 B for
     v1/v2, 68 B for v3).
@@ -532,7 +538,37 @@ RECORD_SIZE_V10 = 172
 
 TRAILER_FMT = "<IIIBBI"
 CLOSE_REASONS = {1: "complete", 2: "stop", 3: "X", 4: "Q", 5: "fault",
-                  6: "io_error"}
+                  6: "io_error", 7: "disarm", 8: "test_entry"}
+
+# WQ-068 (fw v39 revision): the RUN LOG. Two header profile_type bits (the
+# record layout and format v10 are unchanged): 0x10 = a bench Run log ('L' in
+# State 1, RLnnnn.BLG), 0x20 = a HIL Run log (the HIL control frame,
+# HLnnnn.BLG), whose header bytes 28-31 (the reserved region, zero in every
+# other file) carry the host's u32 run tag (LE; tools/hil_sd_log.py maps it to
+# the HIL report folder and leg). A Run log samples through Idle, Run and
+# Finish, so its records carry FFL-18 Run data (ff_bits bit0).
+PROFILE_RUN = 0x10
+PROFILE_HILRUN = 0x20
+
+
+def profile_prefix(profile_type):
+    """The file-name prefix the firmware gives this profile_type
+    (teensy_controller.ino logNextFileName(): combined masks first)."""
+    if (profile_type & 0x05) == 0x05:
+        return "YP"
+    if (profile_type & 0x03) == 0x03:
+        return "WP"
+    if profile_type & PROFILE_HILRUN:
+        return "HL"
+    if profile_type & PROFILE_RUN:
+        return "RL"
+    if profile_type & 0x08:
+        return "ML"
+    if profile_type & 0x01:
+        return "PS"
+    if profile_type & 0x02:
+        return "TP"
+    return "DC"
 
 SUPPORTED_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
 
@@ -747,6 +783,12 @@ class DecodeResult:
     csv_header: str = CSV_HEADER
     fw_base_version: int = None
     fw_variant: str = None
+    # WQ-068: the file-name prefix the header's profile_type gives
+    # (profile_prefix()), and the HIL run tag of an HL file (header bytes
+    # 28-31; None for every other type). Outside `header` so the header dict
+    # is unchanged.
+    prefix: str = None
+    run_tag: int = None
 
 
 def decode_blg(data):
@@ -1024,6 +1066,15 @@ def decode_blg(data):
             extra.append(f"profile_b={profile_b:.3f}")
         if extra:
             banner += " " + " ".join(extra)
+    # WQ-068: a Run log names itself (prefix, and the HIL run tag), appended
+    # only for those types so every other banner is byte-identical.
+    prefix = profile_prefix(profile_type)
+    run_tag = (struct.unpack_from("<I", data, 28)[0]
+               if (profile_type & PROFILE_HILRUN) else None)
+    if profile_type & (PROFILE_RUN | PROFILE_HILRUN):
+        banner += f" run_log={prefix}"
+        if run_tag is not None:
+            banner += f" run_tag=0x{run_tag:08X}"
     report_lines.append(banner)
     report_lines.append(f"[decode_benchlog] records read: {records_read}")
 
@@ -1068,7 +1119,8 @@ def decode_blg(data):
                          records_read=records_read, trailer=trailer_dict,
                          warnings=warnings, report_lines=report_lines,
                          csv_header=record_info["csv_header"],
-                         fw_base_version=fw_base, fw_variant=fw_variant)
+                         fw_base_version=fw_base, fw_variant=fw_variant,
+                         prefix=prefix, run_tag=run_tag)
 
 
 def main():

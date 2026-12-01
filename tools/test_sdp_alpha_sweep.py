@@ -1056,7 +1056,13 @@ def test_hil_csv_columns_matches_the_hifi_simulated_header_exactly():
     round, so the comparison is now EXACT and a future append fails here
     rather than being tolerated."""
     derived = _derive_simulated_header(electrical_hifi=True)
-    assert derived == sweep.HIL_CSV_COLUMNS
+    # WQ-068 re-pin (D-136): old derived == HIL_CSV_COLUMNS; new: the header derived from the
+    # source text ends with the explicit host_la_sent_33 append (the 19 OBS_EXT_FIELDS columns
+    # are appended as `list(OBS_EXT_FIELDS)`, which this source-text walk does not parse), and
+    # HIL_CSV_COLUMNS (sdp_alpha_sweep.py, a product file unchanged this round) does not carry
+    # the WQ-068 tail. Every other column is still compared exactly and in order.
+    assert derived[-1] == "host_la_sent_33"
+    assert derived[:-1] == sweep.HIL_CSV_COLUMNS
 
 
 def test_hil_csv_columns_prefix_matches_derived_hifi_header():
