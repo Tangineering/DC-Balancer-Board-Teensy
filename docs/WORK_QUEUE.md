@@ -1141,7 +1141,7 @@ the counts and the signal-table file name in the completion entry.
 ### WQ-061 Fw39 HIL Suite Readiness — Prepare the HIL suite expectations and new legs for the fw v39 campaign
 
 - **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** hil · **Env:** any
-- **Added:** 2026-11-30 by orchestration session (round-20261130-1 follow-up; D-141 to D-143 rulings) · **Updated:** 2026-11-30 by orchestration session (WQ-060 HIL Look-Ahead Frame Send archived: `PiCommander(lookahead=..., la_faults=...)`, `--lookahead`, `--la-*` flags and scenario keys `pi_lookahead` / `pi_lookahead_faults` exist (`docs/HIL_USER_MANUAL.md` section 8); also settle the profile-end / SAFE rule: the simulator holds the present setpoint in the future slots past the profile end and in SAFE, while the Pi bridge sends 0.0 (thesis D-546 / D-547); align the simulator with the bridge unless a leg needs otherwise, and record the choice)
+- **Added:** 2026-11-30 by orchestration session (round-20261130-1 follow-up; D-141 to D-143 rulings) · **Updated:** 2026-11-30 by orchestration session (WQ-060 HIL Look-Ahead Frame Send archived: `PiCommander(lookahead=..., la_faults=...)`, `--lookahead`, `--la-*` flags and scenario keys `pi_lookahead` / `pi_lookahead_faults` exist (`docs/HIL_USER_MANUAL.md` section 8); also settle the profile-end / SAFE rule: the simulator holds the present setpoint in the future slots past the profile end and in SAFE, while the Pi bridge sends 0.0 (thesis D-546 / D-547); align the simulator with the bridge unless a leg needs otherwise, and record the choice) · **Updated:** 2026-11-30 by orchestration session (D-144 Replay Suite Deprecated answers Q-30: no replay half)
 - **Depends on:** — (WQ-060 archived) · **Blocks:** WQ-062, WQ-003
 
 **Context.** D-141 HIL Campaign Goals Fw39 sets the campaign goals and makes the fw v39 campaign partial: every leg
@@ -1165,7 +1165,10 @@ feedforward (WQ-008) and the command packet (WQ-052).
   frames expose it; state where a check needs WQ-008 or WQ-005 fields and leave it pending if they are not merged.
 - Add the legs `exact-tick`, `lookahead-fallback` (uses the WQ-060 hooks), a share step (0.5 to 0.7 at 5 s into a 10 s
   hold at 2.7 m/s) and an injected purge dip that reads the UV_FC dwell without a latch.
-- Set the replay suite's target per WQ-023 HIL Tooling Housekeeping if that item has not landed.
+- D-144 Replay Suite Deprecated: the fw v39 plan selector runs no replay entries; mark `tools/hil_replay_suite.py`,
+  the replay half of `tools/run_hil_suite.py` and `docs/HIL_REPLAY_LOGS.md` deprecated in their headers and in
+  `docs/HIL_USER_MANUAL.md` (do not delete code, logs or tests; existing tests keep passing), and state in
+  `docs/hil_campaign_plan_fw39.md` that W7 gets no fw v39 replay counts.
 - Document the legs in `docs/HIL_SCENARIOS.md`.
 - Out of scope: running the campaign (WQ-062 Fw39 HIL Campaign); the purge-prediction scenarios (WQ-045 HIL Purge
   Scenarios, which need WQ-044 Purge Prediction Scheme); EMS hydrogen bands, frontiers and the parked ideas I-16 to I-28.
@@ -1180,7 +1183,7 @@ against the WQ-058 baseline; the leg classification table is in `docs/hil_campai
 ### WQ-062 Fw39 HIL Campaign — Run the partial fw v39 HIL campaign and hand the results to the thesis
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** hil · **Env:** hil-rig
-- **Added:** 2026-11-30 by orchestration session (round-20261130-1 follow-up; D-141 to D-143 rulings) · **Updated:** 2026-11-30 by orchestration session (WQ-008 archived: FFL-18 runs only on a `--lookahead on` stream; build the HIL image with WQ-059 and WQ-063 merged)
+- **Added:** 2026-11-30 by orchestration session (round-20261130-1 follow-up; D-141 to D-143 rulings) · **Updated:** 2026-11-30 by orchestration session (WQ-008 archived: FFL-18 runs only on a `--lookahead on` stream; build the HIL image with WQ-059 and WQ-063 merged) · **Updated:** 2026-11-30 by orchestration session (D-144 Replay Suite Deprecated answers Q-30: no replay half)
 - **Depends on:** WQ-005, WQ-059, WQ-061 · **Blocks:** —
 
 **Context.** D-141 HIL Campaign Goals Fw39 lifts the D-115 hold with three goals (simple EMS strategies shown to work,
@@ -1192,8 +1195,8 @@ its block B (feedforward off and on).
 - Build the HIL image of fw v39 (`HIL_SIM 1`, `USE_ETHERNET 1`, `BENCH_TEST 0`) as its own commit naming the mode, and
   flash the HIL Teensy (owner).
 - Run blocks A to D of the plan with the WQ-061 fw v39 plan selector; block B is WQ-003 Feedforward HIL Legs.
-- Run the replay half (`TARGET_FW_VERSION` 39 since WQ-023 HIL Tooling Housekeeping) and re-pin the fast-set bands
-  from that run (D-136); the bands were set on fw v28. Q-30 Replay Comparable Fw Floor decides which logs count.
+- Do not run the replay half (D-144 Replay Suite Deprecated); tell the thesis writing session that W7 has no fw v39
+  replay counts.
 - Analyse each report folder with the `hil-agent-analysis` skill (two live agents at most).
 - Write a committed hand-off document with every number the thesis cites (leg, window, source file), in the form of
   `docs/HANDOFF_H2_MAP_20260909.md`, and a CLAUDE.md campaign addendum; send the report paths to the thesis writing
