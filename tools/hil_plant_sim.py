@@ -1210,7 +1210,11 @@ def _announce_output_length(n: int) -> None:
 
 
 def parse_output(data: bytes):
-    """Validate and decode a 16-, 17- or 18-byte observation frame; dict or None.
+    """Validate and decode a 16-, 17-, 18- or 65-byte observation frame; dict or None.
+
+    65 bytes is the fw v39 WQ-068 layout: bytes 0..16 as the 18-byte frame, a
+    47-byte tail (OBS_EXT_FIELDS) at 17..63 returned as the `ext` dict, and the
+    checksum over 1..63 at byte 64; `ext` is None on every older length.
 
     18 bytes is the fw v25 layout (checksum over 1..16 at byte 17; byte 15 the
     Ag105 reg-0x02 count the firmware believes is in force, byte 16 the LATCHED
@@ -1370,6 +1374,11 @@ class SdLogController:
     RETRY_S = 0.1
     CLOSE_DELAY_S = 0.5
     MAX_ARMS = 50
+    # Review round 2: an 'open' / 'close' phase whose frame shows none of
+    # ACTIVE, CLOSING and CLOSED for this long ends in `error` (the board
+    # dropped the log without finishing it). CLOSING counts as alive: a held-off
+    # finish in Run legitimately lasts until Run exit.
+    LOST_TIMEOUT_S = 0.5
 
     def __init__(self, tag, label, retry_s=RETRY_S, close_delay_s=CLOSE_DELAY_S):
         self.tag = int(tag) & 0xFFFFFFFF
@@ -1391,6 +1400,12 @@ class SdLogController:
         self.last_ext = None
         self.frame_len_note = None
         self.last_arm_t = None
+        # Review round 2: the refusal rule's memory, and the stuck-log timer.
+        self.err_before_arm = None   # rlog_err on the frame before the first ARM
+        self.err_seen = 0            # the nonzero rlog_err being timed
+        self.err_since_t = None      # when it was first seen (while not pending/active)
+        self.lost_since_t = None     # open/close: when the frame first showed no
+                                     # ACTIVE, CLOSING or CLOSED
         # Review M4: board time (frame board_us) at the first ACTIVE frame and
         # at the first State-2 frame after it, and the open stall reported.
         self.bu_open = None
@@ -1448,19 +1463,32 @@ class SdLogController:
                 return None
             if st not in (0, 1):
                 return None          # H1: State 99 / 3 / 98 before the arm - wait
-            # A refusal in Idle (no card, open failed). Judged only on a frame
-            # well after our last ARM, so an error left on the frame by an
-            # earlier run (the firmware keeps it until the next accepted arm)
-            # is not read as this run's answer.
-            if (self.arms_sent and self.last_arm_t is not None
-                    and t >= self.last_arm_t + 0.05
-                    and int(ext["rlog_err"]) != 0
-                    and not (flags & (RLOG_F_PENDING | RLOG_F_ACTIVE))):
-                self.phase = "error"
-                self.error = "board refused the Run log: %s" % RLOG_ERR_NAMES.get(
-                    int(ext["rlog_err"]), int(ext["rlog_err"]))
-                print("[hil] sd-log: %s" % self.error, file=sys.stderr)
-                return None
+            # A refusal in Idle (no card, open failed). The firmware keeps
+            # rlog_err until the next accepted arm, so an error left by an
+            # earlier run, plus one dropped ARM datagram, must not read as this
+            # run's answer (review round 2). A nonzero rlog_err is a refusal
+            # only when (a) it differs from the value on the frame before the
+            # first ARM and the frame is >= 50 ms after the last ARM, or (b) it
+            # has persisted, with nothing pending or active, across two ARM
+            # intervals (two ARMs did not clear it).
+            err = int(ext["rlog_err"])
+            if self.arms_sent == 0:
+                self.err_before_arm = err
+            if err == 0 or (flags & (RLOG_F_PENDING | RLOG_F_ACTIVE)):
+                self.err_seen, self.err_since_t = 0, None
+            elif err != self.err_seen:
+                self.err_seen, self.err_since_t = err, t
+            if self.arms_sent and err != 0 and not (flags & (RLOG_F_PENDING | RLOG_F_ACTIVE)):
+                fresh = (err != self.err_before_arm and self.last_arm_t is not None
+                         and t >= self.last_arm_t + 0.05)
+                persisted = (self.arms_sent >= 2 and self.err_since_t is not None
+                             and t - self.err_since_t >= 2.0 * self.retry_s)
+                if fresh or persisted:
+                    self.phase = "error"
+                    self.error = "board refused the Run log: %s" % RLOG_ERR_NAMES.get(
+                        err, err)
+                    print("[hil] sd-log: %s" % self.error, file=sys.stderr)
+                    return None
             if flags & RLOG_F_PENDING:
                 return None          # L1: accepted; waiting for Idle / the open
             if not tx_enabled or t < self.next_tx:
@@ -1483,6 +1511,8 @@ class SdLogController:
                 self.seen_run = True
             elif self.seen_run and self.run_exit_t is None and st == 1:
                 self.run_exit_t = t
+            if self._lost(t, flags):
+                return None
             if st == 99 or not (flags & (RLOG_F_ACTIVE | RLOG_F_CLOSING)):
                 # A fault (or anything else) closed it under us.
                 if flags & RLOG_F_CLOSED:
@@ -1494,6 +1524,8 @@ class SdLogController:
         if self.phase == "close":
             if (flags & RLOG_F_CLOSED) and not (flags & (RLOG_F_ACTIVE | RLOG_F_CLOSING)):
                 self._closed(t, ext)
+                return None
+            if self._lost(t, flags):
                 return None
             if not tx_enabled or t < self.next_tx or not (flags & RLOG_F_ACTIVE):
                 return None      # closing: wait for the finish
@@ -1523,6 +1555,23 @@ class SdLogController:
                   "may start on the injection backlog of the stall"
                   % (self.open_to_run_ms, self.open_ms or 0,
                      self.RUN_NEAR_OPEN_MARGIN_MS), file=sys.stderr)
+
+    def _lost(self, t, flags):
+        """Review round 2: True (and phase `error`) once the frame has shown
+        none of ACTIVE, CLOSING and CLOSED for LOST_TIMEOUT_S."""
+        if flags & (RLOG_F_ACTIVE | RLOG_F_CLOSING | RLOG_F_CLOSED):
+            self.lost_since_t = None
+            return False
+        if self.lost_since_t is None:
+            self.lost_since_t = t
+            return False
+        if t - self.lost_since_t < self.LOST_TIMEOUT_S:
+            return False
+        self.phase = "error"
+        self.error = ("the board dropped the Run log %s: neither active, closing "
+                      "nor closed for %.1f s" % (self.blg_name, self.LOST_TIMEOUT_S))
+        print("[hil] sd-log: %s" % self.error, file=sys.stderr)
+        return True
 
     def _closed(self, t, ext, note=None):
         self.phase = "closed"

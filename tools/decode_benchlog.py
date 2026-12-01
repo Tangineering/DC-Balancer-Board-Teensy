@@ -7,7 +7,9 @@ The firmware writer lives in teensy_controller/teensy_controller.ino
   Header (32 B, LE): magic b'BLG1', u8 version(=1|2|3|4), u8 record_size
     (=52 for v1/v2, 68 for v3/v4), u8 profile_type (bitmask: 1=PS, 2=TP,
     4=DC, 8=MANUAL -- the fw v9 operator-driven 'K 1' run, filed as
-    MLnnnn.BLG and carrying no profile parameters), u8 pad/param_flags
+    MLnnnn.BLG and carrying no profile parameters; WQ-068: 0x10=RUN, the bench
+    Run log ('L' in Idle, RLnnnn.BLG), 0x20=HILRUN, the HIL Run log (the HIL
+    control frame, HLnnnn.BLG)), u8 pad/param_flags
     (see below), u32 start_millis, u32
     start_micros, u16 K_DROOP_x1000 (ohms x1000), then in format v2+ a u16
     fw_version at offset 18 (the FW_VERSION the firmware was built with,
@@ -24,8 +26,10 @@ The firmware writer lives in teensy_controller/teensy_controller.ino
     param-valid flags byte: bit0 = profileAmp valid, bit1 = profileB valid.
     Bytes 20-23 (LE f32) carry profileAmp (Imax for T/W profiles, Vmax for
     Y; invalid/0.0 for R/D). Bytes 24-27 (LE f32) carry profileB (the W/Y
-    share-clip bound b; invalid/0.0 otherwise). Byte 19 and bytes 28-31 are
-    reserved zero. A value is only trusted when its valid bit is set --
+    share-clip bound b; invalid/0.0 otherwise). Byte 19 is the high byte of
+    fw_version; bytes 28-31 are reserved zero EXCEPT in an HL file
+    (profile_type 0x20, WQ-068), where they carry the u32 LE HIL run tag
+    (DecodeResult.run_tag). A value is only trusted when its valid bit is set --
     decode_blg() reports it as None in the header dict and omits it from
     the banner line when the bit is clear, regardless of what garbage (or
     stale zero) sits in the float bytes.

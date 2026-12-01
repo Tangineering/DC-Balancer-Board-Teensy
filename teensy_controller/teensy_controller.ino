@@ -4864,7 +4864,8 @@ uint16_t       pkt_counter_T = 0;
 // and settled, so initAg105Charger()'s read-verify-write sequence and its ERR_INIT_FAIL /
 // ERR_I2C_CHARGER paths are NOT exercised in a HIL build. Those remain bench-only.
 //
-// OUTPUT FRAME (Teensy -> simulator), 18 bytes, little-endian:
+// OUTPUT FRAME (Teensy -> simulator), 65 bytes since WQ-068 (18 bytes fw v25 to fw v39 before
+// WQ-068; the WQ-068 tail and the moved checksum are tabled below), little-endian:
 //   off | size | field
 //   ----+------+---------------------------------------------------------------
 //    0  |  1   | sync 0xB6
@@ -4895,7 +4896,8 @@ uint16_t       pkt_counter_T = 0;
 //       |      |   fw v24 — every offset above is unchanged.
 //   16  |  1   | error_code (ErrorCode_t; the LATCHED first-cause code, 0 = ERR_NONE). APPENDED
 //       |      |   fw v25 — every offset above is unchanged.
-//   17  |  1   | XOR checksum over bytes 1..16
+//   17  |  1   | XOR checksum over bytes 1..16 — the 18-BYTE layout only; since WQ-068 byte 17
+//       |      |   starts the tail (board_us) and the checksum is byte 64 (table further below)
 //
 // OUTPUT FRAME SIZE 17 -> 18 (fw v25). WHY: FAULT_PI_TIMEOUT and FAULT_HIL_LINK share fault bit
 // 0x0010 (fault_flags is protocol-frozen and has no free bit), so a 0x8010 union on the wire was
@@ -7052,6 +7054,8 @@ static void logFinishFile(bool ok) {
     logResetBuffers();
     if (runOwned) {
         runLogCloseMs = runLogSatMs(millis() - finT0Ms);
+        // A State-99 finish (fault close, state99Phase == 3) runs WITHOUT the link-age restore
+        // (runLogIoAgeEnd() acts only in State 0/1): harmless, the link is dead or latched by then.
         runLogIoAgeEnd(finAge);
     }
 }
@@ -7082,6 +7086,15 @@ void logOpenForProfile(uint8_t typeMask) {
     // handle or splice two runs into one file. Finish the old file, then decide whether this run
     // can still be logged. logFinishFile() (not logRequestClose()) because a stale OPEN HANDLE
     // with logActive/logCloseRequested already clear would make the request a no-op and leak it.
+    // WQ-068 review round 2: a Run log still open or draining is never handed over to another
+    // file type (a State-98 profile start or 'K 1' while it drains after State-98 entry): the
+    // handover branch below would finish it at once and cut its ring short. This run is then not
+    // logged, exactly as for the busy-card case below; the profile itself runs unchanged.
+    if (logRunOwned && (logActive || logCloseRequested) &&
+        !(typeMask & (LOG_TYPE_RUN | LOG_TYPE_HILRUN))) {
+        Serial.println("[SD] Run log still closing — this run is NOT logged (retry after it closes)");
+        return;
+    }
     if (logActive || logCloseRequested || logFile.isOpen()) {
         // Whether the NEW run can also be logged turns on the card being idle. Opening a file is
         // not free — logNextFileName() walks the directory and preAllocate() claims 32 MB — and
@@ -7472,6 +7485,15 @@ void logDrainTick() {
         logManualActive   = false;   // fw v9: the ONE path that clears the flags without calling
                                      // logFinishFile() — clear the ownership flag here too, or a
                                      // 'K 1' on a cardless board would latch it forever.
+        if (logRunOwned) {
+            // WQ-068 review round 2: this path ends a Run log without logFinishFile(), so publish
+            // the end here too (final counts, closed, an I/O error) or the HIL host would wait on
+            // a log that is neither active nor closed.
+            runLogLastRecords = logRecordsWritten;
+            runLogLastDropped = logDroppedCount;
+            runLogClosed      = true;
+            runLogErr         = RUNLOG_ERR_IO;
+        }
         logRunOwned       = false;   // WQ-068: same rule for the Run-log ownership flag
         logIoFailed       = false;
         return;
@@ -7572,7 +7594,9 @@ void printSdStatus() {
     // Ownership marker (review 2026-08-16, S2): 'K 0' is refused on a profile-owned log, so the
     // status line must let the operator tell WHOSE log is open — the filename prefix alone is an
     // indirect tell. Only printed while a log is running; ownership of a closed file is history.
-    Serial.println(!running ? "" : (logManualActive ? "  (manual — K 0 stops)" : "  (profile-owned)"));
+    Serial.println(!running ? "" : (logManualActive ? "  (manual — K 0 stops)"
+                                    : logRunOwned     ? "  (Run log — 'L' in Idle stops)"
+                                    :                   "  (profile-owned)"));
     // While a run is live these are the live counters; once closed they are cleared, so fall back
     // to the LAST run's numbers — a status line reading rec=0 straight after a run looks broken.
     // Field labels stay fixed either way; the "(last run)" suffix says which is being shown.
@@ -9176,6 +9200,11 @@ void doState1() {
             if (logRunOwned && logActive) {
                 runLogDisarm();
                 Serial.println("Run log: close requested (drains, then closes in Idle)");
+            } else if (runLogOpenPending) {
+                // Review round 2: an arm still pending (waiting for another log to finish
+                // closing) is CANCELLED by 'L', never re-armed.
+                runLogOpenPending = false;
+                Serial.println("Run log: disarmed (pending arm cancelled)");
             } else {
                 runLogArm(LOG_TYPE_RUN, 0u);
                 Serial.println("Run log: armed (opens now; 'L' again in Idle closes it)");
@@ -12070,6 +12099,10 @@ void parseKLogLine(const char *line) {
             Serial.println("REFUSED: a profile owns the log — it logs automatically");
             return;
         }
+        if (logRunOwned && (logActive || logCloseRequested)) {   // WQ-068 review round 2
+            Serial.println("REFUSED: the Run log is still closing — retry when it has closed (K for status)");
+            return;
+        }
         if (logActive || logCloseRequested) {
             Serial.println("REFUSED: a log is already open/closing (K 0 to stop, K for status)");
             return;
@@ -12094,7 +12127,10 @@ void parseKLogLine(const char *line) {
         return;
     }
     if (!logManualActive) {
-        Serial.println("REFUSED: the running log belongs to a profile — stop the profile instead");
+        // WQ-068 review round 2: name the Run log when it is the owner ('L' in Idle closes it).
+        Serial.println(logRunOwned
+            ? "REFUSED: the running log is the Run log — it closes itself (or 'L' in Idle)"
+            : "REFUSED: the running log belongs to a profile — stop the profile instead");
         return;
     }
     // LOG_CLOSE_STOP is the right existing reason (operator ended the run); no new trailer code,

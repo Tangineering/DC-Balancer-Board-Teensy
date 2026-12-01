@@ -15115,6 +15115,12 @@ def _scan_obs_tail(csv_path, settle_s=1.0, t_window=None):
                 n_scored += 1
                 if cur["rflags"] & RLOG_F_ACTIVE:
                     n_active += 1
+            if scored:
+                # Review round 2 (MED-1): the frame-local maximum is taken from
+                # EVERY scored State-2 frame, including the one after a long gap:
+                # those are exactly the stalls the logging A/B exists to see.
+                loop_max = (cur["lmax"] if loop_max is None
+                            else max(loop_max, cur["lmax"]))
             if (scored and prev is not None and prev["st"] == 2):
                 d_us = (bu - prev["bu"]) & 0xFFFFFFFF
                 if 0 < d_us <= FW39_FRAME_GAP_MAX_US:
@@ -15129,8 +15135,6 @@ def _scan_obs_tail(csv_path, settle_s=1.0, t_window=None):
                         elif cur["dtl"] > 0:
                             dt_fw_sum += cur["dtl"]
                             dt_fw_n += 1
-                    loop_max = (cur["lmax"] if loop_max is None
-                                else max(loop_max, cur["lmax"]))
                 else:
                     gaps += 1
             # Phase clock: every FFL-18 frame in Run (no settle exclusion: the
@@ -15210,12 +15214,13 @@ def _judge_fw39_scored(pd, spec, m, la_counts):
                 "detail": ("WQ-055 drive tick from the frame tail: %s ticks, "
                            "mean period %s on the board clock (drive_tick_seq), "
                            "firmware driveTickLast_us mean %s over %d samples "
-                           "(%d pauses excluded), against %.0f us +/- %.0f %%"
+                           "(%d pauses excluded; %d frame gaps > 50 ms excluded "
+                           "from the means), against %.0f us +/- %.0f %%"
                            % (d.get("n_ticks"),
                               "n/a" if mp is None else "%.1f us" % mp,
                               "n/a" if fw is None else "%.1f us" % fw,
                               d.get("fw_samples", 0), d.get("pauses_excluded", 0),
-                              nom, tol * 100.0))}
+                              fr.get("gaps_excluded", 0), nom, tol * 100.0))}
     if name == "fw39_ff_phase_error":
         ph = fr.get("phase") or {}
         xh = ph.get("x_hold")
@@ -15268,21 +15273,16 @@ def _judge_fw39_scored(pd, spec, m, la_counts):
     return None
 
 
-def _judge_sd_log_ab(spec, m, run_meta):
-    """WQ-068 logging A/B: the loop and drive-tick statistics of this (logging
-    on) leg against its partner (logging off)."""
-    ab = spec.get("sd_log_ab") or {}
-    me = (m or {}).get("frame") or {}
-    pa = (m or {}).get("partner_frame") or {}
-    res = ((run_meta or {}).get("results") or {}).get("sd_log") or {}
-    nom = float(ab.get("nominal_us", FW39_DRIVE_TICK_US))
-    tol = float(ab.get("tol_frac", FW39_DRIVE_TICK_TOL))
-    checks = []
+def sd_log_opened_check(res):
+    """WQ-068: `sd_log_opened` from a run sidecar's `results.sd_log` (None or
+    {} = no record). PASS only when the board reported an HL file, the
+    controller recorded no error, and Run did not start within the open stall
+    + margin (review M4: a Run on the stall's injection backlog). Applied to
+    the A/B leg and (review round 2) to every leg run with the log on."""
+    res = res or {}
     opened = bool(res.get("blg_name")) and not res.get("error")
-    # Review M4: a Run that began inside the open stall + margin may have run
-    # on the injection backlog the stall left; the leg's A/B data is suspect.
     near = bool(res.get("run_near_open"))
-    checks.append({
+    return {
         "name": "sd_log_opened", "passed": opened and not near,
         "detail": ("the board's Run log: %s (phase %s, %s records, %s dropped, "
                    "open %s ms, finish %s ms, tag %s; Run entered %s ms of board "
@@ -15293,8 +15293,19 @@ def _judge_sd_log_ab(spec, m, run_meta):
                       "" if opened else "; NOT OPENED: %s" % (
                           res.get("error") or "no sd_log record in the sidecar"),
                       ("; RUN TOO CLOSE TO THE OPEN: within the open stall + %s ms"
-                       % res.get("run_near_open_margin_ms")) if near else "")
-                   )})
+                       % res.get("run_near_open_margin_ms")) if near else ""))}
+
+
+def _judge_sd_log_ab(spec, m, run_meta):
+    """WQ-068 logging A/B: the loop and drive-tick statistics of this (logging
+    on) leg against its partner (logging off)."""
+    ab = spec.get("sd_log_ab") or {}
+    me = (m or {}).get("frame") or {}
+    pa = (m or {}).get("partner_frame") or {}
+    res = ((run_meta or {}).get("results") or {}).get("sd_log") or {}
+    nom = float(ab.get("nominal_us", FW39_DRIVE_TICK_US))
+    tol = float(ab.get("tol_frac", FW39_DRIVE_TICK_TOL))
+    checks = [sd_log_opened_check(res)]
     # Review M2: the pair must be logging-ON against logging-OFF over the
     # scored span (>= 99 % ACTIVE frames on this leg, none on the partner).
     ma, pa_act = me.get("rlog_active") or {}, pa.get("rlog_active") or {}
@@ -15334,9 +15345,10 @@ def _judge_sd_log_ab(spec, m, run_meta):
         "detail": ("logging ON vs OFF (%s), State 2 after %.1f s: loop mean %s "
                    "vs %s us (diff %s us), loop max %s vs %s us (diff %s us), "
                    "drive-tick mean %s vs %s us (diff %s us; firmware "
-                   "driveTickLast_us %s vs %s us). Scored: the logging-ON "
-                   "drive tick within %.0f us +/- %.0f %%; the loop difference "
-                   "is reported"
+                   "driveTickLast_us %s vs %s us; frame gaps > 50 ms excluded "
+                   "from the means: %s vs %s, the maxima include them). Scored: "
+                   "the logging-ON drive tick within %.0f us +/- %.0f %%; the "
+                   "loop difference is reported"
                    % (ab.get("partner"), float(ab.get("settle_s", 1.0)),
                       _f(lo.get("mean_us")), _f(lp.get("mean_us")),
                       _f(_d(lo.get("mean_us"), lp.get("mean_us")), "%+.1f"),
@@ -15345,6 +15357,7 @@ def _judge_sd_log_ab(spec, m, run_meta):
                       _f(do.get("mean_us")), _f(dp.get("mean_us")),
                       _f(_d(do.get("mean_us"), dp.get("mean_us")), "%+.1f"),
                       _f(do.get("fw_mean_us")), _f(dp.get("fw_mean_us")),
+                      me.get("gaps_excluded", 0), pa.get("gaps_excluded", 0),
                       nom, tol * 100.0))})
     return checks
 
@@ -18837,6 +18850,16 @@ def _run_plan(plan, args, problems, results, write_outputs):
                                             signals=signals,
                                             drive_ripple_m=dr_m,
                                             fw39_m=fw_m)
+            # WQ-068 review round 2: EVERY leg run with the SD Run log on gets
+            # `sd_log_opened`, so a leg whose log failed to open is flagged (the
+            # A/B leg already carries it through its fw39 key).
+            _rm = read_run_meta(item["csv"], child_launched_at(child)) or {}
+            if (((_rm.get("config") or {}).get("sd_log") or {}).get("enabled")
+                    and not any(c.get("name") == "sd_log_opened" for c in checks)):
+                _sdc = sd_log_opened_check(
+                    (_rm.get("results") or {}).get("sd_log"))
+                checks.append(_sdc)
+                passed = passed and _sdc["passed"]
             if fw_m is not None:
                 metrics["fw39"] = fw_m
             if dr_m is not None:

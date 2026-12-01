@@ -145,7 +145,7 @@ no `mppt_thresh_count`, decoding with `mppt_cnt` `None`); a **17-byte** frame is
 fw v24 (checksum over bytes 1–15 at byte 16, no `error_code`); **18 bytes** is
 fw v25 to fw v39 before WQ-068; **65 bytes** is fw v39 from WQ-068
 (`hil_plant_sim.HIL_OUTPUT_SIZE_WQ068`; `parse_output()` returns the tail as the
-`ext` dict, `None` on every older length). Every pre-existing offset is identical across all three, so the length
+`ext` dict, `None` on every older length). Every pre-existing offset is identical across all four, so the length
 alone selects the checksum span and whether the trailing byte is data or the
 checksum. `hil_plant_sim.parse_output()` prints a one-time provenance line naming
 the length the board is speaking, and warns loudly if one run ever sees more than
