@@ -35,6 +35,26 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-078 Build Line Key — Print the firmware version and build flags on demand in Idle
+
+- **Closed:** 2026-12-01 · **Outcome:** done
+- **Executed by:** execution agent on Opus; orchestrator review on Opus · **Round:** round-20261201-1
+- **Commits / PR:** c02df21, merged in 720fd49
+
+**What was done.** `teensy_controller/teensy_controller.ino`: `printBuildLine()` prints `[BUILD] fw=<FW_VERSION_LOGGED> BENCH_TEST=<0|1> HIL_SIM=<0|1> USE_ETHERNET=<0|1> USE_DRIVE_FEEDFORWARD=<0|1> FC_CHARGE_ALLOWED=<0|1>` as the first line of the State-1 `?` reply and after the State-98 `S` dump header. `test/test_wq078.h` (3 groups, 14 checks per target), registered in `test_main.cpp` and the Makefile DEPS. Revision blocks in ledger row 39 and the `.ino` changelog; `FW_VERSION` stays 39; the boot banner is unchanged.
+
+**Why.** WQ-076 Laptop Pi Emulator review finding B1: the boot banner prints only in `setup()`, before a host opens the USB port, so the emulator could not confirm the flashed build before a run.
+
+**Deviations.** None.
+
+**Verification.** Agent and orchestrator (on main after the merge): run_tests 6356, run_tests_bench 798, run_tests_hil 6638, run_tests_encoder 51, all 0 failed, 0 warnings. Teensy 4.1 (agent): HIL flags code 338088, RAM1 variables 69796, 0 warnings; HIL_SIM 0 / USE_ETHERNET 1 / BENCH_TEST 1 code 334184, RAM1 variables 67620, 0 warnings. Host-captured reply: "[BUILD] fw=39 BENCH_TEST=0 HIL_SIM=0 USE_ETHERNET=1 USE_DRIVE_FEEDFORWARD=1 FC_CHARGE_ALLOWED=0" then "Idle keys: ...". Not seen over a real USB port yet.
+
+**Follow-ups.** None; WQ-076 parses the line.
+
+---
+
+---
+
 ### WQ-003 Feedforward HIL Legs — Run the HIL drive legs with the drive feedforward enabled
 
 - **Closed:** 2026-12-01 · **Outcome:** done-with-deviations
