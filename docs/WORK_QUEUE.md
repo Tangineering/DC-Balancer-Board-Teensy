@@ -42,7 +42,7 @@ updated: 2026-12-01
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-074 | Share Loop Rate Counter | Count share-loop and main-loop executions so their rate is measurable without SD logging | P1 | S | claimed:round-20261201-1 | — | firmware |
-| WQ-075 | MPC Release Preview | Make the MPC single-source release preview and HOLD state source-aware | P1 | M | queued | — | ems |
+| WQ-075 | MPC Release Preview | Make the MPC single-source release preview and HOLD state source-aware | P1 | M | claimed:round-20261201-1 | — | ems |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | WQ-074 | bench |
@@ -1082,7 +1082,7 @@ leg that drops to 22-byte packets mid-ramp (a new `lookahead-fallback` variant) 
 
 ### WQ-075 MPC Release Preview — Make the MPC single-source release preview and HOLD state source-aware
 
-- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** ems · **Env:** any
+- **Status:** claimed:round-20261201-1 · **Priority:** P1 · **Size:** M · **Track:** ems · **Env:** any
 - **Added:** 2026-12-01 by orchestration session (D-147 MPC Release Preview Unparked; I-18 MPC Release Preview, parked text from `git show 457afc2:docs/WORK_QUEUE.md` item WQ-031, legacy WORK_QUEUE 0f-2 and 0h-12)
 - **Depends on:** — · **Blocks:** —
 
