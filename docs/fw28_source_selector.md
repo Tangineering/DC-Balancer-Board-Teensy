@@ -750,6 +750,29 @@ collapses the magnitude. Condition 4 is evaluated against a ratcheted maximum ra
 the previous tick, because a per-tick comparison would be broken by the estimator's single-pitch
 variance while the running maximum plus a tolerance tracks the envelope.
 
+#### 12.3.1 The dip-tolerant window (fw v39 revision, WQ-063 Runaway Detector FF Delay)
+
+The rules above describe the **strict window**, which is unchanged. Since the WQ-063 revision of fw v39 a second
+window, the **dip-tolerant window**, runs beside it on the same tick. The dip-tolerant window applies conditions 0, 1,
+2 and 4 and the valid-reading requirement on every tick. A tick that fails only condition 3 (the 6.0 A current gate)
+neither counts nor resets the dip-tolerant window, up to `ENC_DIR_RUNAWAY_DIP_MAX` (4) such ticks per window; the next
+such tick resets it. A below-gate tick never opens a window. The dip-tolerant window still needs 500 counted ticks and
+condition 6. The strict window is tried first, through the shared flip function `encDirTakeFlip()`, and a flip clears
+both windows. The flip line ends with " (dip-tolerant)" when the dip-tolerant window took the flip, and the State-98
+`S` dump prints `dipWindow=<counted>+<absorbed>`.
+
+The reason is the FFL-18 feedforward. At the end of a shaped ramp the inertial feedforward drops out and the command
+dips below 6.0 A for one drive frame (two ticks), which restarted the strict window. An inverted encoder at a 1.0 m/s
+command was then caught at tick 1003 (true speed 2.606 m/s) instead of tick 517; with the dip-tolerant window it is
+caught at tick 519 (true speed 1.638 m/s). The strict window alone still guarantees that no inversion is caught later
+than before the revision.
+
+The cost is one widened bound. A correctly wired vehicle pushed externally against the drive (section 12.6) can now
+accumulate a window through up to four below-gate ticks per 0.5 s, provided the drive opposes the motion on every
+tick, holds at least 6.0 A on the 500 counted ticks and the speed grows by 0.10 m/s. Closed-loop host tests on FFL-18
+and on the fw v38 law (ramps, holds, brakes, the zero cutoff, reverse drive and sign reversals) reached at most 22 of
+500 ticks.
+
 ### 12.4 The constants
 
 | Constant | Value | Derivation |
