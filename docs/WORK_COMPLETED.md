@@ -35,6 +35,26 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-069 Pack Floor HIL Legs — Make soc-depletion arm UV_BATT and keep handoff-sag above the pack floor
+
+- **Closed:** 2026-11-30 · **Outcome:** done-with-deviations
+- **Executed by:** execution agent on Opus; orchestrator review on Opus · **Round:** round-20261130-5
+- **Commits / PR:** c394c18 (suite, tests, docs), 0015aed (plant-sim comments, orchestrator); merged in 97eb823 via int-r5b, fast-forwarded to main at 0015aed
+
+**What was done.** `tools/run_hil_suite.py`: suite-side `SOC_DEPLETION_SOC0` "0.82", `SOC_DEPLETION_DURATION_S` 300.0 and `HANDOFF_SAG_SOC0` "0.90", each with its derivation. `FAULT_EXPECTATIONS["soc-depletion"]` now requires UV_BATT (`not_before_s` 13.0), with the SoC fall >= 0.05 as a second required signal (the any_of is gone, the threshold unchanged). handoff-sag appends `--soc0 0.90`; its `fault_allow_only` is unchanged. `_FW26_SWEEP_SETTLE_S` re-pinned 2.5 -> 4.0 s (D-136) from a measured recovery. Predictions came from replaying the Block A board's actuator words through the plant (bit-identical to the board at the old soc0) with the firmware's armed leaky dwell emulated. `tools/test_run_hil_suite.py` re-pinned and extended; `docs/HIL_SCENARIOS.md` entries for the three legs; stale `tools/hil_plant_sim.py` comments corrected by the orchestrator.
+
+**Why.** The first fw v39 HIL Block A (`HIL Results/hil_report_20261130_223358`) found three stale expectations from the fw v30 battery limits and the fw v37-v39 drive law: soc-depletion started below the 7.8 V arm threshold and never latched; handoff-sag settled 43 mV under 7.4 V and latched UV_BATT; fw26-clamp-sweep's region-2 window opened on the drive law's post-rail recovery (5868 > 5804).
+
+**Deviations.** (1) Added scope from the orchestrator: the fw26-clamp-sweep settle re-pin. (2) The inset is 4.0 s, not the campaign's suggested 3.5 s: the measured +/-2-code recovery ends at t0 + 3.69 s. (3) soc-depletion's latch is enforced through `require` + `not_before_s`, not a two-sided time window (the import-time bound assert uses the 120 s standalone duration).
+
+**Verification.** Agent: `test_run_hil_suite.py` 818 passed, 1 skipped; `constants_hash` unchanged. Orchestrator on the combined int-r5b branch: `test_run_hil_suite.py`, `test_wq068.py`, `test_hil_lookahead.py`, `test_hil_fw39.py` 984 passed, 1 skipped. Board (owner-verifiable, WQ-062 Block A2a, `HIL Results/hil_report_20261130_231911`, firmware c24e4ca, tooling 0015aed): soc-depletion PASS with the UV_BATT latch at 239.33909 s (predicted 239.34 s) and the dwell start at 238.339 s (predicted crossing 238.34 s); handoff-sag PASS with the lowest V_batt 7.6552 V at 23.998 s (predicted 7.655 V), no fault; fw26-clamp-sweep PASS, 66 of 66 checks.
+
+**Follow-ups.** None.
+
+---
+
+---
+
 ### WQ-067 Fw39 FTP-75 Drive Leg — Add the smoothed 50 Hz FTP-75 drive leg of the fw v39 campaign plan
 
 - **Closed:** 2026-11-30 · **Outcome:** done-with-deviations

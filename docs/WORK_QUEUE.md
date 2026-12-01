@@ -42,7 +42,6 @@ updated: 2026-11-30
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-068 | Feedforward Measurement Logging | Log and observe the fw v39 feedforward in Run, on the bench and on HIL | P1 | L | blocked:owner-machine | — | firmware |
-| WQ-069 | Pack Floor HIL Legs | Make soc-depletion arm UV_BATT and keep handoff-sag above the pack floor | P1 | S | claimed:round-20261130-5 | — | hil |
 | WQ-070 | Look-Ahead Grid Sampling | Sample the HIL look-ahead profile on the 20 ms grid and scope the phase-error check | P1 | S | claimed:round-20261130-5 | — | hil |
 | WQ-071 | HIL Warm Reset Look-Ahead | Clear the look-ahead latch in hilWarmReset() so a 22-byte leg never runs FFL-18 | P1 | S | queued | — | firmware |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | WQ-068 | bench |
@@ -1155,45 +1154,6 @@ stream is unchanged.
 
 **Verification.** Firmware tests (four targets), Teensy compile (both configurations), both Python suite sets, an offline
 host-plant run of one leg with `--sd-log` against a fake board; record the frame length, the new key, and the counts.
-
----
-
-### WQ-069 Pack Floor HIL Legs — Make soc-depletion arm UV_BATT and keep handoff-sag above the pack floor
-
-- **Status:** claimed:round-20261130-5 · **Priority:** P1 · **Size:** S · **Track:** hil · **Env:** any
-- **Added:** 2026-11-30 by orchestration session (round-20261130-5; WQ-062 Fw39 HIL Campaign Block A findings, report `HIL Results/hil_report_20261130_223358`)
-- **Depends on:** — · **Blocks:** —
-
-**Context.** The first fw v39 HIL Block A (firmware `c24e4ca`) found two stale expectations, both caused by the fw v30
-battery limits (`LIMIT_V_BATT_MIN` 7.4 V on the ARMED leaky-dwell shape, arm threshold `V_BATT_ARM_THRESH` 7.8 V,
-`docs/fw30_fc_purge_uv.md` section 7), with no board defect:
-- `soc-depletion` PASSes on its SoC arm only. `tools/run_hil_suite.py` (the `soc-depletion` branch near line 11808) starts
-  it at `--soc0 0.20`, which is about 7.4 V OCV, below the 7.8 V arm threshold, so the UV_BATT dwell never arms: V_batt
-  falls to 5.43 V with no latch. Its comments still describe the pre-fw-v30 6.2 V floor and a latch near 266-273 s. The
-  thesis writing requirement W7 (`docs/hil_campaign_plan_fw39.md` section 4.5) wants a drained-pack UV_BATT reading.
-- `handoff-sag` FAILs `fault_allow_only` on a UV_BATT latch (0x8002, error_code 2) at 22.706 s: at the default soc0 0.70
-  (OCV 7.857 V; `BatterySource` Rs 0.08 + R1 0.02 ohm, `TODO(calibrate)` in `tools/hil_electrical.py`) the pack carries
-  about 5.0 A after the 1.5 A step and settles 43 mV under 7.4 V. The handoff objective is met before the latch.
-
-**Scope.**
-- `soc-depletion`: choose a start soc0 whose resting OCV is above 7.8 V with margin (so the dwell arms in Idle/Run), and a
-  duration (and only if needed the load) so the pack-side voltage under load falls below 7.4 V and the armed dwell latches
-  ERR UV_BATT well inside the run. Derive the times from the plant model (`tools/hil_electrical.py` OCV/Rs curve) with an
-  offline host-plant run, and state the predicted crossing time and the uncertainty budget. Update the suite branch, its
-  comments, the `FAULT_EXPECTATIONS` entry (the latch is now the required proof, the SoC arm can stay as a second signal),
-  and `docs/HIL_SCENARIOS.md`.
-- `handoff-sag`: add a suite-side `--soc0` override (about 0.90, resting OCV about 7.62 V under the step, about 220 mV
-  above the floor; verify with the model) so the leg stays above the pack floor; keep `fault_allow_only` unchanged (do NOT
-  add UV_BATT to it); note the margin in its `docs/HIL_SCENARIOS.md` entry.
-- Keep every other leg's argv and stimulus unchanged; `constants_hash` must not move (no new module constant outside the
-  excluded prefixes, or put the new numbers in the suite, not the plant module).
-- Out of scope: firmware; the plant battery model's calibration; other legs.
-
-**Acceptance.** Offline host-plant runs of both legs with the new arguments show the predicted V_batt trajectory (handoff-sag
-stays above 7.4 V with the stated margin; soc-depletion arms above 7.8 V and crosses 7.4 V at the predicted time); the
-suite's argv tests and expectation tests are updated (D-136; never widen a tolerance); targeted tool tests pass.
-
-**Verification.** Record the offline trajectories (start OCV, minimum V_batt, crossing time) and the test counts.
 
 ---
 
