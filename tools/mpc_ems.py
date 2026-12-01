@@ -3574,6 +3574,9 @@ class MpcStrategy:
         self.decisions = 0
         self.last_share = sim.SOC_BAND_SHARE_NOMINAL
         self.last_goal = 0.0
+        # WQ-075b: the last board state seen on the feedback (None until a
+        # feedback view carries one), for the Run-entry arm in `__call__()`.
+        self._fb_state_last = None
         self.latch = ChargeLatch()
         self.shadow = ShadowGovernor(dv0_v=self.dv0_v,
                                      droop_scale_fc=self.droop_scale_fc,
@@ -4912,6 +4915,26 @@ class MpcStrategy:
             v_sp = sim.EMS_DEFAULT_CRUISE_MPS
 
         charging = self.last_goal > 0.0
+        # ── THE RUN-ENTRY ARM, ON THE BOARD'S OWN EDGE (WQ-075b) ───────────
+        # The firmware arms the battery-only start at the State 1 -> State 2
+        # edge (`armShareBatteryOnlyStart()`), and the shadow arms once, at
+        # construction.  The walk starts in Run at t = 0, so the two agree
+        # there; a HIL run spends its first ~3 s in State 1, the shadow is
+        # ticked through them on Idle feedback (both channels conducting) and
+        # DISARMS, and the board's own arm at 3.002 s was then never modelled.
+        # Measured on `ems-mpc`, hil_report_20261201_101903: the shadow read
+        # armed=0 at the 3.025 / 4.031 s decisions while the board held FC_BUS
+        # cut until 5.166 s, so the 4.03-5.04 s stage was predicted two-source
+        # (0.5158) against a delivered 0.0 - the leg's FAIL peak.  So when the
+        # feedback carries the board state (the HIL `fb["state"]`; the walk
+        # supplies none and is unaffected), the shadow re-arms on that edge,
+        # before the ticks that follow it.
+        _st = fb.get("state")
+        if (_st == 2 and self._fb_state_last is not None
+                and self._fb_state_last != 2):
+            self.shadow.model.arm_battery_only_start()
+        if _st is not None:
+            self._fb_state_last = _st
         # The shadow governor is the committed state: it is ticked at 1 kHz on
         # the held feedback, then corrected from this sample.
         # WQ-075: the F1 disarm's condition, charge_goal > 0 outside a regen
