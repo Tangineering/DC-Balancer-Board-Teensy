@@ -35,6 +35,26 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-075 MPC Release Preview — Make the MPC single-source release preview and HOLD state source-aware
+
+- **Closed:** 2026-12-01 · **Outcome:** done-with-deviations
+- **Executed by:** execution agent on Opus (two passes); orchestrator review and HIL re-runs on Opus · **Round:** round-20261201-1
+- **Commits / PR:** d026b9d, merged in 9562b48; 778d23b, merged in 38115d9
+
+**What was done.** `tools/mpc_ems.py`: `MpcStrategy.decide()` stages the gate previews (`pre_bt_release` / `pre_fc_release`) as the survivor's deterministic total, without the TPM stochastic scale, and passes the scaled FC-only demand separately as billing (`pre_fc` on `Planner.solve()` / `delivery_table()`); the gate previews are also staged on `re_arm_ok` decisions. `ShadowGovernor.tick_to()` gained `charge_intent` (the fw v28 F1 disarm, which still runs on fw v39) and `window_ok`. Second pass: `MpcStrategy.__call__()` re-arms the shadow's battery-only start on the board's State 1 -> 2 edge. `tools/test_mpc_ems.py`: the defect-pinning test is replaced by five `test_wq075*` tests.
+
+**Why.** D-147 MPC Release Preview Unparked: the thesis cites the MPC governor-model error, and on fw v39 the planner's single-source HOLD gap dominated it (ems-mpc 0.374, ems-ftp75-mpc 0.490). The cause was the stochastic scale on the release preview (stage-0 total 0.2840 A against the 0.25 A gate at a 0.0908 A standstill), not the bus law.
+
+**Deviations.** (1) The ShadowGovernor change is beyond the two anchored functions; without it the hold kept a stale arm on ems-ftp75c-mpc. (2) The second pass fixed a pre-existing shadow gap the first pass exposed: the shadow disarmed on a State-1 power-up transient at 0.6 s and was never re-armed at Run entry, which the walk cannot see (it starts in State 2); the first HIL re-run (`HIL Results/hil_report_20261201_101903`) showed ems-mpc at 0.5158 from it. (3) ems-ftp75c-mpc was not re-run on HIL (not in the fw v39 campaign). (4) The campaign-I ftp75c post-window residual is not addressed.
+
+**Verification.** Offline walks (agent): ems-ftp75-mpc max/mean 0.5038/0.1311 -> 0.2974/0.0292; ems-mpc 0.4255/0.0598 -> 0.1581/0.0280; ems-mpc-cross 0.3962/0.0662 -> 0.1454/0.0635; det and single unchanged. The 0.29927 unarmed ems-ftp75-mpc error is the same mechanism (a straddling FC-selected armed stage). Orchestrator: `tools/test_mpc_ems.py` 179 passed, 1 xfailed; agent stdlib 2870 / numpy 3648 passed. HIL (fw v39 + WQ-071/074/078 image, `HIL Results/hil_report_20261201_105557`): all five MPC legs PASS; `signal_mpc_share_prediction` peaks ems-mpc 0.1580, ems-ftp75-mpc 0.1901, ems-mpc-cross 0.1394, ems-mpc-det 0.0418, ems-mpc-single 0.0328 (bound 0.30; fw v39 campaign before: 0.3740 and 0.4903 FAIL).
+
+**Follow-ups.** Parking lot: Walk F1 Intent, Fw39 Charge Window Model, Re-Arm Onset Prediction, Shadow State-1 Ticking.
+
+---
+
+---
+
 ### WQ-078 Build Line Key — Print the firmware version and build flags on demand in Idle
 
 - **Closed:** 2026-12-01 · **Outcome:** done

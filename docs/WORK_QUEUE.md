@@ -41,8 +41,7 @@ updated: 2026-12-01
 | WQ-002 | Minority Share Bench Gates | Run the fw v28 share ladder and the CAL-6 dropout sweep on the bench | P1 | M | blocked:owner-machine | — | bench |
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
-| WQ-075 | MPC Release Preview | Make the MPC single-source release preview and HOLD state source-aware | P1 | M | claimed:round-20261201-1 | — | ems |
-| WQ-076 | Laptop Pi Emulator | Let the bench laptop stand in for the Pi with fixed profiles, one launcher and the exact Pi wire behaviour | P1 | L | claimed:round-20261201-1 | — | tooling |
+| WQ-076 | Laptop Pi Emulator | Let the bench laptop stand in for the Pi with fixed profiles, one launcher and the exact Pi wire behaviour | P1 | L | blocked:owner-machine | — | tooling |
 | WQ-077 | Laptop Live EMS | Run the Pi's EMS and ROS 2 nodes live on the bench laptop | P1 | L | queued | WQ-076 | tooling |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
@@ -1041,8 +1040,8 @@ leg that drops to 22-byte packets mid-ramp (a new `lookahead-fallback` variant) 
 
 ### WQ-076 Laptop Pi Emulator — Let the bench laptop stand in for the Pi with fixed profiles, one launcher and the exact Pi wire behaviour
 
-- **Status:** claimed:round-20261201-1 · **Priority:** P1 · **Size:** L · **Track:** tooling · **Env:** any (build), owner-machine (laptop validation)
-- **Added:** 2026-12-01 by orchestration session (Ricky, side chat 2026-12-01: "We should set up capability to allow my laptop to emulate the Pi as exactly as possible ... take into account my workflow on the laptop, how I will set it up and trigger actions. Make it as easy as possible for me"; then "Let's build the fixed profiles first so I can start testing, and then once I have the executables start developing the live EMS and ROS 2 functionality immediately. The laptop has Python, but I'm not sure what version." Relayed to the orchestration session as items A and B; A starts as soon as the round allows.)
+- **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** L · **Track:** tooling · **Env:** any (build), owner-machine (laptop validation)
+- **Added:** 2026-12-01 by orchestration session (Ricky, side chat 2026-12-01: "We should set up capability to allow my laptop to emulate the Pi as exactly as possible ... take into account my workflow on the laptop, how I will set it up and trigger actions. Make it as easy as possible for me"; then "Let's build the fixed profiles first so I can start testing, and then once I have the executables start developing the live EMS and ROS 2 functionality immediately. The laptop has Python, but I'm not sure what version." Relayed to the orchestration session as items A and B; A starts as soon as the round allows.) · **Updated:** 2026-12-01 by orchestration session (agent-verifiable half landed: e606dcf + review fixes d75517c, merged in the WQ-076 merge on main; tools/pi_command.py shared encoder, tools/pi_emulator/, docs/LAPTOP_PI_EMULATOR.md; independent Opus review, all findings fixed; emulator tests 47 + exe tests 3, Python 3.8.20 48 passed; stdlib 2915, numpy 3675 + 1 known wall-clock flake; exe self-test PASS with no Python on PATH; real window close sends SAFE in 55 ms; bench compile HIL_SIM 0 / USE_ETHERNET 1 / BENCH_TEST 1 0 warnings. Build: `tools/pi_emulator/dist/PiEmulator_1.0.0.zip` (gitignored; rebuild with `tools/pi_emulator/build_exe.ps1 -Python .venv_benchlog\Scripts\python.exe`). Owner still runs: laptop_setup.ps1 as administrator (PASS on every step), one bench Run in State 2 with ff_bits bit0, the packet-rate check, the space-bar stop, and `PiEmulator.exe correlate --card <card>`; the bench image needs WQ-078's [BUILD] line, so flash current main in the bench configuration)
 - **Depends on:** — · **Blocks:** WQ-077
 
 **Context.** fw v39 runs FFL-18 only on a Pi link that has sent a valid 33-byte look-ahead packet, and never in State 98
@@ -1143,49 +1142,6 @@ so bench sessions exercise the real EMS loop without the Pi.
 
 ---
 
-### WQ-075 MPC Release Preview — Make the MPC single-source release preview and HOLD state source-aware
-
-- **Status:** claimed:round-20261201-1 · **Priority:** P1 · **Size:** M · **Track:** ems · **Env:** any
-- **Added:** 2026-12-01 by orchestration session (D-147 MPC Release Preview Unparked; I-18 MPC Release Preview, parked text from `git show 457afc2:docs/WORK_QUEUE.md` item WQ-031, legacy WORK_QUEUE 0f-2 and 0h-12)
-- **Depends on:** — · **Blocks:** —
-
-**Context.** The MPC planner's `Planner.delivery_table()` mispredicts the delivered share whenever the fw v28 source
-selector holds a single source. On campaign I (`hil_report_20260908_200836`) this was 100 % of the MPC prediction
-residual on ems-ftp75-mpc, ems-ftp75c-mpc and ems-mpc, and 60.75 s of unbilled battery-only time on ems-ftp75-mpc. A
-first fix (a persistent armed-HOLD state seeded by `re_arm_ok`) was implemented and measured in `f6c52a6` (2026-09-09)
-and not shipped: `re_arm_ok` is true at zero decisions on five of six MPC legs, and the in-band extension made
-ems-ftp75c-mpc's Gate-1 mean worse (2.972e-01 to 3.107e-01). The re-diagnosis (`d753237`, overnight decision D-8, lens 2) is that the arm is
-released at stage 0 of every mask because the single-source demand preview (`pre_bt_release` / `pre_fc_release`)
-forecasts a two-source-class total for a cut channel: on ems-ftp75-mpc 188 of 188 masks, preview 0.2426-0.3157 A against
-the 0.2500 A gate, while the shadow's measured filtered total is 0.0908 A. Campaign II (`hil_report_20260909_095715`)
-moved the residual onto FC-selected arms (four FAILs), so the fix must cover both selections. Also open: the 171.4 s
-post-window residual on ftp75c-mpc (347 ms, 17 ms outside `exclude_hold_ms`). `exclude_hold_ms` 330 ms shipped;
-`pred_err_max` 0.30 was not widened.
-
-**Fw v39 evidence (2026-12-01).** WQ-062 Fw39 HIL Campaign: `ems-mpc` (`HIL Results/hil_report_20261130_230538`) FAILs `signal_mpc_share_prediction` with residual 0.3736 / 0.3740 / 0.3578 on three decisions after the FC-only re-arm at 54.3464 s and the in-band step to 0.7625 at 54.6403 s (campaign II 0.3743); the residual is at most 0.0018 from 8 to 40 s and 0.088 to 0.165 on the low-load 0.85 stages from 41.5 to 53.6 s. `ems-ftp75-mpc` (`hil_report_20261130_232631`) peaks 0.4903 on FC-selected arms, and its largest error on a decision with no arm standing is 0.29927 (identical to campaign II): find out whether that one is the same mechanism and say so. The thesis cites this figure (D-147); the plan's quoted open-loop maximum 0.219 is not supported on fw v39 (`docs/HANDOFF_HIL_FW39_20261201.md` section 4.5).
-
-**Scope.**
-- Read `tools/mpc_ems.py:2224` (the release-preview helper with `pre_bt_release`, `pre_fc_release` and `selector_fc`) and
-  `tools/mpc_ems.py:2356` (`delivery_table`).
-- Make the single-source demand preview forecast the survivor's own total for a cut channel, for both selections
-  (BT-only and FC-only), so that the modelled gate crossing matches the shadow's filtered total.
-- Replace `tools/test_mpc_ems.py:4574`
-  (`test_the_armed_hold_is_unreachable_because_the_release_preview_leads_it`), which pins the current defect, with a
-  test that the hold is reachable and released on the modelled gate.
-- Re-run the MPC walks of the registered MPC legs (fw v39 plan: ems-mpc, ems-mpc-det, ems-mpc-single, ems-mpc-cross, ems-ftp75-mpc, ems-ftp75c-mpc) and record the share-prediction residual before and after,
-  including the ftp75c-mpc post-window residual.
-- Out of scope: any band or `pred_err_max` change; the ladder endpoints (Q-10 MPC Ladder Endpoints); firmware.
-
-**Acceptance.**
-- Agent-verifiable: the numpy and stdlib suites pass; the new test fails on the old preview and passes on the new one;
-  the walked share-prediction residual on ems-ftp75-mpc falls with both selections exercised; no tolerance is widened.
-- Owner-verifiable: the HIL re-run of ems-mpc and ems-ftp75-mpc (orchestrator, after the merge) shows the hold residual removed.
-
-**Verification.** Run both Python suites (memory `build-toolchain`); record the before/after residual table per leg in
-the completion entry.
-
----
-
 ### WQ-064 Feedforward Bench Verification — Flash fw v39 and run the FF section 6.6 bench checks
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** bench · **Env:** bench
@@ -1223,6 +1179,12 @@ hold; the ripple and ramp criteria of section 6.6 are recorded against the FF-of
 Ideas noted but not yet turned into items (an exploratory session may
 promote one with `work-queue-add`):
 
+- **Walk F1 Intent** (2026-12-01, from WQ-075): `tools/ems_walk.py:881` passes `charge_intent=charge_now` (charge-mask gated), but the firmware disarms on charge_goal > 0 outside regen and backoff, so the walk keeps ems-ftp75c-mpc arms the board drops (stock walk 0.6264 vs 0.1945 on a firmware-intent walk).
+- **Fw39 Charge Window Model** (2026-12-01, from WQ-075): the MPC planner's charge stages and the shadow's window ownership model fw v28 FC-charge windows that fw v39 never opens (`FC_CHARGE_ALLOWED` 0); settle before fw v40.
+- **Re-Arm Onset Prediction** (2026-12-01, from WQ-075): about 0.25-0.30 single-stage errors at each mid-stage re-arm (ems-ftp75-mpc 126 s and 333 s, ems-mpc-det 55 s) because `re_arm_ok` is judged on the decision-time filtered total only.
+- **Shadow State-1 Ticking** (2026-12-01, from WQ-075): the MPC shadow governor is ticked on State-1 feedback before Run entry; the Run-entry edge re-arm corrects the arm but not the filter and latch drift; consider freezing the shadow while `fb["state"]` is known and not 2.
+- **Bench Close Check** (2026-12-01, from WQ-076): close the emulator window with the X during a bench Run on the laptop once and confirm Idle on USB (Windows Terminal host untested).
+- **Pi Bridge Behaviour Check** (2026-12-01, from WQ-076): confirm the emulator's `TODO(verify: Pi bridge)` points (Run-entry instant, EMS-rate field holds, S-02 handling, shutdown SAFE share 0.5 vs 0.0) against the deployed bridge.
 - **Loop Doc Rate Counters** (2026-12-01, from WQ-074): add a short section to `docs/loop_period_tracking.md` on `loopPassCount`, `shareExecCount`, the `#` USB key and the `S` rate line.
 - **Look-Ahead Clear Comment Sweep** (2026-12-01, from WQ-071): four older `.ino` comments (the extern near `driveFfLa_laSeen`, the WQ-052 block, `resetDriveControlState()`, the FFL-18 header) name only `checkPiWatchdog()` as the look-ahead clear site; add `hilWarmReset()` / `clearPiLookAheadLink()`.
 - **Partner CSV Subfolder Lookup** (2026-12-01, from WQ-072 and WQ-068): `_partner_csv()` in `tools/run_hil_suite.py` looks for the SD-logging A/B partner in the same directory, but `hil_report_analysis` moves each CSV into `scenario_<leg>_hifi/`, so re-scoring an analysed report folder reports the A/B as not measured. The same depth limit hits `tools/hil_sd_log.py card --results "HIL Results"` (`iter_logged_legs()` globs two levels): both card files of WQ-068 reported NO MATCH until `--results` named each report folder.
