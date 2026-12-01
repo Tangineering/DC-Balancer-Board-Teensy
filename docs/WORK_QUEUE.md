@@ -43,7 +43,7 @@ updated: 2026-12-01
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-076 | Laptop Pi Emulator | Let the bench laptop stand in for the Pi with fixed profiles, one launcher and the exact Pi wire behaviour | P1 | L | blocked:owner-machine | — | tooling |
 | WQ-077 | Laptop Live EMS | Run the Pi's EMS and ROS 2 nodes live on the bench laptop | P1 | L | blocked:owner-machine | WQ-076 | tooling |
-| WQ-079 | Bench Test Plans | Run a whole bench test plan from the laptop emulator, one step after another | P1 | M | queued | — | tooling |
+| WQ-079 | Bench Test Plans | Run a whole bench test plan from the laptop emulator, one step after another | P1 | M | claimed:round-20261201-2 | — | tooling |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
@@ -1177,7 +1177,7 @@ hold; the ripple and ramp criteria of section 6.6 are recorded against the FF-of
 
 ### WQ-079 Bench Test Plans — Run a whole bench test plan from the laptop emulator, one step after another
 
-- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** tooling · **Env:** any
+- **Status:** claimed:round-20261201-2 · **Priority:** P1 · **Size:** M · **Track:** tooling · **Env:** any
 - **Added:** 2026-12-01 by orchestration session (Ricky: "include in my laptop Pi emulator interface a way to run an entire test plan sequentially, collecting rosbags and SD cards for each component of the plan. Determine what the set of tests should be, and then add it as queue-able from my laptop interface")
 - **Depends on:** — (WQ-076 and WQ-077 agent halves are merged) · **Blocks:** —
 
