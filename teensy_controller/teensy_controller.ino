@@ -105,6 +105,17 @@
  *   No control, drive-tick, FFL-18, setpoint, command, sequencing or fault path reads any new
  *   state; telemetry v4 / 58 B and the 22/33-byte command parse are unchanged. Records:
  *   docs/firmware-versions.md row 39 (WQ-068 block), docs/HIL_MODE.md, PLAN.md (WQ-068 block).
+ * fw v39 REV (WQ-074 Share Loop Rate Counter, 2026-12-01, PENDING FLASH; FW_VERSION stays 39,
+ *   D-131) - EXECUTION COUNTERS AND A USB RATE LINE, so WQ-049 can measure the realized loop, share
+ *   and drive rates with and without SD logging. u32 loopPassCount (+1 per loop() start) and
+ *   shareExecCount (+1 per powerBalance() run through powerBalanceGated(), a gate FIRE); the drive
+ *   count is the existing u32 driveTickSeq. USB key '#' in States 1/2/3 (peeked in loop() before
+ *   the state machine; other bytes stay with their owner) prints one line at the end of a pass
+ *   when availableForWrite() >= EXEC_RATE_TX_RESERVE 192 B: counts and micros() since the previous
+ *   '#', and the loop / share / drive rates in Hz. The State-98 'S' "Loop timing" section prints
+ *   the totals and the same line on its own snapshot. Observation only: no control, fault,
+ *   sequencing, telemetry, command, BLG or HIL-frame change. Record: docs/firmware-versions.md row
+ *   39 (WQ-074 block).
  *
  * DRIVE REFERENCE FEEDFORWARD PROTOTYPE (2026-11-23, branch claude/drive-ff on fw v38; NOT A
  *   VERSION, default OFF). USE_DRIVE_FEEDFORWARD 1 adds a reference shaper (rate limit 2.0 m/s^2,
@@ -4071,6 +4082,8 @@ uint16_t loopPeriodMaxSinceFrame_us = 0;
 uint8_t  loopSeq                    = 0;     // +1 at every loop() start, wraps 255 -> 0
 uint32_t loopStartPrev_us           = 0;     // micros() at the previous loop() start
 bool     loopStartHavePrev          = false; // false until the first loop() start (no bogus period)
+uint32_t loopPassCount              = 0;     // WQ-074: +1 per loop() start, u32 (see the WQ-074 block below)
+uint32_t shareExecCount             = 0;     // WQ-074: +1 per powerBalance() run through powerBalanceGated()
 
 // Drive tick: the micros() interval between two successive drive-law executions, i.e. two
 // successive passes of the motorControlGated() gate into motorControl() (the only caller of
@@ -4103,6 +4116,7 @@ void loopStatsOnLoopStart(uint32_t now_us) {
     loopStartPrev_us  = now_us;
     loopStartHavePrev = true;
     loopSeq++;   // u8, wraps by design; consumers difference it modulo 256
+    loopPassCount++;   // WQ-074: u32 pass count for the rate line (wraps; differenced unsigned)
 }
 
 // Returns the maximum completed loop period since the previous call and restarts the window.
@@ -4138,6 +4152,112 @@ void telemAvgOnSend(uint32_t now_us) {
     telemSendAvg_us    = (avg > LOOP_STAT_U16_MAX) ? (uint16_t)LOOP_STAT_U16_MAX : (uint16_t)avg;
 }
 
+// ── Execution-rate counters (WQ-074 Share Loop Rate Counter) ─────────────────────────────────
+// Observation only, like the WQ-055 block above: nothing in the control, fault, sequencing or wire
+// path reads these values, and no gate, telemetry byte or BLG byte changes. They answer one
+// question for WQ-049 Loop Period Measurement: how often do the main loop, the share loop and the
+// drive law actually execute, with and without SD logging. powerBalanceGated()'s rateLimitDue()
+// sets last = now on a fire, so the realized share period is POWER_BAL_PERIOD_US rounded UP to the
+// next loop pass (about 880 Hz at the vehicle's ~1136 us pass, not 1 kHz).
+//   loopPassCount   +1 per loop() start (loopStatsOnLoopStart()).
+//   shareExecCount  +1 per powerBalance() run THROUGH powerBalanceGated() (a fire, not a call).
+//   driveTickSeq    (WQ-050, already u32) +1 per drive-law execution; read here, never written.
+// All three are u32 and wrap; every consumer differences them with unsigned subtraction, so a
+// delta is exact while the window holds fewer than 2^32 events (about 3.6 h of loop passes at the
+// HIL's ~3 us pass, about 56 days at the vehicle's ~1136 us pass).
+// (loopPassCount and shareExecCount are declared with the WQ-055 loop fields above, because
+// loopStatsOnLoopStart() advances loopPassCount.)
+
+// One snapshot per reader, so the USB rate key and the State-98 'S' dump never consume each other's
+// window. A reader prints the counts and the time elapsed since ITS previous print, then re-takes
+// the snapshot. The boot snapshot is all zero, so a reader's first print covers the time since boot.
+struct ExecRateSnapshot {
+    uint32_t t_us;
+    uint32_t t_ms;
+    uint32_t loops;
+    uint32_t share;
+    uint32_t drive;
+};
+ExecRateSnapshot execRateKeySnap  = {0u, 0u, 0u, 0u, 0u};
+ExecRateSnapshot execRateDumpSnap = {0u, 0u, 0u, 0u, 0u};
+bool             execRateLinePending = false;   // the key was pressed; the line waits for TX room
+// Explicit prototype: the Arduino builder hoists auto-generated prototypes above this struct, and
+// it skips a function that already has one in the source.
+void execRatePrintLine(ExecRateSnapshot &snap, uint32_t now_us, uint32_t now_ms);
+
+// The USB key. Free in State 1's dispatch (T/S/L/?/H) and State 2 has no USB dispatch; every
+// letter is taken in State 98, so a non-letter is used. Serviced only in States 1, 2 and 3.
+#define EXEC_RATE_KEY            '#'
+// TX reserve for the rate line. Worst case, read left to right (Print formats, CRLF from println):
+//   "rate: dt=" 9 + u32 10 + "us loops=" 9 + u32 10 + " share=" 7 + u32 10 + " drive=" 7 + u32 10
+//   + " | loop=" 8 + float 13 + "Hz share=" 9 + float 13 + "Hz drive=" 9 + float 13 + "Hz" 2
+//   + CRLF 2 = 141 B ("dt" falls back to "ms" for a window of 2^32 us or more; a float wider than
+//   "4294967040.00" prints as "ovf"). 192 B, the plotTick() reserve, leaves 51 B of headroom.
+#define EXEC_RATE_TX_RESERVE     192
+// micros() wraps every 2^32 us (about 71.6 min). A window this long or longer is measured with
+// millis() instead (1 ms resolution, about 0.00003 % of such a window).
+#define EXEC_RATE_MS_FALLBACK    4000000u
+
+// The window in microseconds from the two clock deltas. Pure, so the host tests drive it directly.
+static inline uint64_t execRateWindowUs(uint32_t dt_us, uint32_t dt_ms) {
+    if (dt_ms >= EXEC_RATE_MS_FALLBACK) return (uint64_t)dt_ms * 1000u;
+    return (uint64_t)dt_us;
+}
+
+// Events per second over a window; 0 for an empty window. Pure.
+static inline double execRateHz(uint32_t count, uint64_t window_us) {
+    if (window_us == 0u) return 0.0;
+    return (double)count * 1.0e6 / (double)window_us;
+}
+
+// Print one rate line for a reader and re-take its snapshot. Does no guarding of its own: the key
+// path guards it with availableForWrite(); the 'S' dump is already a long blocking print.
+void execRatePrintLine(ExecRateSnapshot &snap, uint32_t now_us, uint32_t now_ms) {
+    uint32_t loops = loopPassCount  - snap.loops;
+    uint32_t share = shareExecCount - snap.share;
+    uint32_t drive = driveTickSeq   - snap.drive;
+    uint64_t win   = execRateWindowUs(now_us - snap.t_us, now_ms - snap.t_ms);
+    Serial.print("rate: dt=");
+    if (win <= 0xFFFFFFFFull) { Serial.print((uint32_t)win);           Serial.print("us loops="); }
+    else                      { Serial.print((uint32_t)(win / 1000u)); Serial.print("ms loops="); }
+    Serial.print(loops);
+    Serial.print(" share=");  Serial.print(share);
+    Serial.print(" drive=");  Serial.print(drive);
+    Serial.print(" | loop="); Serial.print(execRateHz(loops, win), 2);
+    Serial.print("Hz share=");Serial.print(execRateHz(share, win), 2);
+    Serial.print("Hz drive=");Serial.print(execRateHz(drive, win), 2);
+    Serial.println("Hz");
+    snap.t_us  = now_us;
+    snap.t_ms  = now_ms;
+    snap.loops = loopPassCount;
+    snap.share = shareExecCount;
+    snap.drive = driveTickSeq;
+}
+
+// Called in loop() after receiveCommands() and BEFORE the state machine, so doState1()'s dispatch
+// (which reads and drops unknown bytes) never sees the key. peek() only: a byte that is not the key
+// is left for its owner. In State 2/3 a different byte at the head of the queue therefore holds the
+// key back until Idle reads that byte (State 2/3 have no USB dispatch and keep their bytes, as
+// before WQ-074). O(1); no print here.
+void execRateKeyPoll() {
+    if (mainState != 1 && mainState != 2 && mainState != 3) return;
+    if (Serial.available() <= 0) return;
+    if (Serial.peek() != EXEC_RATE_KEY) return;
+    (void)Serial.read();
+    execRateLinePending = true;
+}
+
+// Called LAST in loop(), after every control, logging and telemetry step of the pass. Prints the
+// pending line only when the USB TX buffer has EXEC_RATE_TX_RESERVE bytes free, so the print never
+// blocks; otherwise the line stays pending for a later pass (a host that never drains just keeps
+// it pending). The snapshot is taken when the line prints, so a delayed line is still exact.
+void execRateLineTick() {
+    if (!execRateLinePending) return;
+    if (Serial.availableForWrite() < EXEC_RATE_TX_RESERVE) return;
+    execRatePrintLine(execRateKeySnap, micros(), millis());
+    execRateLinePending = false;
+}
+
 // Boot state of every field above. The firmware relies on static initialisation and never calls
 // this; it is the reset seam for the host tests (reset_test_state()).
 void resetLoopPeriodStats() {
@@ -4154,6 +4274,12 @@ void resetLoopPeriodStats() {
     telemSendTsHead             = 0;
     telemSendTsCount            = 0;
     telemSendAvg_us             = 0;
+    // WQ-074: execution-rate counters, both readers' snapshots and the pending key line.
+    loopPassCount               = 0;
+    shareExecCount              = 0;
+    execRateKeySnap             = {0u, 0u, 0u, 0u, 0u};
+    execRateDumpSnap            = {0u, 0u, 0u, 0u, 0u};
+    execRateLinePending         = false;
 }
 
 // (The rate-gated wrappers motorControlGated()/chargingControlGated()/powerBalanceGated() are
@@ -7917,6 +8043,9 @@ void loop() {
     updateEncoderDirectionSense();
     checkPiWatchdog();
     receiveCommands();
+    // WQ-074: the '#' rate key (States 1-3). BEFORE the state machine so doState1()'s dispatch,
+    // which drops unknown bytes, never eats it; peek-only, O(1), no print here.
+    execRateKeyPoll();
 
     switch (mainState) {
         case 0:  doState0();  break;
@@ -7964,6 +8093,10 @@ void loop() {
         //printToTerminal();
         lastSend = millis();
     }
+
+    // WQ-074: the pending '#' rate line, LAST in the pass so it delays no control, logging or
+    // telemetry step of this pass; printed only when USB TX has EXEC_RATE_TX_RESERVE bytes free.
+    execRateLineTick();
 }
 
 void printToTerminal() {
@@ -9212,7 +9345,8 @@ void doState1() {
         }
         if (c == '?' || c == 'H' || c == 'h') {   // WQ-068: the State-1 key list
             Serial.println("Idle keys: T = State 98 (TEST) | S = 1 Hz sensor stream on/off | "
-                           "L = Run log on/off (RLnnnn.BLG, samples Idle/Run/Finish) | ? = this list");
+                           "L = Run log on/off (RLnnnn.BLG, samples Idle/Run/Finish) | "
+                           "# = loop/share/drive rates since the last # (also in Run) | ? = this list");
         }
     }
 
@@ -13674,6 +13808,16 @@ void printTestStatus() {
     Serial.print("us over ");      Serial.print((unsigned)(telemSendTsCount ? telemSendTsCount - 1u : 0u));
     Serial.print("/");             Serial.print((unsigned)TELEM_AVG_WINDOW);
     Serial.println(" sends");
+    // WQ-074: execution counts and rates since the previous 'S' dump (its own snapshot, so the
+    // '#' key's window is untouched; the first dump covers the time since boot). Inside State 98
+    // the window holds whatever ran there (no share loop unless a profile ran it).
+    Serial.print("loops=");        Serial.print(loopPassCount);
+    Serial.print(" share=");       Serial.print(shareExecCount);
+    Serial.print(" drive=");       Serial.print(driveTickSeq);
+    Serial.print(" (totals)  nominal share ");
+    Serial.print((unsigned)(1000000u / POWER_BAL_PERIOD_US));
+    Serial.println("Hz; since the previous dump:");
+    execRatePrintLine(execRateDumpSnap, micros(), millis());
     // ── Encoder (fw v8) ───────────────────────────────────────────────────────────────────────
     // Added because `v_actual` was the ONLY encoder observable and it collapses three distinct
     // failures into one 0.000. The sensors are hardwired to power (2026-08-16 bodge), so the
@@ -14666,7 +14810,10 @@ void motorControlGated()    {
     }
 }
 void chargingControlGated() { if (rateLimitDue(rl_charging_last, CHARGING_CTRL_PERIOD_US)) chargingControl(); }
-void powerBalanceGated()    { if (rateLimitDue(rl_power_last,    POWER_BAL_PERIOD_US))     powerBalance(); }
+// WQ-074: shareExecCount counts the fires (actual powerBalance() runs), not the gate calls.
+void powerBalanceGated()    {
+    if (rateLimitDue(rl_power_last, POWER_BAL_PERIOD_US)) { shareExecCount++; powerBalance(); }
+}
 
 float PI_Controller_Motor(float error) {
     const float Kp = 1.0f;

@@ -121,6 +121,8 @@ struct MockSerialClass {
     int  availableForWriteOverride = -1;
     int  available() { return (int)rx_queue.size(); }
     int  availableForWrite() { return availableForWriteOverride >= 0 ? availableForWriteOverride : 4096; }
+    // WQ-074: Stream::peek() (the rate key is peeked so other keys stay with their owner).
+    int  peek() { return rx_queue.empty() ? -1 : (int)rx_queue.front(); }
     int  read() {
         if (rx_queue.empty()) return -1;
         char c = rx_queue.front(); rx_queue.pop();
