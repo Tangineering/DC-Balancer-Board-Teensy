@@ -98,6 +98,7 @@ static void reset_test_state() {
     encDirRunawayMagRef  = 0.0f;
     encDirRunawayMagOpen = 0.0f;
     encDirLockoutMs      = 0;
+    encDirDipWindowClear();   // WQ-063: the dip-tolerant runaway window, at its boot value
     // fw v28 rev 3: the EEPROM direction-sense record. The backing store is erased to 0xFF (a
     // virgin Teensy) and both write counters are zeroed, so every fixture starts from "this board
     // has never been corrected" and a write-count assertion in one test cannot inherit another
@@ -22177,9 +22178,9 @@ static void test_fw28r2_inverted_wiring_flip_and_recovery(bool ff, bool flipOnFi
 // 1.0 m/s cruise, a TRULY inverted encoder (reverse quadrature while the wheel turns forward) and
 // FFL-18 adopted at Run entry (a reset after the first frame, as Idle -> Run does), and asserts the
 // detector still fires; it compares the flip tick with the feedback-only law on the same fixture.
-struct Wq8Runaway { long flipTick; int windowBefore; float iAtFlip; long lowTicks; bool ffInUse; };
+struct Wq8Runaway { long flipTick; int windowBefore; float iAtFlip; long lowTicks; bool ffInUse; int dipBefore; int dipMissesBefore; float vTrueAtFlip; };
 static Wq8Runaway wq8_runaway_run(bool ff, float vsp) {
-    Wq8Runaway r = { -1, -1, 0.0f, 0, false };
+    Wq8Runaway r = { -1, -1, 0.0f, 0, false, -1, -1, 0.0f };
     enc_reset();
     driveFfEnable = ff;
     g_mock_micros = 0; g_mock_millis = 0;
@@ -22211,9 +22212,11 @@ static Wq8Runaway wq8_runaway_run(bool ff, float vsp) {
         updateWheelSpeed();
         const uint16_t flips_before = encDirFlipCount;
         const uint16_t window_prev  = encDirRunawayTicks;
+        const int      dip_prev     = (int)encDirDipTicks;      // WQ-063
+        const int      dipm_prev    = (int)encDirDipMisses;
         const float    i_prev       = current;
         updateEncoderDirectionSense();
-        if (encDirFlipCount > flips_before) { r.flipTick = k; r.windowBefore = (int)window_prev; r.iAtFlip = i_prev; break; }
+        if (encDirFlipCount > flips_before) { r.flipTick = k; r.windowBefore = (int)window_prev; r.iAtFlip = i_prev; r.dipBefore = dip_prev; r.dipMissesBefore = dipm_prev; r.vTrueAtFlip = v_true; break; }
         motorControlGated();
         if (driveFfPathLast && driveFf_seeded) r.ffInUse = true;
         if (k > 40 && fabsf(current) < MOTOR_I_CMD_MAX * ENC_DIR_RUNAWAY_I_FRAC) r.lowTicks++;
@@ -22221,25 +22224,36 @@ static Wq8Runaway wq8_runaway_run(bool ff, float vsp) {
     return r;
 }
 static void test_wq8_runaway_with_ffl18_at_1p0() {
-    test_group("WQ-008 MED-2: runaway detection with FFL-18 in use at 1.0 m/s (inverted encoder), vs the feedback law");
-    const Wq8Runaway fb  = wq8_runaway_run(false, 1.0f);
-    const Wq8Runaway f10 = wq8_runaway_run(true, 1.0f);
-    const Wq8Runaway f12 = wq8_runaway_run(true, 1.2f);
-    printf("  runaway flip tick: feedback %ld (window %d, |I| below gate %ld ticks) | FFL-18 1.0 m/s %ld (window %d, below gate %ld, FF in use %d) | FFL-18 1.2 m/s %ld (window %d, below gate %ld)\n",
-           fb.flipTick, fb.windowBefore, fb.lowTicks, f10.flipTick, f10.windowBefore, f10.lowTicks, (int)f10.ffInUse,
+    test_group("WQ-008 MED-2 / WQ-063: runaway detection with FFL-18 in use at 1.0 m/s (inverted encoder), vs the feedback law");
+    const Wq8Runaway fb   = wq8_runaway_run(false, 1.0f);
+    const Wq8Runaway fb12 = wq8_runaway_run(false, 1.2f);
+    const Wq8Runaway f10  = wq8_runaway_run(true, 1.0f);
+    const Wq8Runaway f12  = wq8_runaway_run(true, 1.2f);
+    printf("  runaway flip tick: feedback 1.0 m/s %ld (strict window %d, |I| below gate %ld ticks) | feedback 1.2 m/s %ld (strict window %d) | FFL-18 1.0 m/s %ld (strict window %d, dip window %d + %d absorbed, below gate %ld, FF in use %d, v_true %.3f) | FFL-18 1.2 m/s %ld (strict window %d, below gate %ld)\n",
+           fb.flipTick, fb.windowBefore, fb.lowTicks, fb12.flipTick, fb12.windowBefore,
+           f10.flipTick, f10.windowBefore, f10.dipBefore, f10.dipMissesBefore, f10.lowTicks, (int)f10.ffInUse, (double)f10.vTrueAtFlip,
            f12.flipTick, f12.windowBefore, f12.lowTicks);
     check(fb.flipTick > 0 && fb.windowBefore == (int)ENC_DIR_RUNAWAY_TICKS - 1, "runaway reference: the feedback law flips on the 500th qualifying tick");
+    check(fb12.flipTick > 0 && fb12.windowBefore == (int)ENC_DIR_RUNAWAY_TICKS - 1, "runaway reference: the feedback law at 1.2 m/s flips on the 500th qualifying tick");
+    // WQ-063: the four cases before the change were 517 / 517 / 1003 / 517 (feedback 1.0 / 1.2, FFL-18
+    // 1.0 / 1.2). The feedback law has no sub-gate tick, so it must be bit-for-bit unchanged.
+    check(fb.flipTick == 517 && fb12.flipTick == 517, "WQ-063: the feedback-law cases are unchanged (tick 517 at 1.0 and 1.2 m/s)");
     check(f10.ffInUse && f12.ffInUse, "FFL-18 was the path in use (shaper seeded) in both FF runs");
     check(f10.flipTick > 0, "FFL-18 at 1.0 m/s: the runaway detection FIRES inside the 2000-tick run");
-    check(f10.flipTick > 0 && f10.windowBefore == (int)ENC_DIR_RUNAWAY_TICKS - 1 && f10.iAtFlip >= MOTOR_I_CMD_MAX * ENC_DIR_RUNAWAY_I_FRAC,
-          "FFL-18 at 1.0 m/s: the flip completes a full 500-tick window with |I| at or above the gate");
-    // OBSERVED (reported to the orchestrator): at 1.0 m/s the shaped reference ends its ramp inside the first
-    // window and |I| dips below the 6 A gate for a few ticks (the "below gate" count above), which restarts
-    // the 500-tick window; the flip then completes one window later (about tick 1003, true speed 2.6 m/s),
-    // roughly 486 ticks after the feedback law. Pinned here as: fires, within two windows plus 100 ticks.
-    check(f10.flipTick > 0 && f10.flipTick <= 2 * (long)ENC_DIR_RUNAWAY_TICKS + 100,
-          "FFL-18 at 1.0 m/s: detection fires within two detector windows (one window later than the feedback law: a dip below the current gate restarts the window)");
+    // WQ-063 re-pin (D-136). At 1.0 m/s the shaped reference ends its ramp inside the first window and |I|
+    // dips under the 6 A gate for one drive frame (2 ticks at 4.86 A); that restarts the STRICT window
+    // (fw v28 rev 2, which then flipped at tick 1003, true speed ~2.6 m/s), but the DIP-TOLERANT window
+    // absorbs the two ticks and completes its 500 counted ticks two ticks after the feedback law.
+    check(f10.flipTick > 0 && f10.dipBefore == (int)ENC_DIR_RUNAWAY_TICKS - 1 &&
+          f10.dipMissesBefore >= 1 && f10.dipMissesBefore <= (int)ENC_DIR_RUNAWAY_DIP_MAX &&
+          f10.iAtFlip >= MOTOR_I_CMD_MAX * ENC_DIR_RUNAWAY_I_FRAC,
+          "FFL-18 at 1.0 m/s: the flip is the dip-tolerant window's 500th counted tick, with the sub-gate dip absorbed inside the allowance and |I| at or above the gate on the completing tick");
+    check(f10.flipTick > 0 && f10.flipTick <= (long)ENC_DIR_RUNAWAY_TICKS + 100,
+          "WQ-063 acceptance: FFL-18 at 1.0 m/s flips within 600 ticks (one window plus a small margin)");
+    check(f10.flipTick > 0 && f10.flipTick <= fb.flipTick + 2 * (long)ENC_DIR_RUNAWAY_DIP_MAX,
+          "WQ-063: FFL-18 at 1.0 m/s flips no more than 2 x DIP_MAX ticks after the feedback law");
     check(f12.flipTick > 0 && f12.flipTick <= fb.flipTick + 50, "FFL-18 at 1.2 m/s: detection is at most 50 ticks later than the feedback law");
+    check(f12.flipTick == 517, "WQ-063: FFL-18 at 1.2 m/s is unchanged (tick 517)");
 }
 
 // ─── (2) Braking is never mistaken for an inversion ─────────────────────────────────────────
@@ -22359,6 +22373,15 @@ static void test_fw28r2_short_push_never_flips() {
     check(encDirRunawayMagRef == 0.0f,
           "(3) the ratcheted magnitude reference is dropped with the counter, so the next window "
           "re-seeds from its own first tick");
+    // WQ-063 re-pin (D-136): the dip-tolerant second window ABSORBS up to ENC_DIR_RUNAWAY_DIP_MAX
+    // ticks that fail only the current gate, so one +2 A tick no longer ends the push for that
+    // window. The push therefore has to stay under the gate for DIP_MAX + 1 ticks in total to
+    // break both windows; the case for a dip inside the allowance is test_wq63_* below.
+    check(encDirDipTicks == ENC_DIR_RUNAWAY_TICKS - 1 && encDirDipMisses == 1,
+          "(3) WQ-063: the dip-tolerant window absorbed the single sub-gate tick (499 counted, 1 absorbed)");
+    for (unsigned m = 1; m <= ENC_DIR_RUNAWAY_DIP_MAX; m++) fw28r2_seam_tick(v, +2.0f);
+    check(encDirDipTicks == 0 && encDirDipMisses == 0 && encDirRunawayTicks == 0,
+          "(3) WQ-063: the (DIP_MAX + 1)-th sub-gate tick resets the dip-tolerant window too");
 
     // A second push of the same length still cannot flip: the counter restarted from zero.
     for (int k = 0; k < (int)ENC_DIR_RUNAWAY_TICKS - 1; k++) {
@@ -22366,8 +22389,8 @@ static void test_fw28r2_short_push_never_flips() {
         fw28r2_seam_tick(v, +12.0f);
     }
     check(encDirFlipCount == 0 && encDirSign == 1,
-          "(3) two 499-tick pushes separated by one miss still take no flip — the detector does "
-          "not integrate an intermittent signature");
+          "(3) two 499-tick pushes separated by a miss longer than the dip allowance still take "
+          "no flip — the detector does not integrate an intermittent signature");
     // One more qualifying tick completes THIS window, which is the proof the fixture qualifies.
     v -= 0.001f;
     fw28r2_seam_tick(v, +12.0f);
@@ -22501,6 +22524,258 @@ static void test_fw28r2_constants() {
     check(encDirFlipCount == 0 && encDirRunawayTicks == 0,
           "constants: without a valid encoder reading (encVelHaveValid false) no tick qualifies");
 }
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════
+// WQ-063 Runaway Detector FF Delay (fw v39 revision): the DIP-TOLERANT second window
+// ═══════════════════════════════════════════════════════════════════════════════════════════
+// The strict window (fw v28 rev 2) is unchanged; beside it a second window absorbs up to
+// ENC_DIR_RUNAWAY_DIP_MAX ticks per window that fail ONLY the current gate. These groups pin the
+// allowance at the seam, prove the strict window still flips on its own (so no inversion is caught
+// later than before), and run correctly wired closed-loop drives on FFL-18 and on the fw v38 law
+// through the encoder-defect harness's real plant to show no false flip.
+
+// One seam tick that also reports a flip: returns true when this tick flipped.
+static bool wq63_tick(float v_pub, float i_cmd) {
+    const uint16_t before = encDirFlipCount;
+    fw28r2_seam_tick(v_pub, i_cmd);
+    return encDirFlipCount > before;
+}
+
+// (A) The allowance at the seam: a sub-gate dip inside the allowance is absorbed and the window
+// completes on its 500th COUNTED tick; one tick more than the allowance resets it.
+static void test_wq63_dip_allowance_seam() {
+    test_group("WQ-063: the dip-tolerant window absorbs up to ENC_DIR_RUNAWAY_DIP_MAX sub-gate ticks and no more");
+    check(ENC_DIR_RUNAWAY_DIP_MAX == 4u, "constants: ENC_DIR_RUNAWAY_DIP_MAX == 4 ticks (two 2 ms drive frames)");
+
+    // A1: 250 counted, a 2-tick dip at 4.86 A (the measured FFL-18 dip), then counted ticks again.
+    reset_test_state();
+    float v = 1.00f; long flipAt = -1, k = 0;
+    for (int i = 0; i < 250; i++) { k++; if (wq63_tick(v, -12.0f) && flipAt < 0) flipAt = k; v += 0.002f; }
+    for (int i = 0; i < 2; i++)   { k++; if (wq63_tick(v, -4.86f) && flipAt < 0) flipAt = k; }
+    check(encDirRunawayTicks == 0 && encDirDipTicks == 250 && encDirDipMisses == 2,
+          "(A1) the dip zeroes the strict window but the dip-tolerant window keeps its 250 ticks and absorbs 2");
+    for (int i = 0; i < 260 && flipAt < 0; i++) { k++; if (wq63_tick(v, -12.0f)) flipAt = k; v += 0.002f; }
+    check(flipAt == 502, "(A1) the flip fires on the 500th counted tick: tick 502 of a run with a 2-tick dip (strict alone: tick 752)");
+    check(encDirFlipCount == 1 && encDirSign == -1 && Serial.tx_contains("ENC DIR FLIP #1"),
+          "(A1) exactly one flip, through the shared flip path (sign, count, print)");
+    check(Serial.tx_contains("sign now -1 (dip-tolerant)"),
+          "(A1) the flip line names the dip-tolerant window as the one that fired (review LOW-5)");
+    check(encDirRunawayTicks == 0 && encDirDipTicks == 0 && encDirDipMisses == 0,
+          "(A1) a flip clears BOTH windows (the strict partial count earned under the old sign is dropped)");
+    check(encDirStorePending, "(A1) the dip-window flip requests the deferred EEPROM commit like any flip");
+
+    // A2: exactly DIP_MAX sub-gate ticks, spread out, are absorbed; the window still completes.
+    reset_test_state();
+    v = 1.00f; flipAt = -1; k = 0;
+    for (int i = 0; i < 520 && flipAt < 0; i++) {
+        k++;
+        const bool dip = (i == 50 || i == 150 || i == 250 || i == 350);   // 4 isolated sub-gate ticks
+        if (wq63_tick(v, dip ? -3.0f : -12.0f)) flipAt = k;
+        if (!dip) v += 0.002f;
+    }
+    check(flipAt == 504, "(A2) four isolated sub-gate ticks (= DIP_MAX) are absorbed: the flip fires at tick 504");
+
+    // A3: DIP_MAX + 1 isolated sub-gate ticks: the fifth resets the window, and the strict window
+    // (reset by every one of them) cannot complete either before the run ends.
+    reset_test_state();
+    v = 1.00f; flipAt = -1; k = 0;
+    for (int i = 0; i < 600; i++) {
+        k++;
+        const bool dip = (i == 50 || i == 150 || i == 250 || i == 350 || i == 450);
+        if (wq63_tick(v, dip ? -3.0f : -12.0f) && flipAt < 0) flipAt = k;
+        if (!dip) v += 0.002f;
+    }
+    check(flipAt < 0 && encDirFlipCount == 0,
+          "(A3) five sub-gate ticks in one window (DIP_MAX + 1) break it: no flip inside 600 ticks");
+    check(encDirDipTicks == 149 && encDirDipMisses == 0,
+          "(A3) the dip-tolerant window restarted on the tick after the fifth dip (149 counted since)");
+
+    // A4: a sub-gate tick never OPENS a window.
+    reset_test_state();
+    wq63_tick(1.0f, -3.0f);
+    check(encDirDipTicks == 0 && encDirDipMisses == 0 && encDirRunawayTicks == 0,
+          "(A4) a sub-gate tick with no window open opens nothing");
+
+    // A5: an absorbed tick must still satisfy conditions 1, 2 and 4.
+    struct Miss { float v; float i; const char* what; };
+    const Miss misses[] = {
+        { 1.30f,  0.0f,  "(A5) a zero command (condition 1) on a dip tick resets the dip-tolerant window" },
+        { 1.30f, +3.0f,  "(A5) a command AGREEING with the velocity (condition 1) on a dip tick resets it" },
+        { 1.27f, -3.0f,  "(A5) a magnitude fallen more than ENC_DIR_RUNAWAY_MAG_TOL (condition 4) on a dip tick resets it" },
+        { 0.29f, -3.0f,  "(A5) a magnitude under ENC_DIR_RUNAWAY_V_MIN (condition 2) on a dip tick resets it" },
+    };
+    for (const Miss& m : misses) {
+        reset_test_state();
+        v = 1.10f;
+        for (int i = 0; i < 100; i++) { wq63_tick(v, -12.0f); v += 0.002f; }   // peak 1.298
+        wq63_tick(m.v, m.i);
+        check(encDirDipTicks == 0 && encDirDipMisses == 0, m.what);
+    }
+    // ...and in the manual-current mode (condition 0) no tick of either window counts.
+    reset_test_state();
+    manualMotorMode = MOTOR_TEST_CURRENT;
+    v = 1.0f;
+    for (int i = 0; i < 1500; i++) { wq63_tick(v, (i % 100 == 0) ? -3.0f : -12.0f); v += 0.001f; }
+    check(encDirFlipCount == 0 && encDirDipTicks == 0, "(A5) MOTOR_TEST_CURRENT: the dip-tolerant window never counts (condition 0)");
+    manualMotorMode = MOTOR_TEST_OFF;
+}
+
+// (B) The strict window still flips on its own: a case where the dip-tolerant window is broken by
+// condition 4 against its OLDER peak while the strict window, re-opened after the dip at a lower
+// peak, survives. The flip must land exactly where fw v28 rev 2 put it.
+static void test_wq63_strict_window_still_flips() {
+    test_group("WQ-063: the strict window flips on its own where the dip-tolerant window is broken (never later than fw v28 rev 2)");
+    reset_test_state();
+    long k = 0, flipAt = -1;
+    float v = 0.50f;
+    for (int i = 0; i < 100; i++) { k++; if (wq63_tick(v, -12.0f) && flipAt < 0) flipAt = k; v += 0.001f; }
+    const float peak = v - 0.001f;          // the last published magnitude (about 0.599)
+    k++; wq63_tick(peak - 0.015f, -3.0f);   // tick 101: strict resets; dip absorbs (within MAG_TOL of the peak)
+    k++; wq63_tick(peak - 0.015f, -12.0f);  // tick 102: strict re-opens at peak - 0.015; dip counts
+    const uint16_t dipAfter102 = encDirDipTicks;
+    k++; wq63_tick(peak - 0.025f, -12.0f);  // tick 103: dip breaks (> MAG_TOL under its peak); strict holds (0.010 under its own)
+    check(dipAfter102 == 101 && encDirDipTicks == 0 && encDirRunawayTicks == 2,
+          "(B) setup: the dip-tolerant window is broken by condition 4 against its older peak, the strict window survives (2 ticks)");
+    v = peak - 0.025f;
+    int strictBefore = -1;
+    for (int i = 0; i < 600 && flipAt < 0; i++) {
+        k++; v += 0.001f;
+        const uint16_t sb = encDirRunawayTicks;
+        if (wq63_tick(v, -12.0f)) { flipAt = k; strictBefore = (int)sb; }
+    }
+    printf("  strict-only flip at tick %ld (strict window %d before; the strict window opened at tick 102)\n", flipAt, strictBefore);
+    check(flipAt == 601 && strictBefore == (int)ENC_DIR_RUNAWAY_TICKS - 1,
+          "(B) the flip lands on tick 601 = the strict window's 500th tick (opened at 102), exactly the fw v28 rev 2 tick");
+    check(encDirFlipCount == 1 && encDirRunawayTicks == 0 && encDirDipTicks == 0,
+          "(B) one flip; both windows cleared by it");
+    check(Serial.tx_contains("sign now -1") && !Serial.tx_contains("(dip-tolerant)"),
+          "(B) the strict window's flip line carries no dip-tolerant tag (review LOW-5)");
+}
+
+// (C) Lockout, cap and braking apply to the dip-tolerant window too.
+static void test_wq63_lockout_cap_and_braking() {
+    test_group("WQ-063: the lockout, the per-boot cap and the braking rejection bind the dip-tolerant window");
+    // C1: a dip-window completion inside the lockout takes no flip and leaves the window cleared.
+    reset_test_state();
+    g_mock_millis = 10000;
+    check(fw28r2_seam_window((int)ENC_DIR_RUNAWAY_TICKS, 2.0f, 0.001f, -12.0f) == 1, "(C1) setup: a first flip arms the lockout");
+    float v = 2.6f; int flips = 0;
+    for (int i = 0; i < 300; i++) { if (wq63_tick(v, -12.0f)) flips++; v += 0.001f; }
+    wq63_tick(v, -3.0f);                                  // dip: strict resets, dip window absorbs
+    for (int i = 0; i < 205; i++) { if (wq63_tick(v, -12.0f)) flips++; v += 0.001f; }
+    check(flips == 0 && encDirFlipCount == 1, "(C1) a dip-window completion inside the 5 s lockout takes no flip");
+    // The dip window completed on the 200th post-dip tick and was cleared; the 5 ticks after it
+    // re-opened a fresh window. The strict window, reset by the dip, holds the 205 post-dip ticks.
+    check(encDirDipTicks == 5 && encDirDipMisses == 0 && encDirRunawayTicks == 205,
+          "(C1) and the completed dip window is cleared (5 ticks since its completion), not left armed to fire at lockout expiry");
+    // C2: past the cap, a dip-window completion prints the cap line once and does not flip.
+    reset_test_state();
+    encDirFlipCount = ENC_DIR_FLIP_MAX;
+    g_mock_millis = 50000;
+    v = 1.0f;
+    for (int i = 0; i < 200; i++) { wq63_tick(v, -12.0f); v += 0.002f; }
+    wq63_tick(v, -3.0f);
+    for (int i = 0; i < 400; i++) { wq63_tick(v, -12.0f); v += 0.002f; }
+    check(encDirSign == 1 && encDirFlipCount == ENC_DIR_FLIP_MAX && Serial.tx_contains("cap of 4 flips reached"),
+          "(C2) at the cap a dip-window completion only prints the cap line; the sign is frozen");
+    // C3: braking with sub-gate ticks interleaved (the drive easing off between frames) never flips.
+    int total = 0;
+    static const float DECEL[] = { 0.010f, 0.003f, 0.001f };
+    for (int b = 0; b < 3; b++) {
+        reset_test_state();
+        float vb = 3.0f;
+        for (int i = 0; i < 2000 && vb > 0.35f; i++) {
+            vb -= DECEL[b];
+            wq63_tick(vb, (i % 7 == 3) ? -3.0f : -12.0f);
+        }
+        total += (int)encDirFlipCount;
+    }
+    check(total == 0, "(C3) braking with a sub-gate tick every 7 ticks takes no flip at any deceleration rate");
+    // C4: a held magnitude with dips (an incline or dyno against the rail, the drive easing between frames).
+    reset_test_state();
+    for (int i = 0; i < 5000; i++) wq63_tick(2.0f, (i % 150 == 0) ? -3.0f : -12.0f);
+    check(encDirFlipCount == 0, "(C4) ten windows at a held 2.0 m/s against the rail, with sub-gate ticks, take no flip (growth condition)");
+}
+
+// (C5) Review LOW-1: the State-98 'Q' exit drops both partial windows at the profile boundary.
+static void test_wq63_q_exit_clears_windows() {
+    test_group("WQ-063: the State-98 'Q' exit drops the strict and the dip-tolerant windows");
+    reset_test_state();
+    mainState          = 98;
+    encDirRunawayTicks = 300;
+    encDirDipTicks     = 300;
+    encDirDipMisses    = 2;
+    Serial.rx_queue.push('Q');
+    doState98();
+    check(mainState == 1, "(C5) setup: 'Q' returns to State 1");
+    check(encDirRunawayTicks == 0, "(C5) 'Q' drops the partial strict window");
+    check(encDirDipTicks == 0 && encDirDipMisses == 0, "(C5) 'Q' drops the partial dip-tolerant window");
+    // Review LOW-5: the State-98 'S' dump reports the dip-tolerant window beside the strict one.
+    reset_test_state();
+    encDirRunawayTicks = 17;
+    encDirDipTicks     = 42;
+    encDirDipMisses    = 1;
+    printTestStatus();
+    check(Serial.tx_contains("window=17/500") && Serial.tx_contains("dipWindow=42+1"),
+          "(C5) 'S' dump: dipWindow=<counted>+<absorbed> is printed beside window=");
+}
+
+#ifdef ENCODER_HARNESS_EMBEDDED   // the harness (run_case, the real plant) is in the production build only
+// (D) Correctly wired closed-loop drives through the real plant (encoder-defect harness): FFL-18
+// (look-ahead stream) and the fw v38 law, ramps, cruise, braking steps and the zero cutoff. No flip,
+// and the worst windows reached are reported. Control: the same harness with the reversed channel
+// order (phase 270 deg) on FFL-18 does flip.
+static void test_wq63_no_false_flip_closed_loop() {
+    test_group("WQ-063: correctly wired closed-loop drives (FFL-18 and fw v38 law) never flip");
+    struct Prof { const char* name; std::function<double(double)> f; double dur; };
+    const Prof profs[] = {
+        { "ramp 0->1.0, hold, brake to 0.3, zero cutoff", [](double t) { return t < 2.0 ? 0.5 * t : (t < 4.0 ? 1.0 : (t < 6.0 ? 0.3 : 0.0)); }, 8.0 },
+        { "step 0->1.2, hold, step to 0",                 [](double t) { return t < 3.0 ? 1.2 : 0.0; }, 5.0 },
+        { "step 0->2.0, hard brake to 0",                 [](double t) { return t < 3.0 ? 2.0 : 0.0; }, 5.0 },
+        { "accel/decel cycles 0.4<->2.5",                 [](double t) { return (fmod(t, 2.0) < 1.0) ? 2.5 : 0.4; }, 8.0 },
+        // Review LOW-3: reverse-direction driving and a sign reversal (braking through zero into
+        // reverse drive, where command and velocity oppose until the wheel stops).
+        { "reverse: ramp 0->-1.2, hold, brake to 0",      [](double t) { return t < 2.0 ? -0.6 * t : (t < 4.0 ? -1.2 : 0.0); }, 6.0 },
+        { "sign reversal +1.5 -> -1.5 -> +1.5 -> 0",      [](double t) { return t < 2.5 ? 1.5 : (t < 5.0 ? -1.5 : (t < 7.5 ? 1.5 : 0.0)); }, 9.0 },
+    };
+    int flipsFf = 0, flipsFb = 0, worstStrict = 0, worstDip = 0;
+    for (const Prof& p : profs) {
+        for (int ff = 0; ff <= 1; ff++) {
+            int ws = 0, wd = 0;
+            g_tick_probe = [&](int, double, double) {
+                if ((int)encDirRunawayTicks > ws) ws = (int)encDirRunawayTicks;
+                if ((int)encDirDipTicks > wd) wd = (int)encDirDipTicks;
+            };
+            g_sp_profile = p.f;
+            g_la_stream  = (ff == 1);
+            DefectSpec nom;
+            const RunResult r = run_case(nom, 0.0, p.dur);
+            g_la_stream = false; g_sp_profile = nullptr; g_tick_probe = nullptr;
+            printf("  %-6s %-46s flips %ld  flip@%ld  worst strict window %d  worst dip window %d  i_max %.2f A\n",
+                   ff ? "FFL-18" : "fw v38", p.name, r.enc_dir_flips, r.flip_tick, ws, wd, r.i_cmd_max);
+            if (ff) flipsFf += (int)r.enc_dir_flips; else flipsFb += (int)r.enc_dir_flips;
+            if (ws > worstStrict) worstStrict = ws;
+            if (wd > worstDip) worstDip = wd;
+        }
+    }
+    check(flipsFf == 0, "(D) FFL-18: no flip on any correctly wired profile (ramps, cruise, braking, zero cutoff)");
+    check(flipsFb == 0, "(D) fw v38 law: no flip on any correctly wired profile");
+    check(worstDip < (int)ENC_DIR_RUNAWAY_TICKS && worstStrict < (int)ENC_DIR_RUNAWAY_TICKS,
+          "(D) neither window ever completes on a correctly wired drive");
+    // Control: the reversed channel order on FFL-18 is caught.
+    {
+        DefectSpec inv; inv.phase_offset_deg = 270.0;
+        g_sp_profile = [](double t) { return t < 2.0 ? 0.5 * t : 1.0; };
+        g_la_stream  = true;
+        const RunResult r = run_case(inv, 0.0, 4.0);
+        g_la_stream = false; g_sp_profile = nullptr;
+        printf("  control FFL-18 phase 270 deg (reversed): flips %ld  flip@%ld\n", r.enc_dir_flips, r.flip_tick);
+        check(r.enc_dir_flips == 1 && r.flip_tick > 0,
+              "(D) control: the same harness with the reversed channel order on FFL-18 flips once, so the negatives are not an inert fixture");
+    }
+    reset_test_state();
+}
+#endif  // ENCODER_HARNESS_EMBEDDED
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════
 // fw v28 REV 3 — the direction sense PERSISTS across power cycles (operator ruling 2026-09-08)
@@ -22704,6 +22979,8 @@ static void test_fw28r3_clear_key() {
     encDirLoadStoredSign();
     encDirFlipCount    = 2;
     encDirRunawayTicks = 300;
+    encDirDipTicks     = 300;   // WQ-063 review LOW-1: the dip-tolerant window is cleared too
+    encDirDipMisses    = 2;
     check(encDirSign == -1, "(11) precondition: the board is running on a stored -1");
 
     mainState = 98;
@@ -22720,6 +22997,8 @@ static void test_fw28r3_clear_key() {
           "(11) the erased pattern is 0xFF on every cell — indistinguishable from a virgin board");
     check(encDirFlipCount == 0 && encDirRunawayTicks == 0,
           "(11) 'Z' also re-arms the per-boot flip budget and drops the partial window");
+    check(encDirDipTicks == 0 && encDirDipMisses == 0,
+          "(11) WQ-063: 'Z' also drops the partial dip-tolerant window");
     check(Serial.tx_contains("stored record cleared"), "(11) the clear is acknowledged");
     check(mainState == 98, "(11) 'Z' does not leave State 98");
 
@@ -22967,6 +23246,8 @@ static void test_fw28r2_hil_gating() {
     check(encDirRunawayTicks == 0,
           "(5) HIL: the window counter stays at zero (the compiled-out body clears it and "
           "returns)");
+    check(encDirDipTicks == 0 && encDirDipMisses == 0,
+          "(5) HIL: WQ-063: the dip-tolerant window stays at zero too");
     check(!Serial.tx_contains("ENC DIR FLIP"),
           "(5) HIL: nothing is printed — a flip there could change no number but would still "
           "move the operator-facing output");
@@ -30855,6 +31136,13 @@ int main() {
     test_fw28r2_inverted_wiring_flip_and_recovery(true, true);    // drive FF prototype path
     test_fw28r2_inverted_wiring_flip_and_recovery(true, false);   // WQ-050: the other grid phase
     test_wq8_runaway_with_ffl18_at_1p0();
+    test_wq63_dip_allowance_seam();         // WQ-063: the dip-tolerant second window
+    test_wq63_strict_window_still_flips();
+    test_wq63_lockout_cap_and_braking();
+    test_wq63_q_exit_clears_windows();
+#ifdef ENCODER_HARNESS_EMBEDDED
+    test_wq63_no_false_flip_closed_loop();
+#endif
     driveFfEnable = (USE_DRIVE_FEEDFORWARD != 0);
     test_fw28r2_braking_never_flips();
     test_fw28r2_held_magnitude_never_flips();
