@@ -41,11 +41,10 @@ updated: 2026-12-01
 | WQ-002 | Minority Share Bench Gates | Run the fw v28 share ladder and the CAL-6 dropout sweep on the bench | P1 | M | blocked:owner-machine | — | bench |
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
-| WQ-074 | Share Loop Rate Counter | Count share-loop and main-loop executions so their rate is measurable without SD logging | P1 | S | claimed:round-20261201-1 | — | firmware |
 | WQ-075 | MPC Release Preview | Make the MPC single-source release preview and HOLD state source-aware | P1 | M | claimed:round-20261201-1 | — | ems |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
-| WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | WQ-074 | bench |
+| WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
 | WQ-003 | Feedforward HIL Legs | Run the HIL drive legs with the drive feedforward enabled | P1 | M | blocked:owner-machine | — | hil |
 | WQ-009 | Share Noise Bench Capture | Capture the 1 kHz share-noise BLG that settles the open noise questions | P2 | M | blocked:owner-machine | — | bench |
 | WQ-010 | Share Noise Firmware Actions | Implement the fw v37 noise-review firmware actions F1, F3, F4 and F7 | P2 | L | queued | WQ-009 | firmware |
@@ -246,7 +245,7 @@ PENDING FLASH.
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** S · **Track:** bench · **Env:** bench, hil-rig
 - **Added:** 2026-11-25 by orchestration session (thesis hand-off intake, D-127 Feedforward Handoff Go-Ahead; thesis FW-0) · **Updated:** 2026-11-25 by orchestration session (D-129 Loop Measurement On Fw39: the measurement runs on fw v39 from the WQ-055 Loop Period Tracking BLG fields; the State-98 readout is dropped; title changed from "Measure the loop and drive-tick periods on bench and HIL builds") · **Updated:** 2026-11-25 by orchestration session (D-132 Exact Tick In Fw39: verifies the fw v39 tick; depends on WQ-050; Q-25 Tick Verification Build open) · **Updated:** 2026-11-30 by orchestration session (WQ-050 Exact Drive Tick archived: the drive tick is a deadline grid in the main loop (`deadlineDue()`, no timer interrupt); expect a mean drive-tick period of exactly 2000 us with individual intervals of one or two loop passes (1136 / 2272 us at the measured loop); this item carries WQ-050's owner-verifiable line) · **Updated:** 2026-12-01 by orchestration session (Ricky asked to measure whether the about 880 Hz share-loop rate changes with and without SD logging: add, per bench run, the share-loop rate (`powerBalance()` executions per second) with logging on (BLG record intervals) and with logging off (the WQ-074 Share Loop Rate Counter print); depends on WQ-074)
-- **Depends on:** WQ-074 · **Blocks:** —
+- **Depends on:** — (WQ-074 archived: press `#` in Idle and in Run for the logging-off rates) · **Blocks:** —
 
 **Context.** The thesis hand-off plan (`C:\Life Ops\School\Thesis\Thesis\modeling\docs\FIRMWARE_HANDOFF_PLAN.md`
 section 2, thesis `bc4a299`) infers that the drive gate runs every approximately 2272 us on hardware, while every drive
@@ -1123,40 +1122,6 @@ the completion entry.
 
 ---
 
-### WQ-074 Share Loop Rate Counter — Count share-loop and main-loop executions so their rate is measurable without SD logging
-
-- **Status:** claimed:round-20261201-1 · **Priority:** P1 · **Size:** S · **Track:** firmware · **Env:** any
-- **Added:** 2026-12-01 by orchestration session (Ricky, chat 2026-12-01: "I want to measure whether the ~880Hz execution vs the 1kHz intended loop is changed with and without the SD card logging present")
-- **Depends on:** — · **Blocks:** WQ-049
-
-**Context.** The share loop runs through `powerBalanceGated()` (`teensy_controller/teensy_controller.ino:14669`), gated by
-`rateLimitDue()` with `POWER_BAL_PERIOD_US` 1000 (near 3948-3968). `rateLimitDue()` sets `last = now` on a fire, so the
-realized period is 1000 us rounded up to the next loop pass. On the vehicle the main loop takes about 1136 us per pass
-(noise review, about 875-884 Hz), so the share loop fires on every pass at about 880 Hz, not the 1 kHz the Youla share
-controller is designed for. That figure came from BLG logs, so it was taken with SD logging on; nothing measures the rate
-with logging off. On the HIL rig the loop runs about 3 us per pass, and the BLG v10 records of the WQ-068 card logs
-(HL0001.BLG, HL0002.BLG, same 1000 us `rateLimitDue()` gate) give 999.0 and 998.8 Hz with logging on, so HIL cannot answer
-the vehicle question.
-
-**Scope.**
-- Add u32 counters of main-loop passes and of `powerBalance()` executions (through `powerBalanceGated()`), and of
-  drive-law executions if `driveTickSeq` is not already u32, each with no effect on control.
-- Add a USB key usable in Idle and Run without stopping control that prints one short line: counts and `micros()` since
-  the previous print, and the derived loop, share and drive rates in Hz. Guard the print with `Serial.availableForWrite()`
-  like the existing streams; add the same figures to the State-98 'S' "Loop timing" section (near 13661).
-- Host tests for the counters and the rate arithmetic (including micros wrap); a test that the print never blocks.
-- Revision block in the ledger row of the build that carries it and the `.ino` changelog; no `FW_VERSION` change unless the
-  orchestrator says so; no telemetry, command or BLG layout change.
-- Out of scope: changing the share-loop scheduling (a deadline grid like WQ-050's, or a re-discretization of the share
-  controller at the measured rate is a decision for Ricky after the measurement); the measurement runs (WQ-049).
-
-**Acceptance.** All four firmware targets pass; Teensy 4.1 compiles with 0 warnings in both configurations; the key prints
-the three rates in Idle and Run on a host test.
-
-**Verification.** Test counts, compile sizes, a captured sample line from the host test.
-
----
-
 ### WQ-064 Feedforward Bench Verification — Flash fw v39 and run the FF section 6.6 bench checks
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** bench · **Env:** bench
@@ -1194,6 +1159,7 @@ hold; the ripple and ramp criteria of section 6.6 are recorded against the FF-of
 Ideas noted but not yet turned into items (an exploratory session may
 promote one with `work-queue-add`):
 
+- **Loop Doc Rate Counters** (2026-12-01, from WQ-074): add a short section to `docs/loop_period_tracking.md` on `loopPassCount`, `shareExecCount`, the `#` USB key and the `S` rate line.
 - **Look-Ahead Clear Comment Sweep** (2026-12-01, from WQ-071): four older `.ino` comments (the extern near `driveFfLa_laSeen`, the WQ-052 block, `resetDriveControlState()`, the FFL-18 header) name only `checkPiWatchdog()` as the look-ahead clear site; add `hilWarmReset()` / `clearPiLookAheadLink()`.
 - **Partner CSV Subfolder Lookup** (2026-12-01, from WQ-072 and WQ-068): `_partner_csv()` in `tools/run_hil_suite.py` looks for the SD-logging A/B partner in the same directory, but `hil_report_analysis` moves each CSV into `scenario_<leg>_hifi/`, so re-scoring an analysed report folder reports the A/B as not measured. The same depth limit hits `tools/hil_sd_log.py card --results "HIL Results"` (`iter_logged_legs()` globs two levels): both card files of WQ-068 reported NO MATCH until `--results` named each report folder.
 - **DP Replay Floor H-20** (2026-12-01, from WQ-062): re-derive the `ems-dp-replay` `signal_dp_fc_current_railed` 0.95 A floor from the H-20 DP table (the board reads 0.8820 A, identical to campaign II; the H-20 table commands a 0.625 rail).

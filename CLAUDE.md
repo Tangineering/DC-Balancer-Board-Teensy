@@ -893,6 +893,11 @@ ledgers under `HIL Results/hil_report_20261130_*` / `_20261201_*` and `HIL Resul
   before `haltMotorOutput()`; the mixed-order board run (`hil_report_20261201_091154` then `_091303`) shows
   `ff_path_clean` 0 frames on both 22-byte legs and ems-y-b30-v3 with no faults, so leg order no longer matters. The
   vehicle fall-back is D-146 Look-Ahead Fallback Latch (answers Q-31), built by WQ-073 Look-Ahead Fallback Unlatch.
+- **WQ-074 Share Loop Rate Counter (fw v39 revision, merged, NOT FLASHED):** USB key `#` in States 1/2/3 prints
+  loop / share / drive execution counts and rates since the previous `#`; the State-98 `S` Loop timing section shows
+  the same on its own snapshot; `shareExecCount` counts `powerBalance()` fires, not gate calls. The share gate is
+  `rateLimitDue()` (fires on the first pass after 1000 us), so on the vehicle's ~1136 us pass it runs once per pass
+  (~880 Hz); on HIL (~3 us pass) the HL card logs give 999.0 / 998.8 Hz. The logging-off vehicle rate is WQ-049.
 - **fw v29 share-span fix validated on the board:** ems-ftp75-sdp 0 FC_BUS falls in [205, 295] s (campaign II 69,
   78 whole-run); the controller parks on DROOP_R_MIN (delivered FC share 0.1741). This closes the fw v29 "board
   validation = the next campaign's ems-ftp75-sdp" note and is thesis W7's FC cut count.

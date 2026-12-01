@@ -35,6 +35,26 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-074 Share Loop Rate Counter — Count share-loop and main-loop executions so their rate is measurable without SD logging
+
+- **Closed:** 2026-12-01 · **Outcome:** done-with-deviations
+- **Executed by:** execution agent on Opus; orchestrator review on Opus · **Round:** round-20261201-1
+- **Commits / PR:** be4cc44, merged in 0103b6f
+
+**What was done.** `teensy_controller/teensy_controller.ino`: u32 `loopPassCount` (+1 in `loopStatsOnLoopStart()`) and `shareExecCount` (+1 when `powerBalanceGated()`'s `rateLimitDue()` fires, that is per `powerBalance()` run); the drive count is the existing u32 `driveTickSeq`. USB key `#` in States 1, 2 and 3: `execRateKeyPoll()` peeks it in `loop()` before the state machine, and `execRateLineTick()` prints one line at the end of the pass when `Serial.availableForWrite() >= 192`: counts and the micros() window since the previous `#`, and the loop, share and drive rates in Hz. The State-98 `S` "Loop timing" section prints the totals and the same line on its own snapshot. `test/test_wq074.h` (7 groups), the mock's `Serial.peek()`, the Makefile DEPS line; revision blocks in ledger row 39 and the `.ino` changelog; `FW_VERSION` stays 39.
+
+**Why.** Ricky asked to measure whether the about 880 Hz share-loop rate (1000 us `rateLimitDue()` gate on a 1136 us vehicle loop pass) changes with and without SD logging; the BLG only measures it with logging on.
+
+**Deviations.** (1) Key `#`, not a letter: every letter is taken in State 98, and State 2 has no USB dispatch. (2) In States 2/3 a byte other than `#` at the head of the USB queue holds `#` back until Idle reads it (Run still leaves other bytes queued, as before). (3) The line prints at the end of a pass, so it adds its print time (at most 141 B) to that one loop period. (4) The agent also edited `test/mock_arduino.h` and `test/Makefile`. Orchestrator: the row-39 and changelog conflicts with WQ-071 were resolved by keeping both blocks.
+
+**Verification.** Agent: 6342 / 784 / 6608 / 51 on its branch; a 300-pass Run with six `#` presses is identical pass for pass to the same Run without them. Orchestrator on main after merging with WQ-071: run_tests 6342, run_tests_bench 784, run_tests_hil 6624, run_tests_encoder 51, all 0 failed; Teensy 4.1 HIL compile code 337960, RAM1 variables 69796, 0 warnings; bench compile code 321576, RAM1 variables 64768, 0 warnings. Not flashed (no approval asked; the measurement runs on the bench Teensy from Ricky's laptop, WQ-049). Host sample line (scripted 1136 us pass, not a hardware figure): "rate: dt=681600us loops=600 share=600 drive=341 | loop=880.28Hz share=880.28Hz drive=500.29Hz".
+
+**Follow-ups.** Loop Doc Rate Counters (parking lot). WQ-049 Loop Period Measurement no longer waits on this item.
+
+---
+
+---
+
 ### WQ-071 HIL Warm Reset Look-Ahead — Clear the look-ahead latch in hilWarmReset() so a 22-byte leg never runs FFL-18
 
 - **Closed:** 2026-12-01 · **Outcome:** done
