@@ -1752,6 +1752,10 @@ class Plant:
         self.v_rgn = 0.0
         self.i_aux = I_AUX_A
         self.v_bus_offset = 0.0   # scenario-injected bus disturbance [V]
+        # WQ-061 purge-dip: a SENSE-PATH override of V_fc [V] (None = off). It
+        # replaces the V_fc this tick reports (CSV and injection frame) and
+        # touches nothing in the source or node models.
+        self.v_fc_sense_override = None
         # ── Source models (shared by both electrical modes) ──────────────────
         # Plant OWNS the two source objects and hands them to the hi-fi engine, so
         # SOC and the fuel-cell double-layer state are integrated exactly once per
@@ -2718,7 +2722,8 @@ class Plant:
                         - (self.p_fc_w + self.p_batt_w + self.p_chop_w))
 
         out = {
-            "V_fc": v_fc,
+            "V_fc": (v_fc if self.v_fc_sense_override is None
+                     else float(self.v_fc_sense_override)),
             "V_batt": v_batt,
             "V_bus": self.v_bus,
             "V_chg": self.v_chg,
@@ -3363,9 +3368,11 @@ class PiCommander:
         #     overrides the profile on this frame, gets the hold rule);
         #   * otherwise (policy without a profile, --replay-commands): HOLD the
         #     present setpoint in both slots (FF section 6.3 "no look-ahead").
-        #   Past the end of a profile or timeline the result is the same hold:
-        #   piecewise() clamps at the last point and a timeline holds its last
-        #   value.
+        #   * WQ-061 (thesis D-546 / D-547, the Pi bridge's rule): 0.0 in both
+        #     slots while the held mode_cmd is MODE_SAFE, and 0.0 for a future
+        #     time before the first or after the last point of a v_profile.
+        #     A timeline has no end: past its last entry it holds its last
+        #     value (the peek above).
         #
         # SILENCE: a muted tick (pi-silence) returns before any of this, so the
         # frame index does not advance and no packet leaves, in both modes;
@@ -3438,7 +3445,24 @@ class PiCommander:
                                    "(allowed: %s)"
                                    % (k, ", ".join(sorted(POLICY_ALLOWED_FIELDS))))
                 self.state[k] = v
-        self.next_tx = t + self.period
+        if self.lookahead:
+            # WQ-061: THE LOOK-AHEAD FRAME CADENCE IS A DEADLINE GRID. `t` is
+            # wall-clock time sampled at the ~1 kHz host tick, so re-arming
+            # from `t` (the 22-byte path below) adds each tick's phase residual
+            # to every period: measured 48.6-48.7 frames/s (20.55 ms) on the
+            # offline host plant, 2.7 % slow against the t_sp = 20 ms the
+            # firmware's phase clock assumes (DRIVE_FF_T_SP_S), which is more
+            # than half its +/- 5 % correction range. The Pi bridge sends one
+            # packet per /drive_cycle frame on a 50 Hz timer (thesis D-546 /
+            # D-547), so the look-ahead stream advances by exactly one period
+            # per frame and re-anchors only when a whole period late (a stall
+            # or a comm-loss gap). The 22-byte stream keeps its historical
+            # re-arm-from-now cadence so every existing leg is byte-identical.
+            self.next_tx += self.period
+            if self.next_tx <= t:
+                self.next_tx = t + self.period
+        else:
+            self.next_tx = t + self.period
         self.counter = (self.counter + 1) & 0xFFFF
         if self.lookahead:
             return self._la_frame(t)
@@ -3466,13 +3490,30 @@ class PiCommander:
         present value is self.state["v_setpoint"]."""
         present = float(self.state["v_setpoint"])
         t1, t2 = t + self.period, t + 2.0 * self.period
+        # WQ-061 (2026-11-30): THE BRIDGE'S SAFE AND PROFILE-END RULE (thesis
+        # D-546 Bridge Held Command Rule, D-547 Look-Ahead Frame Source). The
+        # Pi bridge sends 0.0 in both future slots while the held mode is
+        # SAFE, and the drive-cycle node sends 0.0 for a future time before
+        # the profile start or after its end. Until WQ-061 this commander held
+        # the present setpoint in both cases. It now follows the bridge; no
+        # leg needs the old hold (the firmware runs no drive law outside Run,
+        # and every profile in the registry ends at 0.0). The present setpoint
+        # is unchanged: the 22-byte stream stays byte-identical.
+        if int(self.state.get("mode_cmd", MODE_SAFE)) == MODE_SAFE:
+            return 0.0, 0.0
         if self.policy is None and self.timeline:
             return (float(self._timeline_v_at(t1)),
                     float(self._timeline_v_at(t2)))
         if self.policy is not None and self.v_profile:
             if present == piecewise(self.v_profile, t):
-                return (piecewise(self.v_profile, t1),
-                        piecewise(self.v_profile, t2))
+                t_first = float(self.v_profile[0][0])
+                t_last = float(self.v_profile[-1][0])
+
+                def _at(tf):
+                    if tf < t_first or tf > t_last:
+                        return 0.0          # D-547: before the start / after the end
+                    return piecewise(self.v_profile, tf)
+                return _at(t1), _at(t2)
         return present, present
 
     def _la_frame(self, t):
@@ -12786,6 +12827,183 @@ SCENARIOS["drive-ripple-force"] = dict(
 )
 del _DRIVE_RIPPLE_COMMON
 
+
+# ═════════════════════════════════════════════════════════════════════════════
+# WQ-061 Fw39 HIL Suite Readiness (2026-11-30) - the fw v39 legs.
+#
+# fw v39 runs the FFL-18 look-ahead feedforward only for a Pi stream that has
+# sent a valid 33-byte packet (teensy_controller.ino driveFfPathSelected());
+# a 22-byte-only stream runs the fw v38 FEEDBACK law. The HIL commander sends
+# the 33-byte frame when a scenario sets `pi_lookahead` (WQ-060). So:
+#   * the existing drive legs stay 22-byte = FEEDBACK (FF off, the fw v37
+#     comparison), and
+#   * each gets an `-ff` twin with the IDENTICAL stimulus (the same dict,
+#     copied, plus `pi_lookahead` True) = FFL-18 (FF on).
+# Thesis writing requirement W4 (docs/hil_campaign_plan_fw39.md section 4.5):
+# the stimuli stay identical to fw v37 and the bench, so nothing here re-tunes
+# a profile; the twins share their parent's profile object.
+# ═════════════════════════════════════════════════════════════════════════════
+DRIVE_RIPPLE_FF_SCENARIOS = ("drive-ripple-meas-ff", "drive-ripple-force-ff")
+for _base, _ff in zip(("drive-ripple-meas", "drive-ripple-force"),
+                      DRIVE_RIPPLE_FF_SCENARIOS):
+    SCENARIOS[_ff] = dict(
+        SCENARIOS[_base],
+        description=(SCENARIOS[_base]["description"]
+                     + " FF ON: the commander sends the 33-byte look-ahead "
+                       "frame (pi_lookahead), so fw v39 runs FFL-18; the "
+                       "stimulus is the %s leg's, unchanged." % _base),
+        pi_lookahead=True,
+    )
+del _base, _ff
+# All four ripple legs, FF off first (the scorer's registry).
+DRIVE_RIPPLE_SCENARIOS = DRIVE_RIPPLE_SCENARIOS + DRIVE_RIPPLE_FF_SCENARIOS
+
+SCENARIOS["ems-drive-cycle-ff"] = dict(
+    SCENARIOS["ems-drive-cycle"],
+    description=(SCENARIOS["ems-drive-cycle"]["description"]
+                 + "; FF ON: the commander sends the 33-byte look-ahead frame "
+                   "(pi_lookahead), so fw v39 runs FFL-18 on the same 58 s "
+                   "cycle"),
+    pi_lookahead=True,
+)
+
+# ── exact-tick: the WQ-050 mean drive-tick period on the HIL build ───────────
+# The board's drive law writes `current` once per drive tick
+# (motorControlGated() -> commandMotorCurrent()), and the observation frame
+# carries `current` at 1 kHz, so the number of value changes per second of a
+# moving, unsaturated hold is the drive-tick rate (run_hil_suite `fw39`
+# `drive_tick`). A smooth plant can settle to a repeated float, so the leg
+# carries the drive-ripple-meas measurement ripple (0.020 m/s, 1x): the error
+# then moves every tick and so does the output. FF on (the fw v39 shipped
+# path). The thesis asks for this on hardware AND HIL (D-613); the hardware
+# reading comes from the WQ-055 fields (WQ-049 Loop Period Measurement).
+#    0.0- 3.0  standstill, SAFE -> HYBRID at 3.0 (hold-5050)
+#    3.0- 5.0  ramp 0 -> 1.5 m/s (0.75 m/s^2)
+#    5.0-20.0  HOLD 1.5 m/s; analysed 8.0-20.0 (3 s settle excluded)
+#   20.0       setpoint 0: zero cutoff, coast
+#   23.0       ems_run_exit_s (MODE_SAFE); 26.0 end
+EXACT_TICK_WINDOW = (8.0, 20.0)
+SCENARIOS["exact-tick"] = {
+    "description": ("26 s hold at 1.5 m/s (FF on) with the 0.020 m/s 1x "
+                    "measurement ripple, so the drive output moves every "
+                    "tick: the count of `current` changes per second is the "
+                    "board's drive-tick rate, scored against the WQ-050 "
+                    "2000 us mean (run_hil_suite fw39 drive_tick)."),
+    "electrical": "any", "duration_s": 26.0,
+    "ems": "hold-5050",
+    "ems_v_profile": [(0.0, 0.0), (3.0, 0.0), (5.0, 1.5), (20.0, 1.5),
+                      (20.0, 0.0), (26.0, 0.0)],
+    "ems_run_exit_s": 23.0,
+    "pi_lookahead": True,
+    "drive_ripple": {"meas_a": DRIVE_RIPPLE_MEAS_A, "meas2_a": 0.0,
+                     "force_n": 0.0, "phase_rad": 0.0},
+}
+
+# ── lookahead-fallback: the D-533 / D-621 frame rules and the fallback hold ──
+# FF on, with WQ-060's fault hooks for the whole run: every 10th frame dropped
+# (d = 2 at the board), every 5th frame 8 ms late (a late frame for the phase
+# clock), and a 22-byte window 12.0-16.0 s (the board keeps FFL-18, because
+# driveFfLa_laSeen is latched, and holds the present setpoint: "no
+# look-ahead"). The 22-byte window sits INSIDE the 1.5 m/s hold on purpose: a
+# 22-byte stream during a RAMP gives 50 Hz a_ref pulses of about a_max
+# (WQ-008 FINDING A), which is a documented property, not this leg's subject.
+# The drops and late frames act on the ramp, where the frame rules matter.
+# WHY every 5th and not every 7th: with drop_every 10 a drop is then never
+# followed by a late frame. A drop followed by a late frame leaves a 48 ms gap,
+# longer than the 40 ms the two look-ahead frames cover, so the phase clock
+# reaches DRIVE_FF_X_HOLD and the reference stops for a few ticks: a_ref drops
+# by the ramp rate and the feedforward by M_EFF * 0.5 / K_F = 2.36 A
+# (drive_ripple.simulate_profile(), WQ-061). That is the designed horizon
+# limit, not a frame-rule defect, and it would mask the step this leg scores.
+#    0.0- 3.0  standstill; 3.0-6.0 ramp 0 -> 1.5 m/s (0.5 m/s^2)
+#    6.0-22.0  HOLD 1.5; 22-byte window 12.0-16.0; back to 33-byte at 16.0
+#   22.0       setpoint 0; 25.0 ems_run_exit_s; 28.0 end
+LOOKAHEAD_FALLBACK_WINDOW = (12.0, 16.0)
+LOOKAHEAD_FALLBACK_RAMP = (3.0, 6.0)
+SCENARIOS["lookahead-fallback"] = {
+    "description": ("28 s FF-on cruise with look-ahead faults: every 10th "
+                    "frame dropped and every 5th 8 ms late through the "
+                    "0 -> 1.5 m/s ramp and the hold, and a 22-byte fallback "
+                    "window 12-16 s inside the hold. Scores no motor-current "
+                    "step at the fallback edges and on the faulted ramp."),
+    "electrical": "any", "duration_s": 28.0,
+    "ems": "hold-5050",
+    "ems_v_profile": [(0.0, 0.0), (3.0, 0.0), (6.0, 1.5), (22.0, 1.5),
+                      (22.0, 0.0), (28.0, 0.0)],
+    "ems_run_exit_s": 25.0,
+    "pi_lookahead": True,
+    "pi_lookahead_faults": {"drop_every": 10, "late_every": 5, "late_ms": 8.0,
+                            "fallback_from_s": LOOKAHEAD_FALLBACK_WINDOW[0],
+                            "fallback_until_s": LOOKAHEAD_FALLBACK_WINDOW[1]},
+}
+
+# ── share-step: 0.5 -> 0.7 at 5 s into a 10 s hold at 2.7 m/s ────────────────
+# Thesis writing reply (plan section 4.5, "the thesis will use, if added").
+# A pi_timeline, not an EMS strategy, because the share must step while the
+# speed is held; the ramp is written as one timeline entry per 20 ms command
+# period (0.5 m/s^2, the drive-ripple legs' 1.0 -> 1.5 rate), so the commander
+# peeks the next two entries as the look-ahead (FF on).
+SHARE_STEP_RAMP = (3.0, 8.4)          # 0 -> 2.7 m/s at 0.5 m/s^2
+SHARE_STEP_HOLD = (8.4, 18.4)         # the 10 s hold
+SHARE_STEP_T = 13.4                   # 5 s into the hold
+SHARE_STEP_V = 2.7
+SHARE_STEP_FROM, SHARE_STEP_TO = 0.5, 0.7
+
+
+def _share_step_timeline():
+    tl = [(3.0, {"mode_cmd": MODE_HYBRID, "power_share_setpoint": SHARE_STEP_FROM,
+                 "charge_goal": 0.0, "v_setpoint": 0.0})]
+    t0, t1 = SHARE_STEP_RAMP
+    n = int(round((t1 - t0) / 0.02))
+    for k in range(1, n + 1):
+        tl.append((round(t0 + 0.02 * k, 6),
+                   {"v_setpoint": round(SHARE_STEP_V * k / n, 6)}))
+    tl.append((SHARE_STEP_T, {"power_share_setpoint": SHARE_STEP_TO}))
+    tl.append((SHARE_STEP_HOLD[1], {"v_setpoint": 0.0}))
+    tl.append((SHARE_STEP_HOLD[1] + 3.0, {"mode_cmd": MODE_SAFE}))
+    return tl
+
+
+SCENARIOS["share-step"] = {
+    "description": ("24.4 s FF-on run: ramp to 2.7 m/s, a 10 s hold with the "
+                    "share setpoint stepped 0.5 -> 0.7 at 5 s into it, then "
+                    "stop and SAFE. The share loop's step response under a "
+                    "real motor load, for the thesis."),
+    "electrical": "any", "duration_s": SHARE_STEP_HOLD[1] + 6.0,
+    "pi_timeline": _share_step_timeline(),
+    "pi_lookahead": True,
+}
+
+# ── purge-dip: the UV_FC dwell read without a latch ──────────────────────────
+# An H-20 purge takes the stack to ~1 V for ~100-200 ms
+# (docs/fw30_fc_purge_uv.md). fw v30+ discriminates by DURATION: FAULT_UV_FC
+# latches after UV_FC_DWELL_LATCH_MS 1000 ms of armed under-dwell below
+# LIMIT_V_FC_MIN 4.5 V (teensy_controller.ino), and shows the bit as a
+# TRANSIENT indication while V_fc is under the limit. The leg overrides the
+# SENSED V_fc (Plant.v_fc_sense_override: CSV and injection frame only; the
+# source, the boost and the node are untouched) to PURGE_DIP_V for
+# PURGE_DIP_S, inside a 1.2 m/s hybrid cruise, so the FC rail is routed and
+# armed (V_fc above V_FC_ARM_THRESH 7.0 V before the dip). Expected: the
+# transient UV_FC bit for ~200 ticks, no latch, the run stays in State 2.
+# A sense override isolates the detector; the physical purge (source
+# collapse, share-loop cut) is WQ-045 HIL Purge Scenarios' subject.
+PURGE_DIP_T = 10.0
+PURGE_DIP_S = 0.200
+PURGE_DIP_V = 1.0
+SCENARIOS["purge-dip"] = {
+    "description": ("16 s hybrid cruise at 1.2 m/s (FF on) with one injected "
+                    "purge dip: the SENSED V_fc held at %.1f V for %d ms at "
+                    "t = %.1f s. Reads the UV_FC dwell as the transient bit, "
+                    "without a latch."
+                    % (PURGE_DIP_V, round(PURGE_DIP_S * 1000), PURGE_DIP_T)),
+    "electrical": "any", "duration_s": 16.0,
+    "ems": "hold-5050",
+    "ems_v_profile": [(0.0, 0.0), (3.0, 0.0), (5.0, 1.2), (13.0, 1.2),
+                      (13.0, 0.0), (16.0, 0.0)],
+    "ems_run_exit_s": 14.0,
+    "pi_lookahead": True,
+}
+
 # ── M4 (review 2026-08-31), CLOSED 2026-09-01 (WP-E) ────────────────────────
 # `aux_preload_a` is applied by apply_scenario()'s generic fall-through branch
 # and changes the bus load the DP solved against just as surely as
@@ -12929,6 +13147,8 @@ _AUX_PRELOAD_BESPOKE = frozenset({
     # from SOC_BAND_DRAIN_SCENARIO_NAMES rather than listed by hand.
     *SOC_BAND_DRAIN_SCENARIO_NAMES,
     "charge-fault", "soc-depletion", "handoff-sag", "bringup", "scp-inrush",
+    # WQ-061: the purge-dip leg sets its own sense override in a bespoke branch.
+    "purge-dip",
     # 2026-08-31 wave 2: `mppt-tracking` and `charge-to-full` carry the plain
     # I_AUX_A load and take the GENERIC branch, so they are NOT listed.
     # `share-staircase` needs a load that DROPS mid-run (the generic
@@ -13564,6 +13784,12 @@ def apply_scenario(plant, scenario, t):
             # fades in through the bounded Norton stamp and pushes the fold past the
             # admission tick, which is precisely the defect being fixed.
             plant.i_mot_extra = 0.0
+    elif scenario == "purge-dip":
+        # WQ-061: the plain aux load and one SENSED V_fc dip (see
+        # SCENARIOS["purge-dip"]); the override clears after the window.
+        plant.i_aux = I_AUX_A
+        plant.v_fc_sense_override = (
+            PURGE_DIP_V if PURGE_DIP_T <= t < PURGE_DIP_T + PURGE_DIP_S else None)
     else:
         # GENERIC branch, reached only by a scenario with no bespoke behaviour
         # of its own — today the `ems-y-*` and `ems-ftp75-*` EMS scenarios.

@@ -741,6 +741,408 @@ def predicted_table(coeffs, speeds, plant, a_meas=0.0, f_rip=0.0):
             for v in speeds]
 
 
+# ═════════════════════════════════════════════════════════════════════════════
+# WQ-061 Fw39 HIL Suite Readiness (2026-11-30): the fw v39 drive path offline.
+#
+# fw v39 runs one of two laws on the HIL board (teensy_controller.ino
+# motorControl(), driveFfPathSelected()):
+#   FEEDBACK  the fw v38 law alone, e = v_setpoint - v_actual, on a 22-byte-only
+#             Pi stream (the HIL commander's default, `pi_lookahead` off);
+#   FFL-18    youlaController_DriveFF(): the look-ahead B-spline shaper, the
+#             tick rate limit, the model-inverse feedforward current and the
+#             feedback against the reference delayed by Td_est(v), once the
+#             stream has carried a valid 33-byte packet (`pi_lookahead` on).
+# simulate_profile() below is simulate_hold()'s plant and pipeline with an
+# optional FFL-18 port, so a leg's step settle and overshoot can be predicted
+# for both paths from the GENERATED header.
+#
+# RIPPLE PREDICTIONS DO NOT DEPEND ON THE PATH.  The feedforward current reads
+# the reference only (driveFeedforwardCurrent(): "Reads no measurement"), and
+# the feedback still sees e = v_ref_delayed - v_meas, so a ripple on v_meas or
+# in the plant force enters the loop exactly as on the FEEDBACK path: C S and T
+# are unchanged.  At a constant hold v_ref and its delay are constant and the
+# feedforward is a constant current.  predict_hold() is therefore used for the
+# FF-on legs unchanged.
+# ═════════════════════════════════════════════════════════════════════════════
+
+# The firmware's encoder geometry for the feedback-reference delay
+# driveFfErrorDelayTicks(): teensy_controller.ino `#define ENC_PERIOD_AVG_N 2`
+# and ENC_SLOT_PITCH_M = 2 pi FLYWHEEL_RADIUS_M / ENCODER_SLOTS_PER_REV
+# (`#define ENCODER_SLOTS_PER_REV 90.0f`).  tools/test_drive_ripple.py pins
+# both against the .ino text.
+ENC_PERIOD_AVG_N = 2
+ENCODER_SLOTS_PER_REV = 90.0
+ENC_SLOT_PITCH_M = 2.0 * math.pi * FLYWHEEL_RADIUS_M / ENCODER_SLOTS_PER_REV
+# motorControl()'s look-ahead size (teensy_controller.ino `DRIVE_FF_LA_N = 2`).
+DRIVE_FF_LA_N = 2
+
+
+def load_drive_ff_constants(path=DRIVE_COEFF_HEADER):
+    """The generated DRIVE_FF_* constants of the header (WQ-007, WQ-008).
+
+    Raises RuntimeError on a missing constant.  DRIVE_FF_X_INC and
+    DRIVE_FF_TAU_REF_S are expressions of DRIVE_CTRL_TS_US in the header; they
+    are re-derived here from the same expressions."""
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        src = _strip_c_comments(fh.read())
+
+    def _scalar(name):
+        m = re.search(name + r"\s*=\s*(" + _NUM + r")f?\s*;", src)
+        if m is None:
+            raise RuntimeError("%s not found in %s" % (name, path))
+        return float(m.group(1))
+
+    m = re.search(r"#define\s+DRIVE_CTRL_TS_US\s+(" + _NUM + r")", src)
+    if m is None:
+        raise RuntimeError("DRIVE_CTRL_TS_US not found in %s" % path)
+    ts_s = float(m.group(1)) * 1e-6
+    out = {name: _scalar("DRIVE_FF_" + name) for name in (
+        "K_F", "M_EFF", "F_C", "B_EFF", "GAIN", "V_EPS", "A_MAX", "T_SP_S",
+        "CLK_GAIN", "CLK_CAP", "X_HOLD")}
+    out["DELAY_MAX_TICKS"] = int(_scalar("DRIVE_FF_DELAY_MAX_TICKS"))
+    out["TS_S"] = ts_s
+    out["TAU_REF_S"] = ts_s                 # DRIVE_CTRL_TS_US * 1e-6f
+    out["X_INC"] = ts_s / out["T_SP_S"]     # DRIVE_CTRL_TS_US * 1e-6f / T_SP_S
+    return out
+
+
+def ff_error_delay_ticks(v_ref, ff):
+    """driveFfErrorDelayTicks(): Td_est(v) in controller ticks, capped."""
+    k = (ENC_PERIOD_AVG_N + 1) * ENC_SLOT_PITCH_M * 0.5 / ff["TS_S"]
+    v = abs(float(v_ref))
+    if not (v * float(ff["DELAY_MAX_TICKS"]) > k):
+        return ff["DELAY_MAX_TICKS"]
+    return int(k / v + 0.5)
+
+
+def ff_current(v_ref, a_ref, ff):
+    """driveFeedforwardCurrent(): model-inverse current for (v_ref, a_ref)."""
+    sgn = max(-1.0, min(1.0, v_ref / ff["V_EPS"]))
+    force = ff["M_EFF"] * a_ref + ff["F_C"] * sgn + ff["B_EFF"] * v_ref
+    return ff["GAIN"] * force / ff["K_F"]
+
+
+def _clamp(x, lo, hi):
+    return lo if x < lo else (hi if x > hi else x)
+
+
+class Ffl18Shaper:
+    """A port of youlaController_DriveFF()'s FFL-18 block (fw v39, WQ-008).
+
+    One instance holds the shaper state AND the board's look-ahead receive
+    state (processPiCommandPacket()).  Call receive() for each packet the board
+    accepts and step() once per drive tick; step() returns (v_err_ref, i_ff)
+    for driveControllerStepFF().  Floats are Python doubles where the firmware
+    uses float32 (a ~1e-7 relative difference, far under every band built on
+    it)."""
+
+    def __init__(self, ff):
+        self.ff = ff
+        self.hn = ff["DELAY_MAX_TICKS"] + 1
+        # receive state (processPiCommandPacket)
+        self.la_next = [0.0] * DRIVE_FF_LA_N
+        self.la_count = 0
+        self.la_frame = 0xFFFF
+        self.la_t = 0.0
+        self.la_seen = False
+        self.reset()
+        self.ph_err_at_frames = []      # driveFf_phErr at every new frame
+        self.ticks_at_hold = 0          # ticks whose read position sat at X_HOLD
+
+    def reset(self):
+        """resetDriveControlState(): the shaper re-seeds on its next step."""
+        self.seeded = False
+        self.v_rl = self.v_ref = self.a_ref = 0.0
+        self.hist = [0.0] * (self.ff["DELAY_MAX_TICKS"] + 1)
+        self.hist_idx = 0
+        self.w_past2 = self.w_past = self.w0 = 0.0
+        self.w_next = [0.0] * DRIVE_FF_LA_N
+        self.frame = 0
+        self.x = 0.0
+        self.x_inc = 0.0
+        self.ph_err = 0.0
+
+    def receive(self, t, frame=None, future=None):
+        """One packet: 33-byte when `frame` and `future` are given, else 22-byte."""
+        if frame is not None:
+            self.la_next = [float(v) for v in future]
+            self.la_count = DRIVE_FF_LA_N
+            if (not self.la_seen) or (frame & 0xFFFF) != self.la_frame:
+                self.la_frame = frame & 0xFFFF
+                self.la_t = t
+        else:
+            self.la_count = 0
+            self.la_frame = (self.la_frame + 1) & 0xFFFF
+            self.la_t = t
+        self.la_seen = True
+
+    def step(self, t, v_sp, v_meas):
+        ff = self.ff
+        dvf = ff["A_MAX"] * ff["T_SP_S"]
+        if not self.seeded:
+            seed = v_meas
+            self.v_rl = self.v_ref = seed
+            self.a_ref = 0.0
+            self.hist = [seed] * self.hn
+            self.hist_idx = 0
+            self.seeded = True
+            self.w_past2 = self.w_past = seed
+            self.w0 = seed + _clamp(v_sp - seed, -dvf, dvf)
+            self.frame = self.la_frame
+            self.x = min((t - self.la_t) / ff["T_SP_S"], ff["X_HOLD"])
+            self.x_inc = ff["X_INC"]
+            self.ph_err = 0.0
+        arr = (t - self.la_t) / ff["T_SP_S"]
+        d = (self.la_frame - self.frame) & 0xFFFF
+        if d != 0:
+            if d <= DRIVE_FF_LA_N + 1:
+                w = [self.w_past2, self.w_past, self.w0] + list(self.w_next)
+                base = w[d + 1]
+                self.w_past2 = w[d]
+                self.x -= float(d)
+                self.ph_err = arr - self.x
+                self.x_inc = ff["X_INC"] * (1.0 + _clamp(
+                    ff["CLK_GAIN"] * self.ph_err, -ff["CLK_CAP"], ff["CLK_CAP"]))
+                self.ph_err_at_frames.append(self.ph_err)
+            else:
+                base = self.v_ref
+                self.w_past2 = base
+                self.x = arr
+                self.ph_err = 0.0
+                self.x_inc = ff["X_INC"]
+            self.w_past = base
+            self.w0 = base + _clamp(v_sp - base, -dvf, dvf)
+            self.frame = self.la_frame
+        self.x = _clamp(self.x, -1.0, ff["X_HOLD"])
+        if self.x >= ff["X_HOLD"]:
+            self.ticks_at_hold += 1
+        w = self.w0
+        for j in range(DRIVE_FF_LA_N):
+            nx = self.la_next[j] if self.la_count == DRIVE_FF_LA_N else v_sp
+            w += _clamp(nx - w, -dvf, dvf)
+            self.w_next[j] = w
+        x = self.x
+        if x < 0.0:
+            q0, q1, q2, q3 = self.w_past2, self.w_past, self.w0, self.w_next[0]
+            x += 1.0
+        elif x < 1.0:
+            q0, q1, q2, q3 = self.w_past, self.w0, self.w_next[0], self.w_next[1]
+        else:
+            q0, q1, q2 = self.w0, self.w_next[0], self.w_next[1]
+            q3 = 2.0 * self.w_next[1] - self.w_next[0]
+            x -= 1.0
+        x2, y = x * x, 1.0 - x
+        x3 = x2 * x
+        v_in = (y * y * y * q0 + (3.0 * x3 - 6.0 * x2 + 4.0) * q1
+                + (-3.0 * x3 + 3.0 * x2 + 3.0 * x + 1.0) * q2 + x3 * q3) / 6.0
+        self.x += self.x_inc
+        ts = ff["TS_S"]
+        dv = _clamp(v_in - self.v_rl, -ff["A_MAX"] * ts, ff["A_MAX"] * ts)
+        self.v_rl += dv
+        v_new = self.v_ref + (ts / ff["TAU_REF_S"]) * (self.v_rl - self.v_ref)
+        self.a_ref = (v_new - self.v_ref) / ts
+        self.v_ref = v_new
+        self.hist_idx = (self.hist_idx + 1) % self.hn
+        self.hist[self.hist_idx] = self.v_ref
+        nd = ff_error_delay_ticks(self.v_ref, ff)
+        v_err_ref = self.hist[(self.hist_idx + self.hn - nd) % self.hn]
+        return v_err_ref, ff_current(self.v_ref, self.a_ref, ff)
+
+
+def simulate_profile(coeffs, v_profile, duration_s, plant=None, ff=None,
+                     lookahead=False, a_meas=0.0, f_rip=0.0, phase_rad=0.0,
+                     d_in=1, d_out=1, d_cmd=1, dt=1e-3, frame_period_s=0.02,
+                     drop_every=None, fallback=None, late_every=None,
+                     late_ms=0.0, f_coulomb=None,
+                     v_stiction=None):
+    """Closed-loop run of a v_setpoint PROFILE through the fw v39 drive path.
+
+    `v_profile` is a callable t -> v_setpoint, sampled the way the HIL
+    commander samples it: one frame every `frame_period_s` (the 50 Hz Pi
+    stream), received by the board `d_cmd` host ticks later.  With
+    `lookahead` the frame is a 33-byte packet whose two future setpoints are
+    the profile at +1 and +2 frame periods, and the board runs FFL-18 (`ff`,
+    load_drive_ff_constants() when None); without it every frame is a 22-byte
+    packet and the board runs the FEEDBACK law on the raw setpoint
+    (motorControl(): FFL-18 only once a valid 33-byte packet has arrived).
+    `drop_every` N drops frame k when (k + 1) % N == 0 (PiCommander's hook);
+    `fallback` (t0, t1) sends 22-byte packets for frames due in [t0, t1);
+    `late_every` N delays frame k by `late_ms` when (k + 1) % N == 0 and it
+    is not dropped.  The arrival list is kept in arrival order.
+
+    The plant, the zero cutoff, the 2 ms controller tick and the pipeline are
+    simulate_hold()'s.  Returns simulate_hold()'s dict plus `i_ff` (the
+    feedforward current per row, 0.0 on the FEEDBACK path) and, with the
+    look-ahead, `ph_err_at_frames` and `ticks_at_hold`."""
+    import hil_plant_sim as _hps
+    plant = plant or hil_plant_params()
+    m_eff, b_lin, k_f = plant["m_eff"], plant["b_lin"], plant["k_f"]
+    f_c = _hps.F_COULOMB if f_coulomb is None else f_coulomb
+    v_st = _hps.V_STICTION if v_stiction is None else v_stiction
+    n = coeffs["NSTATES"]
+    ad, bd, cd, dd, lv = (coeffs["AD"], coeffs["BD"], coeffs["CD"],
+                          coeffs["DD"], coeffs["L"])
+    imin, imax = coeffs["I_MIN"], coeffs["I_MAX"]
+    ctrl_ticks = max(1, int(round(coeffs["TS_US"] * 1e-6 / dt)))
+    frame_ticks = max(1, int(round(frame_period_s / dt)))
+    shaper = None
+    if lookahead:
+        shaper = Ffl18Shaper(ff or load_drive_ff_constants())
+    x = [0.0] * n
+    v = 0.0
+    theta = 0.0
+    held = 0.0
+    i_ff_last = 0.0
+    out = {"t": [], "theta": [], "v_true": [], "v_inj": [], "current": [],
+           "u_unsat": [], "v_sp": [], "i_ff": []}
+    inj_hist = [v] * (d_in + 2)
+    cmd_hist = [held] * (d_out + 2)
+    pending = []                     # [(arrive_tick, v_sp, frame|None, future|None)]
+    v_sp_board = 0.0
+    la_seen_33 = False               # driveFfLa_laSeen
+    path_ff_in_use = False           # driveFfPathLast
+    cut = True
+    frame_k = 0
+    u_unsat_last = 0.0
+    steps = int(round(duration_s / dt))
+    for k in range(steps):
+        t_host = k * dt
+        # ── the commander: one frame per period ─────────────────────────────
+        if k % frame_ticks == 0:
+            fk = frame_k
+            frame_k += 1
+            pres = float(v_profile(t_host))
+            dropped = bool(drop_every) and (fk + 1) % int(drop_every) == 0
+            late = (not dropped and bool(late_every)
+                    and (fk + 1) % int(late_every) == 0)
+            k_arr = k + d_cmd + (int(round(float(late_ms) * 1e-3 / dt))
+                                 if late else 0)
+            fb_on = (fallback is not None
+                     and fallback[0] <= t_host < fallback[1])
+            if not dropped:
+                if lookahead and not fb_on:
+                    fut = (float(v_profile(t_host + frame_period_s)),
+                           float(v_profile(t_host + 2.0 * frame_period_s)))
+                    pending.append((k_arr, pres, fk, fut))
+                else:
+                    pending.append((k_arr, pres, None, None))
+                pending.sort(key=lambda e: e[0])
+        while pending and pending[0][0] <= k:
+            _, pres, fk, fut = pending.pop(0)
+            v_sp_board = pres
+            if shaper is not None:
+                shaper.receive(k * dt, frame=fk, future=fut)
+            if fk is not None:
+                la_seen_33 = True
+        # ── the plant tick ─────────────────────────────────────────────────
+        i_cmd = cmd_hist[-1 - d_out] if d_out < len(cmd_hist) else cmd_hist[0]
+        f_drive = k_f * i_cmd
+        if abs(v) < v_st:
+            if abs(f_drive) <= f_c:
+                f_net = 0.0
+                v = 0.0
+            else:
+                f_net = f_drive - (f_c if f_drive > 0 else -f_c) - b_lin * v
+        else:
+            f_net = f_drive - (1.0 if v > 0 else -1.0) * f_c - b_lin * v
+            if f_rip:
+                f_net += f_rip * math.sin(theta + phase_rad)
+        v += (f_net / m_eff) * dt
+        if abs(v) >= v_st:
+            theta = (theta + v / FLYWHEEL_RADIUS_M * dt) % (2.0 * math.pi)
+        v_inj = v
+        if abs(v) >= v_st and a_meas:
+            v_inj = v + a_meas * math.sin(theta + phase_rad)
+        inj_hist.append(v_inj)
+        if len(inj_hist) > d_in + 2:
+            inj_hist.pop(0)
+        # ── the board: one drive tick per controller period ─────────────────
+        if k % ctrl_ticks == 0:
+            sel_ff = la_seen_33 and shaper is not None
+            if abs(v_sp_board) < V_SP_ZERO_THRESH_MPS:
+                if not cut:
+                    x = [0.0] * n
+                    cut = True
+                    if shaper is not None:
+                        shaper.reset()
+                path_ff_in_use = sel_ff          # the path follows the selection here
+                held = 0.0
+                u_unsat_last = 0.0
+                i_ff_last = 0.0
+            else:
+                cut = False
+                v_seen = (inj_hist[-1 - d_in] if d_in < len(inj_hist)
+                          else inj_hist[0])
+                if path_ff_in_use:
+                    v_err_ref, i_ff = shaper.step((k + 1) * dt, v_sp_board, v_seen)
+                    e = v_err_ref - v_seen
+                else:
+                    e = v_sp_board - v_seen
+                    i_ff = 0.0
+                u = dd * e + sum(cd[j] * x[j] for j in range(n)) + i_ff
+                u_unsat_last = u
+                uc = imax if u > imax else (imin if u < imin else u)
+                dc = uc - u
+                x = [bd[i] * e + lv[i] * dc
+                     + sum(ad[i][j] * x[j] for j in range(n))
+                     for i in range(n)]
+                held = uc
+                i_ff_last = i_ff
+        cmd_hist.append(held)
+        if len(cmd_hist) > d_out + 2:
+            cmd_hist.pop(0)
+        out["t"].append((k + 1) * dt)
+        out["theta"].append(theta)
+        out["v_true"].append(v)
+        out["v_inj"].append(v_inj)
+        out["current"].append(i_cmd)
+        out["u_unsat"].append(u_unsat_last)
+        out["v_sp"].append(v_sp_board)
+        out["i_ff"].append(i_ff_last)
+    if shaper is not None:
+        out["ph_err_at_frames"] = list(shaper.ph_err_at_frames)
+        out["ticks_at_hold"] = shaper.ticks_at_hold
+    return out
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# fw v39 STEP BANDS (the drive-ripple legs' 0 -> 2.0 m/s step, WQ-061).
+#
+# CALIBRATION.  simulate_hold() on the fw v37 header (db59fb7) at the fw v37
+# era plant (M_EFF 3.5 kg) gives settle 1.810 s / overshoot 8.81 % (meas hook)
+# and 1.825 s / 9.21 % (force hook) at the nominal pipeline; the fw v37 HIL run
+# hil_report_20261104_125053 measured 1.82 s and 8.59 % / 9.18 %
+# (docs/hil_campaign_plan_fw39.md section 4.5 W2).  Settle agrees to 0.01 s and
+# overshoot to 0.22 pp.  Across d = (0,0)..(1,2) the simulation moves the
+# settle by 0.003 s and the overshoot by 0.15 pp.
+#
+# BANDS.  Prediction (from the REPO header, at the scored pipeline) +/-
+# STEP_SETTLE_TOL_S and +/- STEP_OVERSHOOT_TOL_PP.  0.15 s is 15x the settle
+# calibration error and 1.0 pp is 4.5x the overshoot one; the FFL-18 path has
+# no board calibration yet, so the same widths are a first registration there
+# (PROVISIONAL until the first fw v39 campaign).
+# ─────────────────────────────────────────────────────────────────────────────
+STEP_SETTLE_TOL_S = 0.15
+STEP_OVERSHOOT_TOL_PP = 1.0
+
+
+def predict_step(coeffs, v_target=2.0, lookahead=False, plant=None, ff=None,
+                 a_meas=0.0, f_rip=0.0, t_hold_s=6.0, pre_s=1.0):
+    """step_metrics() of a 0 -> v_target setpoint step from standstill in the
+    zero cutoff, held t_hold_s, through simulate_profile() (FEEDBACK path, or
+    FFL-18 with `lookahead`).  The step is placed `pre_s` into the run so the
+    commander has sent frames before it, as on the leg."""
+    t_step = pre_s
+
+    def prof(t):
+        return 0.0 if t < t_step else float(v_target)
+
+    o = simulate_profile(coeffs, prof, pre_s + t_hold_s, plant=plant, ff=ff,
+                         lookahead=lookahead, a_meas=a_meas, f_rip=f_rip)
+    return step_metrics(o["t"], o["v_true"], o["current"], t_step, v_target,
+                        coeffs["I_MAX"], t_end=pre_s + t_hold_s)
+
+
 if __name__ == "__main__":      # pragma: no cover - a convenience printout
     p = hil_plant_params()
     for label, c in (("repo", repo_drive_coeffs()), ("v35", V35_DRIVE_COEFFS)):

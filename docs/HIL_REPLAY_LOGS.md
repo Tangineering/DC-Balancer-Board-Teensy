@@ -1,6 +1,16 @@
 # HIL replay suite — log selection
 
-**Maintained document.** This is the curated list of bench logs (`logs/*.BLG`)
+> **DEPRECATED (D-144 Replay Suite Deprecated, 2026-11-30).** The replay suite
+> is no longer maintained. The fw v39 campaign (`tools/run_hil_suite.py --plan
+> fw39`, WQ-061 Fw39 HIL Suite Readiness) runs no replay entry and re-pins no
+> replay band; `COMPARABLE_FW_MIN` stays 18 without further review. This
+> ledger, the logs, `tools/hil_replay_suite.py` and its tests stay in the tree
+> as a record, and the default `--plan full` still runs the replay half. A
+> future replay analysis uses new logs recorded on the current firmware, under
+> a new work item. The text below describes the suite as it was maintained
+> until 2026-11-30.
+
+**Maintained document (until 2026-11-30).** This is the curated list of bench logs (`logs/*.BLG`)
 that are replayed at the firmware through `tools/hil_plant_sim.py --replay` as a
 HIL scenario class, and the reason each one is in (or out of) the suite. It is
 kept in lockstep with `REPLAY_SUITE` in `tools/hil_replay_suite.py` — **if you add

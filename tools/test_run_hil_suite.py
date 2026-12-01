@@ -73,9 +73,12 @@ def test_build_plan_full_count_40_runs():
     # scenarios, 75 slots.
     # 2026-11-04 (the drive-ripple round): +drive-ripple-meas/-force -> 50
     # scenarios, 77 slots.
-    assert len(plan) == len(SCENARIOS) + len(REPLAY_SUITE) == 77
+    # WQ-061 (2026-11-30): +7 fw v39 legs (the two drive-ripple -ff twins,
+    # ems-drive-cycle-ff, exact-tick, lookahead-fallback, share-step,
+    # purge-dip) -> 57 scenarios, 84 slots.
+    assert len(plan) == len(SCENARIOS) + len(REPLAY_SUITE) == 84
     kinds = [p["kind"] for p in plan]
-    assert kinds.count("scenario") == 50
+    assert kinds.count("scenario") == 57
     assert kinds.count("replay") == 27
 
 
@@ -87,7 +90,8 @@ def test_build_plan_replay_only():
 
 def test_build_plan_scenarios_only():
     plan = rhs.build_plan(_args(scenarios_only=True))
-    assert len(plan) == 50      # 2026-11-04: +the two drive-ripple-* legs;
+    assert len(plan) == 57      # WQ-061: +7 fw v39 legs;
+                                # 2026-11-04: +the two drive-ripple-* legs;
                                 # 2026-09-03: +fw26-clamp-joint;
                                 # 2026-09-03: +ems-mpc-single;
                                 # fw v26 tools round: +the two fw26-clamp-* legs;
@@ -1591,7 +1595,9 @@ def test_fault_expectations_schema_only_known_fields():
             "child_tx_healthy",
             # 2026-11-04: the drive-ripple-* lock-in expectation --
             # scan_drive_ripple() / judge_drive_ripple().
-            "drive_ripple"}
+            "drive_ripple",
+            # WQ-061: the fw v39 checks -- scan_fw39() / judge_fw39().
+            "fw39"}
     for name, expect in rhs.FAULT_EXPECTATIONS.items():
         assert set(expect) <= known, (name, set(expect) - known)
 
@@ -5611,6 +5617,10 @@ PI_LIVE_SKIP_SCENARIOS = {
     # pi-live skip reason rather than the ftp75c one.
     "ems-ftp75c-5050", "ems-ftp75c-socband", "ems-ftp75c-sdp",
     "ems-ftp75c-dp", "ems-ftp75c-mpc",
+    # WQ-061 (2026-11-30): six fw v39 legs join via "ems" (hold-5050) and one
+    # (share-step) via "pi_timeline" -- no new code path.
+    "drive-ripple-meas-ff", "drive-ripple-force-ff", "ems-drive-cycle-ff",
+    "exact-tick", "lookahead-fallback", "purge-dip", "share-step",
 }
 
 
@@ -5674,7 +5684,8 @@ def test_build_plan_pi_live_total_count_still_40():
     is unchanged under --pi-live, only their kind (executed vs skipped)
     differs."""
     plan = rhs.build_plan(_args(pi_live=True))
-    assert len(plan) == 77      # 2026-11-04: +the two drive-ripple-* legs;
+    assert len(plan) == 84      # WQ-061: +7 fw v39 legs;
+                                # 2026-11-04: +the two drive-ripple-* legs;
                                 # 2026-09-03: +fw26-clamp-joint;
                                 # 2026-09-03: +ems-mpc-single;
                                 # fw v26 tools round: +the two fw26-clamp-* legs;
@@ -13952,7 +13963,12 @@ def test_ripple_expectation_entries_are_derived_from_the_scenario_registry():
         cfg = SCENARIOS[scen]["drive_ripple"]
         assert e["drive_ripple"] == {"variant": variant,
                                      "meas_a": cfg["meas_a"],
-                                     "force_n": cfg["force_n"]}
+                                     "force_n": cfg["force_n"],
+                                     "scenario": scen, "lookahead": False}
+        # WQ-061: the FF-on twin carries the same stimulus and the FFL-18 path
+        ff = rhs.FAULT_EXPECTATIONS[scen + "-ff"]["drive_ripple"]
+        assert ff == dict(e["drive_ripple"], scenario=scen + "-ff",
+                          lookahead=True)
         assert e["allow_only"] == 0
         # still in Run half a second before the step window closes, and that
         # instant is inside both the run and the Run window
@@ -13988,12 +14004,12 @@ def test_ripple_scenarios_are_in_the_default_plan_and_runnable():
 
 def test_ripple_scenarios_selectable_by_only_and_skip():
     plan = rhs.build_plan(_args(only=["drive-ripple-*"]))
-    assert {p["name"] for p in plan} == set(_RIP_VARIANTS.values())
+    assert {p["name"] for p in plan} == set(hil.DRIVE_RIPPLE_SCENARIOS)
     one = rhs.build_plan(_args(only=["drive-ripple-force"]))
     assert [p["name"] for p in one] == ["drive-ripple-force"]
     rest = rhs.build_plan(_args(skip=["drive-ripple-*"]))
-    assert not ({p["name"] for p in rest} & set(_RIP_VARIANTS.values()))
-    assert len(rest) == len(rhs.build_plan(_args())) - 2
+    assert not ({p["name"] for p in rest} & set(hil.DRIVE_RIPPLE_SCENARIOS))
+    assert len(rest) == len(rhs.build_plan(_args())) - 4   # WQ-061: +2 -ff
 
 
 def test_ripple_scenarios_are_skipped_under_pi_live_for_the_ems_reason():
@@ -14058,13 +14074,16 @@ def test_ripple_repo_law_csv_passes_every_check(rip_dir, variant):
     bad = [c["name"] + ": " + c["detail"][:200] for c in checks if not c["passed"]]
     assert not bad, bad
     names = [c["name"] for c in checks]
-    assert names[0] == "ripple_columns" and names[-1] == "ripple_drive_law_identified"
+    assert names[0] == "ripple_columns" and names[-3] == "ripple_drive_law_identified"
+    # WQ-061: the step band follows the identification
+    assert names[-2:] == ["ripple_step_settle", "ripple_step_overshoot"]
     for stem in ("ripple_current_1x", "ripple_discriminator", "ripple_unsaturated"):
         assert sorted(n for n in names if n.startswith(stem)) == \
             sorted("%s[%s]" % (stem, t) for t in ("1.0", "1.5", "2.2", "2.7"))
     # 3 per-hold families x 4 holds + columns + law identification (+ the
-    # fix round's config-consistency check where present)
-    assert len(checks) in (14, 15)
+    # fix round's config-consistency check where present) + WQ-061's two
+    # step checks
+    assert len(checks) in (16, 17)
     assert len([n for n in notes if "hold" in n and "BUS SIGNATURE" not in n]) == 4
     assert any("step" in n for n in notes)
     # measured at every hold, with whole-revolution windows
@@ -14330,13 +14349,20 @@ def test_ripple_law_identification_tie_and_thin_evidence_do_not_pass():
     assert _ident([repo(1.0), repo(1.5), repo(2.2), bad(2.7)])["passed"] is True
 
 
-def test_ripple_step_note_is_report_only_and_names_never_settled():
+def test_ripple_step_note_names_never_settled_and_the_band_scores_it():
     step = {"settle_2pct_s": None, "overshoot_pct": 3.2, "peak_current_a": 12.0,
             "rail_s": 1.054}
     checks, notes = rhs.judge_drive_ripple(_SPEC_MEAS, _m([_hold()], step=step))
     note = next(n for n in notes if "step" in n)
     assert "never" in note and "3.2" in note and "1.054" in note
-    assert not any("step" in c["name"] for c in checks)       # no band
+    # WQ-061: the step is scored; without a prediction it FAILs, never passes
+    sc = [c for c in checks if c["name"].startswith("ripple_step")]
+    assert sc and not any(c["passed"] for c in sc)
+    m = _m([_hold()], step=step)
+    m["step_pred"] = {"settle_2pct_s": 1.82, "overshoot_pct": 3.0}
+    c = {x["name"]: x for x in rhs.judge_drive_ripple(_SPEC_MEAS, m)[0]}
+    assert c["ripple_step_settle"]["passed"] is False         # never settled
+    assert c["ripple_step_overshoot"]["passed"] is True       # 3.2 vs 3.0
     step2 = dict(step, settle_2pct_s=1.82)
     note2 = next(n for n in rhs.judge_drive_ripple(
         _SPEC_MEAS, _m([_hold()], step=step2))[1] if "step" in n)
@@ -14358,7 +14384,7 @@ def test_ripple_judge_scenario_runs_the_ripple_checks_for_the_scenarios(rip_dir)
                                         _child(), duration_s=67.0,
                                         drive_ripple_m=m)
     rip = [c for c in checks if c["name"].startswith("ripple_")]
-    assert len(rip) in (14, 15) and all(c["passed"] for c in rip)
+    assert len(rip) in (16, 17) and all(c["passed"] for c in rip)
     # a scenario without the expectation never gets ripple checks
     _p2, checks2 = rhs.judge_scenario("steady", _metrics(), _events(), _child())
     assert not [c for c in checks2 if c["name"].startswith("ripple_")]
@@ -14536,7 +14562,7 @@ def test_ripple_build_plan_warns_loudly_when_the_header_is_unparseable(
         monkeypatch, capsys):
     monkeypatch.setitem(rhs._DRIVE_LAW_CACHE, "v", (None, None, "unreadable"))
     plan = rhs.build_plan(_args(only=["drive-ripple-*"]))
-    assert len(plan) == 2                      # fail-LOUD, not fail-fast
+    assert len(plan) == 4                      # fail-LOUD, not fail-fast
     assert "unreadable" in capsys.readouterr().err
     capsys.readouterr()
     rhs.build_plan(_args(only=["steady"]))      # no ripple leg planned
