@@ -348,7 +348,7 @@ ff_ticks = re.search(r"static constexpr int\s+DRIVE_FF_DELAY_MAX_TICKS = (\d+);"
 ff_expect = {
     "K_F": pm.force_per_amp(pm.nominal_params()), "M_EFF": pm.M_EFF,
     "F_C": pm.F_COULOMB, "B_EFF": pm.B_EFF_NOM,
-    "GAIN": 1.0, "V_EPS": 0.10, "A_MAX": 2.0, "TAU_REF_S": 0.020, "T_SP_S": 0.020,
+    "GAIN": 1.0, "V_EPS": 0.10, "A_MAX": 2.0, "PROTO_TAU_REF_S": 0.020, "T_SP_S": 0.020,
     "CLK_GAIN": 0.03, "CLK_CAP": 0.05, "X_HOLD": 2.0,
 }
 ff_bad = [k for k, v in ff_expect.items()
@@ -359,6 +359,10 @@ record("check7: DRIVE_FF_* literals == plant_mimo / FFL-18 values (float32 bit-e
        f"DELAY_MAX_TICKS = {ff_ticks.group(1) if ff_ticks else 'missing'}")
 record("check7: DRIVE_FF_X_INC is the FF Table 4 expression Ts/t_sp",
        "DRIVE_FF_X_INC = DRIVE_CTRL_TS_US * 1e-6f / DRIVE_FF_T_SP_S;" in hdr_text)
+# WQ-008: the FFL-18 filter is one controller period, emitted as the firmware's TS_S expression
+# (FF Table 4 row 15293), so TS_S / DRIVE_FF_TAU_REF_S is exactly 1.0f.
+record("check7: DRIVE_FF_TAU_REF_S is one controller period (the expression of TS_S)",
+       "DRIVE_FF_TAU_REF_S = DRIVE_CTRL_TS_US * 1e-6f;" in hdr_text)
 FW_HDR = os.path.join(os.pardir, "teensy_controller", "drive_controller_coeffs.h")
 with open(FW_HDR, "r") as f:
     fw_text = f.read()

@@ -189,6 +189,16 @@ static void harness_reset() {
     resetDriveControlState();
     pi_motor_accum = 0; pi_motor_lastMicros = 0;
     driveZeroCutActive = false;
+    driveFfPathLast    = false;   // WQ-008: boot value of the velocity-loop path flag
+    // WQ-008: the FFL-18 look-ahead receive state at its boot values (no Pi packet since boot), so
+    // a FF-ON build runs the fw v38 feedback-only law (motorControl() selects FFL-18 only for the Pi
+    // frame stream), as on a board with no Pi stream, whatever an earlier test case left behind.
+    driveFfLa_next[0] = driveFfLa_next[1] = 0.0f;
+    driveFfLa_count   = 0;
+    driveFfLa_frame   = 0xFFFF;
+    driveFfLa_micros  = 0;
+    driveFfLa_seen    = false;
+    driveFfLa_laSeen  = false;   // WQ-008 MED-1
 
     // fw v28 rev 2: the encoder direction-sense auto-flip state.  The SIGN is deliberately
     // boot-scoped in the firmware (it survives every run boundary — see the .ino's lifetime note),
@@ -293,6 +303,12 @@ static inline void accum(long& total, uint32_t& prev, uint32_t now_v) {
 //                 the tick-end time and the TRUE speed at that time (read-only observer).
 static std::function<double(double)>            g_sp_profile;
 static std::function<void(int, double, double)> g_tick_probe;
+// WQ-008 (fw v39, FFL-18): when true, the harness plays the Pi's 33-byte look-ahead stream from
+// g_sp_profile: one frame per DRIVE_FF_T_SP_S (20 ms) on the harness clock, with v_setpoint =
+// v_sp(frame start) held for the frame and the setpoints of the next two frames as look-ahead,
+// written to the driveFfLa_* receive state exactly as processPiCommandPacket() would. Off in every
+// regression and sweep run (with no Pi frame stream, motorControl() runs the feedback-only law).
+static bool g_la_stream = false;
 
 // One closed-loop run.  `v_cruise` is the SETPOINT (ramped in over ramp_s).
 static RunResult run_case(const DefectSpec& d, double v_cruise, double duration_s,
@@ -466,8 +482,26 @@ static RunResult run_case(const DefectSpec& d, double v_cruise, double duration_
         }
 
         const double t = (double)(k + 1) * P_DT;
-        v_setpoint = g_sp_profile ? (float)g_sp_profile(t)
-                                  : (float)(v_cruise * std::min(1.0, t / ramp_s));
+        if (g_la_stream && g_sp_profile) {
+            const long   T_SP_MS = (long)(DRIVE_FF_T_SP_S * 1e3f + 0.5f);   // 20 ms per frame
+            const long   ms      = (long)(k + 1);
+            if (ms % T_SP_MS == 0 || !driveFfLa_seen) {
+                const double tf = (double)(ms - ms % T_SP_MS) * 1e-3;     // frame start time
+                v_setpoint        = (float)g_sp_profile(tf);
+                driveFfLa_next[0] = (float)g_sp_profile(tf + DRIVE_FF_T_SP_S);
+                driveFfLa_next[1] = (float)g_sp_profile(tf + 2.0 * DRIVE_FF_T_SP_S);
+                driveFfLa_count   = DRIVE_FF_LA_N;
+                driveFfLa_frame   = (uint16_t)(ms / T_SP_MS);
+                driveFfLa_micros  = g_mock_micros;
+                const bool first  = !driveFfLa_seen;
+                driveFfLa_seen    = true;
+                driveFfLa_laSeen  = true;
+                if (first) resetDriveControlState();   // WQ-008 MED-1: the Run-entry reset adopts FFL-18
+            }
+        } else {
+            v_setpoint = g_sp_profile ? (float)g_sp_profile(t)
+                                      : (float)(v_cruise * std::min(1.0, t / ramp_s));
+        }
         // motorControlGated(), NOT motorControl(): the shipped drive loop runs at
         // MOTOR_CTRL_PERIOD_US = 2000 us (500 Hz), half this harness's 1 kHz edge/plant tick.
         // Calling the ungated function would double the loop rate and change the closed-loop
@@ -1287,7 +1321,9 @@ static void lag_ramp_case(double a, LagBin* up, LagBin* dn, double* v_peak) {
     };
 
     DefectSpec nom;
+    g_la_stream = true;    // WQ-008: FFL-18 reads the profile through the 33-byte look-ahead
     run_case(nom, 0.0, t_end);
+    g_la_stream = false;
     g_sp_profile = nullptr;
     g_tick_probe = nullptr;
     *v_peak = vmax;
@@ -1312,7 +1348,9 @@ static void lag_hold_case(double v, LagBin* out) {
         (void)v_true;
     };
     DefectSpec nom;
+    g_la_stream = true;    // WQ-008: FFL-18 reads the profile through the 33-byte look-ahead
     run_case(nom, 0.0, T_END);
+    g_la_stream = false;
     g_sp_profile = nullptr;
     g_tick_probe = nullptr;
 }

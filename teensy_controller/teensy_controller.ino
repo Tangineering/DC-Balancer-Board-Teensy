@@ -1,6 +1,40 @@
 /*
  * teensy_controller.ino — Scale Car DC Balancer Board, Rev 20260622
  *
+ * fw v39 (WQ-008, 2026-11-30, PENDING FLASH; D-131 Firmware Version Plan, thesis D-612 Fw39
+ *   Shipped Law) - FFL-18 LOOK-AHEAD FEEDFORWARD, ON BY DEFAULT. fw v39 = fw v38 with its
+ *   revisions (WQ-051 C-04 law at the as-built mass, WQ-055 loop-period tracking, WQ-052 33-byte
+ *   look-ahead packet, WQ-007 generated DRIVE_FF_* constants, WQ-050 exact drive tick) + the
+ *   FFL-18 shaper of thesis FF_RIPPLE_FIRMWARE_HANDOFF.md sections 6.3-6.4 (thesis main
+ *   1fdeaa81; D-515, D-533/D-550/D-620/D-621 frame rules and phase clock). youlaController_DriveFF()
+ *   keeps five rate-limited frames k-2..k+2 (driveFf_wPast2/wPast/w0/wNext[2]) built from the
+ *   driveFfLa_* fields, reads a uniform cubic B-spline at the phase-clock position driveFf_x in
+ *   [-1, DRIVE_FF_X_HOLD 2], which advances by DRIVE_FF_X_INC (1 + delta) per drive tick, delta =
+ *   clamp(0.03 e, +/-0.05) set at each new frame from the phase error e = x_arr - x
+ *   (driveFf_phErr). Lost frames (d = 2, 3) shift the frames; a gap > 3 or a backward index
+ *   restarts at driveFf_vRef; no look-ahead holds the present setpoint. The B-spline output feeds
+ *   the unchanged tick rate limit, slope, delayed feedback reference and feedforward current.
+ *   DRIVE_FF_TAU_REF_S is now one controller period (generated as DRIVE_CTRL_TS_US * 1e-6f; a
+ *   static_assert pins TS_S / DRIVE_FF_TAU_REF_S == 1.0f), so the filter passes its input. The
+ *   phase clock steps by the FIXED increment, not by measured dt (see youlaController_DriveFF()).
+ *   USE_DRIVE_FEEDFORWARD defaults to 1 (D-119; no State-98 key, no Pi toggle). The adc47c1
+ *   prototype stays a never-run build option (DRIVE_FF_PROTOTYPE 1, its 20 ms filter now the
+ *   generated DRIVE_FF_PROTO_TAU_REF_S). Extensions: driveFfLa_seen makes the first packet after
+ *   boot or a Pi timeout a new frame; checkPiWatchdog() clears driveFfLa_count / driveFfLa_seen;
+ *   motorControl() takes FFL-18 only for a Pi stream that has sent a valid 33-byte look-ahead
+ *   packet (driveFfEnable && driveFfLa_seen && driveFfLa_laSeen && mainState != 98) and otherwise
+ *   the fw v38 feedback-only law (State-98 'V'/'D'/'Y', no Pi packet yet, a 22-byte-only bridge).
+ *   The path in use (driveFfPathLast) changes only at a drive-loop reset or inside the zero
+ *   cutoff: a FEEDBACK -> FFL-18 change while running is deferred to the next stop; FFL-18 ->
+ *   FEEDBACK (Pi timeout, State-98 entry) is reset at once. FINDING A: the 22-byte packet keeps the
+ *   model's hold rule, so a RAMPING 22-byte frame stream gives 50 Hz a_ref pulses of about a_max;
+ *   the laSeen latch keeps a 22-byte-only bridge on the fw v38 law, and fw v39 is flashed only
+ *   after the Pi sends the 33-byte stream (WQ-053). The FF-off reference build (-DUSE_DRIVE_FEEDFORWARD=0, the fw v38 controller path bit for bit)
+ *   records FW_VERSION_LOGGED 1039 in the BLG header, boot banner and 'S' dump (decode_benchlog
+ *   prints it as the v39 USE_DRIVE_FEEDFORWARD 0 variant). No wire, BLG
+ *   layout or HIL-frame change (telemetry v4 / 58 B, command protocol 2). BLG v10 fields: WQ-005.
+ *   Records: docs/firmware-versions.md row 39, docs/drive_ff_prototype.md (WQ-008 block).
+ *
  * DRIVE REFERENCE FEEDFORWARD PROTOTYPE (2026-11-23, branch claude/drive-ff on fw v38; NOT A
  *   VERSION, default OFF). USE_DRIVE_FEEDFORWARD 1 adds a reference shaper (rate limit 2.0 m/s^2,
  *   then a 20 ms filter whose exact slope is the reference acceleration), a model-inverse
@@ -4526,7 +4560,10 @@ void encDirCommitTick() {
 // fw v37 = fw v35 + the WC = 12 drive law + the State-98 'J' key (fw v36 excluded, never flashed).
 // fw v38 = fw v37 rev 2 + the C-04 drive law (3 + 1 states, D-353 Final Drive Law),
 //          re-synthesized at the as-built mass 3.54873559723 kg (WQ-051, thesis R-001).
-#define FW_VERSION 38
+// fw v39 = fw v38 with its revisions (WQ-051, WQ-055, WQ-052, WQ-007, WQ-050) + the FFL-18
+//          look-ahead feedforward ON by default (WQ-008; thesis D-612 Fw39 Shipped Law, D-131).
+//          The FF-off reference build (-DUSE_DRIVE_FEEDFORWARD=0) logs FW_VERSION_LOGGED 1039.
+#define FW_VERSION 39
 
 #ifndef BENCH_TEST
 #define BENCH_TEST 0
@@ -4597,21 +4634,44 @@ void encDirCommitTick() {
 #define USE_YOULA_DRIVE_CONTROLLER 1
 #endif
 
-// ── Drive reference feedforward (PROTOTYPE, branch claude/drive-ff, on fw v38) ─────────────────
-// 1: motorControl() runs the Youla law through youlaController_DriveFF(): a reference SHAPER
-//    (rate limit DRIVE_FF_A_MAX on v_setpoint, then a DRIVE_FF_TAU_REF_S filter whose exact slope
-//    is the reference acceleration), a model-inverse FEEDFORWARD current added inside the
-//    controller clamp (driveControllerStepFF()), and a feedback error against the reference
-//    delayed by the estimator delay (driveFfErrorDelayTicks()). The
-//    feedback law, its coefficients and its loop transfer are unchanged: the feedforward reads the
-//    reference only, so the margins and the rotation-band |C·S| of fw v37/v38 are kept.
-// 0 (default): the fw v38 feedback-only path, bit-identical. The default build IS fw v38, so
-//    FW_VERSION stays 38; a build with 1 is a control-law change and needs its own FW_VERSION.
+// ── Drive reference feedforward (FFL-18 look-ahead feedforward, fw v39, WQ-008) ────────────────
+// 1 (default since fw v39; D-119 Feedforward Enable Policy, thesis D-612 Fw39 Shipped Law):
+//    motorControl() runs the Youla law through youlaController_DriveFF(): a reference SHAPER
+//    (FFL-18: a uniform cubic B-spline through the rate-limited setpoint frames k-2..k+2 of the
+//    33-byte look-ahead packet, positioned by a phase clock; then the tick rate limit
+//    DRIVE_FF_A_MAX, and the exact slope of the reference is its acceleration), a model-inverse
+//    FEEDFORWARD current added inside the controller clamp (driveControllerStepFF()), and a
+//    feedback error against the reference delayed by the estimator delay
+//    (driveFfErrorDelayTicks()). The feedback law, its coefficients and its loop transfer are
+//    unchanged: the feedforward reads the reference only, so the margins and the rotation-band
+//    |C·S| of the fw v38 law are kept. No State-98 key and no Pi toggle switch it.
+// 0: the fw v38 feedback-only path, bit-identical (the FF-off reference build of FF section 6.6
+//    steps 19-20). It stamps FW_VERSION_LOGGED = FW_VERSION + FW_VARIANT_FF_OFF (1039) in the BLG
+//    header and prints it at boot and in the 'S' dump, so its logs are never read as fw v39.
 // The runtime flag driveFfEnable is initialised from this macro (host tests set it directly).
-// Design record and simulation: controller_design_MIMO/drive_ff_study.py, docs/drive_ff_prototype.md.
+// Design record: docs/drive_ff_prototype.md (WQ-008 block), thesis FF_RIPPLE_FIRMWARE_HANDOFF.md 6.
 // Youla build only: the PI fallback ignores it.
 #ifndef USE_DRIVE_FEEDFORWARD
-#define USE_DRIVE_FEEDFORWARD 0
+#define USE_DRIVE_FEEDFORWARD 1
+#endif
+// DRIVE_FF_PROTOTYPE 1 selects the adc47c1 PROTOTYPE shaper (rate limit on the raw setpoint, then
+// the 20 ms DRIVE_FF_PROTO_TAU_REF_S filter) in place of FFL-18. A compile-time build option that
+// is never run (thesis D-612, D-552): it appears in no result and is kept only as the record of
+// the fw v38 prototype. Default 0 (FFL-18). Has an effect only with USE_DRIVE_FEEDFORWARD 1 (or a
+// test that sets driveFfEnable).
+#ifndef DRIVE_FF_PROTOTYPE
+#define DRIVE_FF_PROTOTYPE 0
+#endif
+// The version a build RECORDS (BLG header offset 18, boot banner, State-98 'S' dump). The shipped
+// build (USE_DRIVE_FEEDFORWARD 1) records FW_VERSION. The FF-off reference build of FF section 6.6
+// steps 19-20 records FW_VERSION + FW_VARIANT_FF_OFF (39 -> 1039), an identity distinct from fw
+// v39 ("give this build its own FW_VERSION") that can never collide with a real version number.
+// Wire packets are unchanged (telemetry v4 carries no version). docs/firmware-versions.md row 39.
+#define FW_VARIANT_FF_OFF 1000
+#if USE_DRIVE_FEEDFORWARD
+#define FW_VERSION_LOGGED FW_VERSION
+#else
+#define FW_VERSION_LOGGED (FW_VERSION + FW_VARIANT_FF_OFF)
 #endif
 
 // BENCH_TEST and USE_ETHERNET are independent flags, so it is possible to build "production
@@ -5850,6 +5910,9 @@ float youlaController_DriveFF(float v_sp, float v_meas);   // + reference shaper
 float driveFeedforwardCurrent(float v_ref, float a_ref);
 int   driveFfErrorDelayTicks(float v_ref);
 extern bool driveFfEnable;
+extern uint8_t driveFfLa_count;   // look-ahead receive state (UDP COMMUNICATION); cleared by
+extern bool    driveFfLa_seen;    // checkPiWatchdog() on a Pi timeout (WQ-008)
+extern bool    driveFfLa_laSeen;  // a valid 33-byte look-ahead packet since boot / the last timeout
 void  resetDriveControlState();
 float youlaController_Power(float setpoint, float alphaRaw, float rmin, float rmax);
 void setDroopMdac(float fc_gain, float bt_gain);
@@ -6594,7 +6657,8 @@ void logOpenForProfile(uint8_t typeMask) {
     // load and one header value could no longer describe a run.
     uint16_t kDroopMilli = (uint16_t)(K_DROOP * 1000.0f + 0.5f);   // droop-scale FLOOR, for the decoder
     memcpy(hdr + 16, &kDroopMilli, 2);
-    uint16_t fwVersion = FW_VERSION;  // which firmware produced this data (docs/firmware-versions.md)
+    uint16_t fwVersion = FW_VERSION_LOGGED;  // which firmware produced this data (docs/firmware-versions.md;
+                                             // FW_VERSION, or 1039 on the FF-off reference build)
     memcpy(hdr + 18, &fwVersion, 2);
 
     logResetBuffers();
@@ -6912,7 +6976,7 @@ void printSdStatus() {
 void setup() {
     Serial.begin(115200);
     Serial1.begin(115200);
-    Serial.print("[BOOT] DC balancer firmware v"); Serial.print(FW_VERSION);
+    Serial.print("[BOOT] DC balancer firmware v"); Serial.print(FW_VERSION_LOGGED);
     Serial.print(" (BENCH_TEST="); Serial.print(BENCH_TEST); Serial.println(")");
     Serial.print("[BOOT] FC_CHARGE_ALLOWED="); Serial.print(FC_CHARGE_ALLOWED);
     Serial.println(FC_CHARGE_ALLOWED ? "  (FC MAY charge the pack)"
@@ -7742,6 +7806,12 @@ void checkPiWatchdog() {
     if (mainState != 2 && mainState != 3) return;
     if (!pi_ever_connected) return;
     if (millis() - last_rx_ms > PI_TIMEOUT_MS) {
+        // WQ-008: drop the look-ahead with the link, so stale future setpoints can never be read
+        // after a link loss, and make the next packet a fresh first frame (driveFfLa_seen); the
+        // look-ahead latch (driveFfLa_laSeen) must be earned again by the new link.
+        driveFfLa_count  = 0;
+        driveFfLa_seen   = false;
+        driveFfLa_laSeen = false;
         triggerFault(FAULT_PI_TIMEOUT, ERR_PI_TIMEOUT);
         Serial.println("Pi timeout — entering error state");
     }
@@ -7775,8 +7845,10 @@ void checkPiWatchdog() {
 //    32   1   uint8    XOR of bytes 1-31 (sync and checksum byte excluded)
 //   22-byte packet: offset 21 is the XOR of bytes 1-20; it is read as a NEW frame without
 //   look-ahead (driveFfLa_frame += 1, driveFfLa_count = 0).
-// The driveFfLa_* fields are stored for WQ-008 Drive Feedforward Firmware; no control path reads
-// them in this revision.
+// The driveFfLa_* fields are read by the FFL-18 shaper in youlaController_DriveFF() (fw v39,
+// WQ-008). They are receive-side LINK state: resetDriveControlState() does not clear them (the
+// shaper seed reads driveFfLa_frame / driveFfLa_micros); checkPiWatchdog() clears driveFfLa_count,
+// driveFfLa_seen and driveFfLa_laSeen on a Pi timeout.
 #define PI_CMD_PROTOCOL_VERSION 2   // command side only: 1 = 22 B, 2 = 22 B + 33 B look-ahead
 constexpr int DRIVE_FF_LA_N  = 2;    // future setpoints per frame
 constexpr int PI_CMD_SIZE    = 22;   // command packet without look-ahead
@@ -7788,6 +7860,16 @@ float    driveFfLa_next[DRIVE_FF_LA_N] = {0};   // received future setpoints [m/
 uint8_t  driveFfLa_count  = 0;        // DRIVE_FF_LA_N when the last packet carried a valid look-ahead, else 0
 uint16_t driveFfLa_frame  = 0xFFFF;   // frame index of the present setpoint
 uint32_t driveFfLa_micros = 0;        // arrival time of the first packet of that frame [us]
+// WQ-008 (an extension of FF section 6.2): false at boot and after a Pi watchdog timeout. While it
+// is false the next command packet is ALWAYS a new frame that stamps driveFfLa_micros, so a first
+// 33-byte packet carrying frame 65535 (the boot value of driveFfLa_frame) is not read as a repeat
+// with arrival stamp 0.
+bool     driveFfLa_seen   = false;
+// WQ-008 (safety review MED-1): true once a 33-byte packet with a VALID look-ahead (N == 2, both
+// setpoints finite) has arrived since boot or since a Pi timeout. motorControl() runs FFL-18 only
+// on such a link, so a 22-byte-only stream keeps the fw v38 law (FINDING A at
+// driveFfPathSelected()). Cleared with driveFfLa_seen by checkPiWatchdog().
+bool     driveFfLa_laSeen = false;
 
 // Consumes and applies ONE queued Pi command datagram of PI_CMD_SIZE (22) or PI_CMD_LA_SIZE (33)
 // bytes. Split out of receiveCommands() in fw v21 so the drain loop can dispatch several datagrams
@@ -7866,12 +7948,16 @@ static void processPiCommandPacket(int len) {
             else ok = false;
         }
         driveFfLa_count = ok ? DRIVE_FF_LA_N : 0;
-        if (frame != driveFfLa_frame) { driveFfLa_frame = frame; driveFfLa_micros = micros(); }
+        if (ok) driveFfLa_laSeen = true;   // WQ-008: the link carries the look-ahead (latched)
+        if (!driveFfLa_seen || frame != driveFfLa_frame) {   // WQ-008: the first packet is always new
+            driveFfLa_frame = frame; driveFfLa_micros = micros();
+        }
     } else {
         driveFfLa_count = 0;
         driveFfLa_frame++;
         driveFfLa_micros = micros();
     }
+    driveFfLa_seen = true;
 
     last_rx_ms        = millis();
     pi_ever_connected = true;
@@ -12602,7 +12688,7 @@ void parseJLine(const char *line) {
 
 void printTestStatus() {
     Serial.println("=== State 98 Status ===");
-    Serial.print("FW_VERSION:         "); Serial.println(FW_VERSION);
+    Serial.print("FW_VERSION:         "); Serial.println(FW_VERSION_LOGGED);
     Serial.print("FC_REG_ENABLE:      "); Serial.println(digitalRead(FC_REG_ENABLE));
     Serial.print("BT_REG_ENABLE:      "); Serial.println(digitalRead(BT_REG_ENABLE));
     Serial.print("FC_BUS_ENABLE:      "); Serial.println(digitalRead(FC_BUS_ENABLE));
@@ -13493,6 +13579,59 @@ void commandMotorCurrentLimited(float amps, float absMax) {
 // hide any future in-cutoff logic behind a permanently-fresh reset.
 bool driveZeroCutActive = false;
 
+// ── FFL-18 path selection (WQ-008; a firmware extension of FF section 6.3) ───────────────────────
+// The FFL-18 shaper advances only on setpoint FRAMES of the Pi stream (driveFfLa_frame), and it
+// shapes a ramp smoothly only when those frames carry the look-ahead (FINDING A below). Every other
+// setpoint source runs the fw v38 FEEDBACK-ONLY law (youlaController_Drive()), exactly as a
+// USE_DRIVE_FEEDFORWARD 0 build does:
+//   * State 98 (mainState == 98): the 'V', 'D' and 'Y' writers set v_setpoint locally, and a Pi
+//     packet that still arrives must not make their profile a frame source;
+//   * no Pi packet since boot or since a Pi timeout (driveFfLa_seen false): e.g. a USE_ETHERNET 0
+//     bench build;
+//   * a Pi link that has sent no VALID 33-byte look-ahead packet since boot or since a Pi timeout
+//     (driveFfLa_laSeen false): a 22-byte-only bridge (its `lookahead` parameter False).
+// Predicate: driveFfEnable && driveFfLa_seen && driveFfLa_laSeen && mainState != 98. Once the link
+// has sent one valid look-ahead packet it stays latched, so a mixed stream (the D-551 live 22-byte
+// packets between 33-byte frames) keeps FFL-18 and its 22-byte frames take the D-533 fallback.
+// A local frame clock for the frame-less sources was rejected (orchestrator ruling, WQ-008).
+// FINDING A (no look-ahead on a RAMP): the 22-byte Pi packet is the model's D-533 fallback and
+// keeps the hold rule unchanged here (model-matching): its future frames hold the present
+// setpoint. For a setpoint STEP the limited frames ramp at a_max and the reference is smooth. For a
+// setpoint RAMP below a_max the held frames disagree with the next packet's frames, so at each new
+// frame the B-spline value moves by 5/6 of the frame increment; the tick rate limit spreads it
+// over a few ticks, and a_ref alternates between about a_max and about 0 at 50 Hz (an inertial
+// feedforward swing of up to about 9 A). The driveFfLa_laSeen latch keeps a 22-byte-only stream
+// (the deployed Pi bridge before its `lookahead` parameter is True) on the fw v38 law; a 22-byte
+// packet inside a latched 33-byte stream still takes the hold rule. fw v39 is to be flashed only
+// after the Pi sends the 33-byte look-ahead stream (WQ-008 owner-verifiable line; WQ-053).
+// PATH SWITCH: both laws step the SAME Hanus state (driveControllerStep(e) is
+// driveControllerStepFF(e, 0)), but their outputs differ by the feedforward current and their
+// errors by the shaped, delayed reference, so a switch of a RUNNING loop steps the command by
+// about i_ff (3.4 A at 1 m/s cruise), and a reset of a running loop drops its integrator. The path
+// IN USE (driveFfPathLast) therefore changes only where the drive loop is at rest or reset anyway:
+//   * resetDriveControlState() adopts the selected path (driveFfPathLast = driveFfPathSelected()).
+//     Its callers are the loop's restart points: the Idle->Run transition, haltMotorOutput()
+//     (the stop and State-98 exit paths), the zero-cutoff entry edge, the State-98 'A'
+//     and 'V' entry, and the encoder direction-sense flip (which resets the loop in any case);
+//   * inside the zero cutoff (|v_setpoint| < V_SP_ZERO_THRESH) the controller is held reset, so
+//     motorControl() adopts the selection on every cutoff tick.
+// A FEEDBACK -> FFL-18 change of the selection while the loop runs (State 2 on a 22-byte stream,
+// then the first valid 33-byte packet; or a first Pi packet while a bench build already runs the
+// loop) is DEFERRED: the loop keeps the fw v38 law until the next of those points (for a
+// drive cycle, the next stop below the cutoff).
+// An FFL-18 -> FEEDBACK change is applied at once, through resetDriveControlState(), because it
+// is reachable only with the loop at rest: the Pi watchdog clear latches ERR_PI_TIMEOUT in the
+// same call (State 99 commands 0 A and never calls motorControl()), and State 98 is entered from
+// Idle at 0 A with no velocity loop.
+bool driveFfPathLast = false;   // the path IN USE: true = FFL-18 (or the prototype FF); see above
+static inline bool driveFfPathSelected() {
+#if DRIVE_FF_PROTOTYPE
+    return driveFfEnable;                    // the prototype needs no frames (never run; D-612)
+#else
+    return driveFfEnable && driveFfLa_seen && driveFfLa_laSeen && mainState != 98;
+#endif
+}
+
 void motorControl() {
     // ── v_setpoint zero cutoff (fw v13, ML0144) ──────────────────────────────────────────────
     // Below V_SP_ZERO_THRESH the velocity loop is NOT run: 0 A is commanded and the controller is
@@ -13522,6 +13661,9 @@ void motorControl() {
         // integMax — turning the cutoff into a windup source instead of a reset.
         pi_motor_lastMicros = micros();
 #endif
+        // WQ-008: the controller is held reset inside the cutoff, so the path in use follows the
+        // selection here (a deferred FEEDBACK -> FFL-18 change takes effect at a stop).
+        driveFfPathLast = driveFfPathSelected();
         targetMotorTorque = 0.0f;
         commandMotorCurrent(0.0f);
         return;
@@ -13529,11 +13671,21 @@ void motorControl() {
     driveZeroCutActive = false;
 
 #if USE_YOULA_DRIVE_CONTROLLER
-    // Prototype: the shaped-reference + feedforward path when driveFfEnable is set. The zero
+    // FFL-18 (fw v39 default): the shaped-reference + feedforward path for the Pi frame stream. The zero
     // cutoff above stays keyed on the RAW v_setpoint, so a stop command still coasts at 0 A with
     // the controller (and the shaper, through resetDriveControlState()) held reset.
-    float i_cmd = driveFfEnable ? youlaController_DriveFF(v_setpoint, v_actual)
-                                : youlaController_Drive(v_setpoint - v_actual);
+    // WQ-008: FFL-18 only for the Pi frame stream; a path switch resets the shared controller
+    // state (see driveFfPathSelected() and the PATH SWITCH note above it).
+#if DRIVE_FF_PROTOTYPE
+    if (driveFfPathSelected() != driveFfPathLast) resetDriveControlState();   // adopts the path
+#else
+    // FFL-18 -> FEEDBACK at once (reachable only with the loop at rest, see above); a
+    // FEEDBACK -> FFL-18 change waits for the next reset or cutoff (driveFfPathLast unchanged).
+    if (driveFfPathLast && !driveFfPathSelected()) resetDriveControlState();   // adopts FEEDBACK
+#endif
+    const bool useFf = driveFfPathLast;
+    float i_cmd = useFf ? youlaController_DriveFF(v_setpoint, v_actual)
+                        : youlaController_Drive(v_setpoint - v_actual);
     // targetMotorTorque has no reader anywhere in the firmware today (it is not in the UDP
     // telemetry packet, not in the BLG record, and not printed by the status dumps) — its only
     // uses are this assignment, the zeroing in haltMotorOutput(), and the host tests' assertion
@@ -15554,7 +15706,10 @@ static_assert(MOTOR_CTRL_PERIOD_US == DRIVE_CTRL_TS_US,
               "the drive deadline grid must tick at the period the drive law was discretized at");
 float    driveCtrl_heldOut    = 0.0f;   // 0 A until the first update
 
-// Prototype feedforward state (see USE_DRIVE_FEEDFORWARD and youlaController_DriveFF()).
+// Feedforward state (see USE_DRIVE_FEEDFORWARD and youlaController_DriveFF()). The FFL-18 shaper
+// (fw v39, WQ-008) and the adc47c1 prototype (build option DRIVE_FF_PROTOTYPE) share every state
+// below up to driveFf_histIdx; the look-ahead frames and the phase clock after it are FFL-18 only
+// (declared in both builds, so the BLG v10 fields of WQ-005 can read them in either).
 bool  driveFfEnable  = (USE_DRIVE_FEEDFORWARD != 0);
 bool  driveFf_seeded = false;   // false => next shaper step seeds the shaper from v_actual
 float driveFf_vRl    = 0.0f;    // rate-limited setpoint [m/s]
@@ -15567,6 +15722,20 @@ float driveFf_iFF    = 0.0f;    // last feedforward current [A] (observability o
 // drive_controller_coeffs.h since WQ-007).
 float   driveFf_hist[DRIVE_FF_DELAY_MAX_TICKS + 1] = {0};
 uint8_t driveFf_histIdx = 0;    // slot of the most recent v_traj
+// FFL-18 look-ahead frames and phase clock (FF section 6.3, Table 4 rows "after 15224"; thesis
+// D-550, D-620, D-621). These are the states w, frame, x, inc and e of the phase source "clock" of
+// the thesis model drive_ff_step (local function phase_step). driveFf_x, driveFf_xInc and
+// driveFf_phErr are the bench phase-clock observables of FF section 6.6 step 13 (BLG v10, WQ-005).
+// NOTE: after a shaper step driveFf_x holds the position for the NEXT tick (after the increment);
+// the position the B-spline read on the last tick is driveFf_x - driveFf_xInc.
+float    driveFf_wPast2 = 0.0f;                 // limited frame k-2 [m/s]
+float    driveFf_wPast  = 0.0f;                 // limited frame k-1 [m/s]
+float    driveFf_w0     = 0.0f;                 // limited present frame k [m/s]
+float    driveFf_wNext[DRIVE_FF_LA_N] = {0};    // limited frames k+1, k+2 [m/s]
+uint16_t driveFf_frame  = 0;                    // frame index of driveFf_w0
+float    driveFf_x      = 0.0f;                 // B-spline position [frames], -1 to DRIVE_FF_X_HOLD
+float    driveFf_xInc   = 0.0f;                 // increment of driveFf_x per tick [frames]
+float    driveFf_phErr  = 0.0f;                 // phase error of the last new frame [frames]
 uint32_t driveCtrl_lastMicros = 0;   // micros() at the last controller step (observability only)
 uint32_t driveCtrl_lastSeq    = 0;   // driveTickSeq the controller last stepped on (the inner gate)
 
@@ -15586,7 +15755,7 @@ uint32_t driveCtrl_lastSeq    = 0;   // driveTickSeq the controller last stepped
 void resetDriveControlState() {
     driveControllerReset();             // Hanus state vector
     driveCtrl_heldOut    = 0.0f;
-    // Prototype feedforward: the shaper re-seeds from v_actual on its next step (bumpless from a
+    // Feedforward: the shaper re-seeds from v_actual on its next step (bumpless from a
     // coasting or flipped-encoder state), and the observability copies read 0.
     driveFf_seeded  = false;
     driveFf_vRl     = 0.0f;
@@ -15594,7 +15763,18 @@ void resetDriveControlState() {
     driveFf_aRef    = 0.0f;
     driveFf_vErrRef = 0.0f;
     driveFf_iFF     = 0.0f;
-    // driveFf_hist is refilled with the seed on the next step; no clear needed here.
+    // FFL-18 phase clock (WQ-008): the seed rewrites every frame and clock state on the next step
+    // (FF section 6.3 seed rule); the clock observables read 0 until then.
+    driveFf_x       = 0.0f;
+    driveFf_xInc    = 0.0f;
+    driveFf_phErr   = 0.0f;
+    // The look-ahead RECEIVE state (driveFfLa_*) is link state, not controller state, and is NOT
+    // cleared here: the seed reads driveFfLa_frame / driveFfLa_micros. It is cleared on a Pi
+    // watchdog timeout (checkPiWatchdog()).
+    // driveFf_hist and the frames are refilled with the seed on the next step; no clear needed.
+    // WQ-008: every caller restarts the drive loop, so the path in use adopts the selection here
+    // (the only place, besides the zero cutoff, where a FEEDBACK -> FFL-18 change takes effect).
+    driveFfPathLast = driveFfPathSelected();
     driveCtrl_lastSeq    = driveTickSeq - 1u;
     driveCtrl_lastMicros = micros() - (uint32_t)DRIVE_CTRL_TS_US;
 }
@@ -15609,7 +15789,7 @@ static inline bool driveCtrlTickDue() {
     return true;
 }
 
-// ── Drive reference feedforward (PROTOTYPE; see USE_DRIVE_FEEDFORWARD) ─────────────────────────
+// ── Drive reference feedforward (FFL-18, fw v39; see USE_DRIVE_FEEDFORWARD) ───────────────────
 // WQ-007: every DRIVE_FF_* constant below is GENERATED into drive_controller_coeffs.h by
 // controller_design_MIMO/synthesize_drive_siso.py (included at the top of this file through
 // drive_controller.h), so the feedforward model and the firmware cannot diverge. The plant
@@ -15634,23 +15814,36 @@ static inline bool driveCtrlTickDue() {
 // 2 m/s on purpose: in the study's S2 sweep it keeps the overshoot at 1.3 % with a lower
 // raw-setpoint error than the slower limits, and the Hanus term absorbs the part of the demand
 // the rail cuts off.
-// The rate-limited setpoint then passes a first-order filter (DRIVE_FF_TAU_REF_S), and the
+// FFL-18 (fw v39, WQ-008; FF section 6.4 Table 4 row 15285, thesis D-515, D-550, D-620):
+// The reference is a B-spline through the rate-limited setpoint frames (FFL-18): the Pi sends
+// the present setpoint and the next two, and the acceleration is the exact slope of the B-spline.
+// Its position comes from a phase clock that is re-synchronized slowly to the frame arrivals
+// (D-550). No filter: DRIVE_FF_TAU_REF_S is one controller period, emitted by the generator as
+// the expression of TS_S, so TS_S / DRIVE_FF_TAU_REF_S is exactly 1.0f (static_assert below).
+// Prototype (adc47c1, build option DRIVE_FF_PROTOTYPE 1, never run; thesis D-612):
+// The rate-limited setpoint then passes a first-order filter (DRIVE_FF_PROTO_TAU_REF_S), and the
 // feedforward acceleration is the EXACT slope of the filter output. Velocity and acceleration
 // are therefore one consistent trajectory: when the trajectory stops, its slope is already zero.
 // (The first prototype filtered only the slope; at the end of a deceleration ramp the slope then
 // decayed for ~40 ms after the reference had stopped and the feedforward kept braking, which
 // was the 11.7 % / 6.8 % deceleration overshoot - docs/drive_ff_prototype.md section 4.1.)
 // The filter also smooths the Pi's 50 Hz staircase; its cost is a 20 ms reference lag.
-// DRIVE_FF_A_MAX 2.0 m/s^2 (reference rate limit) and DRIVE_FF_TAU_REF_S 0.020 s (reference filter):
-// generated (WQ-007). FFL-18 sets the filter to one controller period with its shaper (WQ-008).
+// DRIVE_FF_A_MAX 2.0 m/s^2 (reference rate limit; FFL-18 applies it per frame and per tick),
+// DRIVE_FF_TAU_REF_S (one period) and DRIVE_FF_PROTO_TAU_REF_S 0.020 s: generated (WQ-007, WQ-008).
 // Coulomb sign smoothing: the F_C term ramps linearly over |v_ref| < V_EPS, so a reference that
 // reverses through zero does not step the feedforward by 2·F_C/K_F = 5.3 A.
 // DRIVE_FF_V_EPS 0.10 m/s: generated (WQ-007).
 static_assert(DRIVE_FF_GAIN >= 0.0f && DRIVE_FF_GAIN <= 1.5f, "feedforward gain out of range");
 static_assert(DRIVE_FF_A_MAX > 0.0f && DRIVE_FF_V_EPS > 0.0f,
               "shaper constants must be positive");
-static_assert(DRIVE_FF_TAU_REF_S >= DRIVE_CTRL_TS_US * 1e-6f,
-              "the reference filter must be at least one controller period (stable, no overshoot)");
+static_assert(DRIVE_FF_PROTO_TAU_REF_S >= DRIVE_CTRL_TS_US * 1e-6f,
+              "the prototype reference filter must be at least one controller period (stable, no overshoot)");
+static_assert((DRIVE_CTRL_TS_US * 1e-6f) / DRIVE_FF_TAU_REF_S == 1.0f,
+              "FFL-18: the reference filter is exactly one controller period, so it passes its input "
+              "(FF section 6.4 Table 4 row 15293)");
+static_assert(DRIVE_FF_LA_N == 2, "the B-spline reads the frames k-2 to k+2 (FF Table 4)");
+static_assert(DRIVE_FF_T_SP_S > 0.0f && DRIVE_FF_X_INC > 0.0f && DRIVE_FF_X_INC < 1.0f,
+              "the phase clock advances by less than one frame per tick");
 static_assert(DRIVE_FF_V_EPS > V_SP_ZERO_THRESH,
               "the Coulomb ramp must be wider than the zero cutoff");
 
@@ -15683,10 +15876,33 @@ int driveFfErrorDelayTicks(float v_ref) {
 // once per drive tick, whose mean period is exactly DRIVE_CTRL_TS_US (WQ-050), the TS_S below.
 // With a correct model the feedback error is close to zero along the trajectory, and the
 // feedback only corrects the model error and disturbances.
+//
+// FFL-18 (default, fw v39, WQ-008): the look-ahead block "0b" of FF section 6.4 turns the frame
+// buffer into the shaper input vIn; the rate limit, the slope, the history, the delayed feedback
+// reference, the feedforward current and the conditioned feedback step are unchanged (FF 6.4).
+// PHASE CLOCK STEP (orchestrator decision, WQ-008): driveFf_x advances by the FIXED driveFf_xInc
+// (DRIVE_FF_X_INC (1 + delta)) per drive tick, NOT by the measured elapsed time. The tick rate
+// limit (DRIVE_FF_A_MAX * TS_S), the slope a_ref = dv / TS_S and the delay-tick count all treat a
+// tick as exactly TS_S = 2 ms, and so does the Tustin drive law. Under WQ-050 the drive tick has a
+// mean of exactly 2000 us but individual intervals of 1136 / 2272 us; an x scaled by the measured
+// dt would move the B-spline by 0.568x or 1.136x of a nominal tick while a_ref still divides by
+// 2 ms, so a_ref (and the feedforward current) would jitter by about +/-43 % tick to tick. With the
+// fixed increment the reference is a smooth function of the tick count, consistent with the law;
+// the wall-clock phase error is at most about 0.06 frame and does not accumulate (the mean tick is
+// exact), well inside the D-623 bound of 0.5 frame, and the phase-clock correction absorbs any
+// residual drift. No shaper rate limit is dt-scaled either.
+// PROTOTYPE (DRIVE_FF_PROTOTYPE 1, adc47c1, never run; thesis D-612): vIn is the raw setpoint and
+// the filter is DRIVE_FF_PROTO_TAU_REF_S (20 ms) - the fw v38 prototype path unchanged.
 float youlaController_DriveFF(float v_sp, float v_meas) {
     if (driveCtrlTickDue()) {
         constexpr float TS_S = DRIVE_CTRL_TS_US * 1e-6f;
         constexpr int   HN   = DRIVE_FF_DELAY_MAX_TICKS + 1;
+#if !DRIVE_FF_PROTOTYPE
+        constexpr float DVF = DRIVE_FF_A_MAX * DRIVE_FF_T_SP_S;   // rate limit per frame [m/s]
+        // The time of this drive tick: driveCtrlTickDue() has just stamped driveCtrl_lastMicros
+        // with micros() (the `now` of FF section 6.4).
+        const uint32_t now = driveCtrl_lastMicros;
+#endif
         if (!driveFf_seeded) {
             // Bumpless: start the trajectory where the vehicle IS, at rest. After a reset (zero
             // cutoff, Idle->Run, an encoder flip) the vehicle may be coasting, and a reference
@@ -15697,14 +15913,88 @@ float youlaController_DriveFF(float v_sp, float v_meas) {
             for (int i = 0; i < HN; i++) driveFf_hist[i] = seed;
             driveFf_histIdx = 0;
             driveFf_seeded = true;
+#if !DRIVE_FF_PROTOTYPE
+            // FFL-18 seed (FF section 6.3 and Table 4 row "after 15347"): the frames start at the
+            // seed speed, the present frame moves at most one frame step DVF toward the setpoint,
+            // and the clock starts at the arrival phase of the present frame, held at
+            // DRIVE_FF_X_HOLD. Before any packet (driveFfLa_seen false, driveFfLa_micros 0) the
+            // arrival phase is (now - 0) / t_sp: a large but finite float (at most
+            // 4294967295 us * 1e-6 / 0.02 = 2.1e5 frames; a uint32_t always converts to a finite
+            // float), which clamps to X_HOLD, where the B-spline reads the held setpoint.
+            driveFf_wPast2 = seed;
+            driveFf_wPast  = seed;
+            driveFf_w0     = seed + constrain(v_sp - seed, -DVF, DVF);
+            driveFf_frame  = driveFfLa_frame;
+            driveFf_x      = fminf((float)(uint32_t)(now - driveFfLa_micros) * 1e-6f / DRIVE_FF_T_SP_S,
+                                   DRIVE_FF_X_HOLD);
+            driveFf_xInc   = DRIVE_FF_X_INC;
+            driveFf_phErr  = 0.0f;
+#endif
         }
+#if !DRIVE_FF_PROTOTYPE
+        // 0b. Look-ahead (FFL-18): the frames are rate-limited first, then the B-spline gives vIn.
+        //     Its position x is a phase clock, re-synchronized slowly to the frame arrivals (D-550).
+        //     Frame rules (FF section 6.3; thesis D-533 as amended by D-550, D-620, D-621):
+        //       d = 0 (no new frame, or a repeated index): the frames and the clock continue;
+        //       d = 1: a new frame; d = 2, 3: d - 1 frames lost, the frames shift by d;
+        //       d > 3 or backward (mod 65536): the frame buffer restarts at driveFf_vRef and the
+        //       clock restarts at the arrival phase with delta 0.
+        const float arr = (float)(uint32_t)(now - driveFfLa_micros) * 1e-6f / DRIVE_FF_T_SP_S;   // arrival phase
+        const uint16_t d = (uint16_t)(driveFfLa_frame - driveFf_frame);
+        if (d != 0) {   // a new frame; d - 1 frames were lost
+            float base;
+            if (d <= DRIVE_FF_LA_N + 1) {
+                const float w[5] = {driveFf_wPast2, driveFf_wPast, driveFf_w0, driveFf_wNext[0], driveFf_wNext[1]};
+                base = w[d + 1];             // the limited frame k + d - 1 that the last packets announced
+                driveFf_wPast2 = w[d];
+                driveFf_x -= (float)d;       // the read position does not move
+                driveFf_phErr = arr - driveFf_x;
+                driveFf_xInc = DRIVE_FF_X_INC * (1.0f + constrain(DRIVE_FF_CLK_GAIN * driveFf_phErr,
+                                                                  -DRIVE_FF_CLK_CAP, DRIVE_FF_CLK_CAP));
+            } else {   // larger gap or backward index: restart
+                base = driveFf_vRef;
+                driveFf_wPast2 = base;
+                driveFf_x = arr;
+                driveFf_phErr = 0.0f;
+                driveFf_xInc = DRIVE_FF_X_INC;
+            }
+            driveFf_wPast = base;
+            driveFf_w0 = base + constrain(v_sp - base, -DVF, DVF);
+            driveFf_frame = driveFfLa_frame;
+        }
+        driveFf_x = constrain(driveFf_x, -1.0f, DRIVE_FF_X_HOLD);
+        float w = driveFf_w0;
+        for (int j = 0; j < DRIVE_FF_LA_N; j++) {   // the future frames, limited in turn
+            const float nx = (driveFfLa_count == DRIVE_FF_LA_N) ? driveFfLa_next[j] : v_sp;   // no look-ahead: hold
+            w += constrain(nx - w, -DVF, DVF);
+            driveFf_wNext[j] = w;
+        }
+        float x = driveFf_x, q0, q1, q2, q3;
+        if (x < 0.0f) {          // a frame that arrived early: the segment k-2 to k+1
+            q0 = driveFf_wPast2; q1 = driveFf_wPast; q2 = driveFf_w0; q3 = driveFf_wNext[0]; x += 1.0f;
+        } else if (x < 1.0f) {   // the segment k-1 to k+2
+            q0 = driveFf_wPast; q1 = driveFf_w0; q2 = driveFf_wNext[0]; q3 = driveFf_wNext[1];
+        } else {                 // a late frame: the segment k to k+2 and the chord continuation
+            q0 = driveFf_w0; q1 = driveFf_wNext[0]; q2 = driveFf_wNext[1];
+            q3 = 2.0f * driveFf_wNext[1] - driveFf_wNext[0]; x -= 1.0f;
+        }
+        const float x2 = x * x, x3 = x2 * x, y = 1.0f - x;
+        const float vIn = (y * y * y * q0 + (3.0f * x3 - 6.0f * x2 + 4.0f) * q1
+                         + (-3.0f * x3 + 3.0f * x2 + 3.0f * x + 1.0f) * q2 + x3 * q3) / 6.0f;
+        driveFf_x += driveFf_xInc;   // the clock advances for the next tick (fixed step; see above)
+        constexpr float TAU_S = DRIVE_FF_TAU_REF_S;         // one period: the filter passes its input
+#else
+        const float vIn = v_sp;                             // the prototype shapes the raw setpoint
+        constexpr float TAU_S = DRIVE_FF_PROTO_TAU_REF_S;   // the adc47c1 20 ms filter
+#endif
         // 1. Rate limit.
-        float dv = v_sp - driveFf_vRl;
+        float dv = vIn - driveFf_vRl;
         const float dvMax = DRIVE_FF_A_MAX * TS_S;
         if (dv > dvMax) dv = dvMax; else if (dv < -dvMax) dv = -dvMax;
         driveFf_vRl += dv;
-        // 2. First-order filter; the acceleration is its exact discrete slope.
-        const float vNew = driveFf_vRef + (TS_S / DRIVE_FF_TAU_REF_S) * (driveFf_vRl - driveFf_vRef);
+        // 2. No filter (DRIVE_FF_TAU_REF_S = Ts); the acceleration is the exact discrete slope.
+        //    (Prototype: the first-order DRIVE_FF_PROTO_TAU_REF_S filter, same expression.)
+        const float vNew = driveFf_vRef + (TS_S / TAU_S) * (driveFf_vRl - driveFf_vRef);
         driveFf_aRef = (vNew - driveFf_vRef) / TS_S;
         driveFf_vRef = vNew;
         // 3. History, and the reference delayed by the estimator delay.

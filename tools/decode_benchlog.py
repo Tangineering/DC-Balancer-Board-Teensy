@@ -559,6 +559,28 @@ RECORD_INFO = {
         "csv_fields": CSV_FIELDS_V9, "csv_header": CSV_HEADER_V9},
 }
 
+# WQ-008 (fw v39): the FF-off reference build of the FFL-18 feedforward
+# (-DUSE_DRIVE_FEEDFORWARD=0) stamps FW_VERSION_LOGGED = FW_VERSION +
+# FW_VARIANT_FF_OFF (1039 for fw v39) at header offset 18, so its logs are
+# never read as the shipped build.  The firmware constant is mirrored here.
+FW_VARIANT_FF_OFF = 1000
+FW_VARIANT_FF_OFF_NAME = "USE_DRIVE_FEEDFORWARD 0"
+
+
+def fw_version_parts(fw_version):
+    """(base_version, variant) of a header fw_version.
+
+    base_version is the firmware FW_VERSION (fw_version % 1000 for a variant
+    build); variant is None for the shipped build and
+    FW_VARIANT_FF_OFF_NAME for the FF-off reference build (fw_version >=
+    FW_VARIANT_FF_OFF).  A pre-versioning (v1) log gives (None, None)."""
+    if fw_version is None:
+        return None, None
+    if fw_version >= FW_VARIANT_FF_OFF:
+        return fw_version % FW_VARIANT_FF_OFF, FW_VARIANT_FF_OFF_NAME
+    return fw_version, None
+
+
 # 30 s: longer than any profile's worst card-stall gap (ring = 1024 rec ~=
 # 1.0 s; longest profile is the 40 s Y), and 0.70% of the 2**32 wrap, so
 # random garbage is rejected.
@@ -584,6 +606,11 @@ class DecodeResult:
               "[decode_benchlog] " prefix.
     report_lines: every "[decode_benchlog] ..." line, in the exact order
                   the CLI prints them to stderr.
+    fw_base_version / fw_variant: fw_version_parts(header["fw_version"])
+                  (WQ-008): the firmware FW_VERSION and the build variant
+                  (None, or "USE_DRIVE_FEEDFORWARD 0" for a 1039-style
+                  FF-off log).  Kept outside `header` so the header dict
+                  is unchanged.
     csv_header: the CSV header line matching this file's version (v1/v2 ==
                 module-level CSV_HEADER, v3/v4 == CSV_HEADER_V3) -- always
                 use this rather than the module-level CSV_HEADER constant,
@@ -596,6 +623,8 @@ class DecodeResult:
     warnings: list = field(default_factory=list)
     report_lines: list = field(default_factory=list)
     csv_header: str = CSV_HEADER
+    fw_base_version: int = None
+    fw_variant: str = None
 
 
 def decode_blg(data):
@@ -813,6 +842,11 @@ def decode_blg(data):
         report_lines.append(f"[decode_benchlog] {w}")
 
     fw_str = "pre-versioning" if fw_version is None else str(fw_version)
+    fw_base, fw_variant = fw_version_parts(fw_version)
+    if fw_variant is not None:
+        # WQ-008: name the FF-off reference build; "fw_version=<n>" stays the
+        # first token, so a reader that parses fw_version=(\d+) is unaffected.
+        fw_str += f" (v{fw_base}, {fw_variant} variant)"
     banner = (
         f"[decode_benchlog] version={version} fw_version={fw_str} "
         f"profile_type={profile_type} "
@@ -872,7 +906,8 @@ def decode_blg(data):
     return DecodeResult(header=header, csv_rows=csv_rows,
                          records_read=records_read, trailer=trailer_dict,
                          warnings=warnings, report_lines=report_lines,
-                         csv_header=record_info["csv_header"])
+                         csv_header=record_info["csv_header"],
+                         fw_base_version=fw_base, fw_variant=fw_variant)
 
 
 def main():

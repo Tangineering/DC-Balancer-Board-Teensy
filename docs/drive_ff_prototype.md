@@ -656,3 +656,143 @@ The result has these limits:
 - The measurement assumes Ts = 2 ms. If WQ-050 Exact Drive Tick changes the drive-law cadence,
   the rounding errors of item 2 change and the commands of Section 9.1 must be run again.
   Item 1 does not depend on Ts.
+
+## 10. FFL-18 in fw v39 (WQ-008 Drive Feedforward Firmware)
+
+### 10.1 Scope and sources
+
+This section records the firmware implementation of the look-ahead shaper FFL-18 in fw v39
+(WQ-008 Drive Feedforward Firmware; D-131 Firmware Version Plan; thesis D-612 Fw39 Shipped Law).
+The source is thesis `modeling/docs/FF_RIPPLE_FIRMWARE_HANDOFF.md` sections 6.1 to 6.6, read at
+thesis `main` `1fdeaa81` (the file was last changed at `5b4fb9ae`). Section 6.2 was implemented
+earlier by WQ-052 Look-Ahead Command Packet. Sections 6.3 and 6.4 are implemented here. The bench
+steps of FF section 6.6 (steps 10 to 32) and the BLG v10 fields (WQ-005 BLG Version 10) are
+outside the scope of this section.
+
+### 10.2 Implementation
+
+`youlaController_DriveFF()` implements the look-ahead block "0b" of FF Table 4 between the seed
+and the tick rate limit. The block keeps the five limited frames k − 2 to k + 2 of Table 9
+(Section 8.3), reads the uniform cubic B-spline at the phase-clock position `driveFf_x`, and
+passes the result `vIn` to the tick rate limit in place of the raw setpoint. The frame rules,
+the seed and the phase clock are those of FF section 6.3 (thesis D-533 as amended by D-550,
+D-620 and D-621). The rate limit, the slope, the history, the delayed feedback reference, the
+feedforward current and the conditioned feedback step are unchanged (FF section 6.4). The time
+of the drive tick (`now` of FF section 6.4) is `driveCtrl_lastMicros`, which
+`driveCtrlTickDue()` stamps with `micros()` on the same call.
+
+`DRIVE_FF_TAU_REF_S` is one controller period. The generator emits it as the constant expression
+`DRIVE_CTRL_TS_US * 1e-6f`, which is the expression of the firmware constant `TS_S`. A
+`static_assert` in the firmware pins `TS_S / DRIVE_FF_TAU_REF_S == 1.0f`, so the filter passes
+its input to within one float32 unit in the last place (FF Table 4, row 15293). The generator
+emits the 20 ms filter of the prototype as `DRIVE_FF_PROTO_TAU_REF_S`. The generated headers
+`teensy_controller/drive_controller_coeffs.h` and `controller_design_MIMO/drive_siso_coeffs.h`
+are the only generated files that change; the metrics file and the replay vectors are
+byte-identical. `validate_drive_siso.py` passes 21 of 21 checks; check 7 now pins the expression
+of `DRIVE_FF_TAU_REF_S` and the value of `DRIVE_FF_PROTO_TAU_REF_S`.
+
+`USE_DRIVE_FEEDFORWARD` defaults to 1 (D-119 Feedforward Enable Policy). No State-98 key and no
+Pi field switch it. The prototype shaper of Sections 2 to 7 stays a compile-time build option that
+is never run (`DRIVE_FF_PROTOTYPE` 1; thesis D-612). With `USE_DRIVE_FEEDFORWARD` 0 the controller
+path is the fw v38 feedback-only path bit for bit: the drive replay-vector tests pass in that
+build. With `USE_DRIVE_FEEDFORWARD` 1, `motorControl()` takes the FFL-18 path only for the Pi
+frame stream (Section 10.4, item 3) and the fw v38 feedback-only path otherwise.
+
+### 10.3 Phase-clock step
+
+The phase clock advances by the fixed increment `driveFf_xInc` per drive tick, not by the
+measured elapsed time. The tick rate limit (`DRIVE_FF_A_MAX` · Ts), the slope a_ref = dv / Ts
+and the delay-tick count treat a tick as exactly Ts = 2 ms, and so does the Tustin drive law.
+Under WQ-050 Exact Drive Tick the mean drive tick is exactly 2000 µs, but the individual
+intervals are 1136 µs and 2272 µs at the measured loop. An x advanced by the measured interval
+would move the B-spline by 0.568 or 1.136 of a nominal tick while a_ref still divides by 2 ms,
+so a_ref and the feedforward current would vary by about ±43 % from tick to tick. With the fixed
+increment the reference is a smooth function of the tick count. The wall-clock phase error is at
+most about 0.06 frame and does not accumulate, because the mean tick is exact. This error is
+within the bound of 0.5 frame of thesis D-623, and the phase-clock correction removes any
+residual drift. No rate limit of the shaper is scaled by the measured interval. This choice
+matches the model, in which every tick is Ts.
+
+### 10.4 Firmware extensions
+
+The firmware build needs five extensions of the model (D-138 Feedforward Matches Modeling):
+
+1. **First-frame flag.** `driveFfLa_seen` is false at boot and after a Pi timeout. While it is
+   false, the next command packet is always a new frame and stamps `driveFfLa_micros`. Without the
+   flag, a first 33-byte packet with frame index 65535 (the boot value of `driveFfLa_frame`)
+   reads as a repeated frame with the arrival stamp 0.
+2. **Receive-state reset.** `resetDriveControlState()` does not clear the `driveFfLa_*` fields,
+   because the seed reads `driveFfLa_frame` and `driveFfLa_micros`. `checkPiWatchdog()` sets
+   `driveFfLa_count` to 0 and `driveFfLa_seen` and `driveFfLa_laSeen` to false when it latches
+   `ERR_PI_TIMEOUT`, so a
+   stale look-ahead is never read after a link loss. The same path serves a `HIL_SIM` build.
+3. **Path selection.** The shaper advances only on frames, and it shapes a ramp smoothly only
+   when the frames carry the look-ahead (Section 10.5). `motorControl()` therefore selects the
+   FFL-18 path only when `driveFfEnable && driveFfLa_seen && driveFfLa_laSeen && mainState != 98`
+   (`driveFfPathSelected()`), and otherwise runs the fw v38 feedback-only law
+   (`youlaController_Drive()`), as a build with `USE_DRIVE_FEEDFORWARD` 0 does. The
+   feedback-only cases are the State-98 writers `V`, `D` and `Y` (excluded even with a Pi stream,
+   because they set the setpoint locally), a session with no Pi packet since boot or since a Pi
+   timeout, and a Pi link that has sent no valid 33-byte look-ahead packet (`driveFfLa_laSeen`
+   false; for example a bridge with `lookahead` False). The latch `driveFfLa_laSeen` is set by
+   the first valid look-ahead packet and cleared only by a Pi timeout, so a mixed stream keeps
+   FFL-18. A local frame clock for the frame-less sources was rejected, because of the effect of
+   Section 10.5.
+4. **Deferred path switch.** Both laws step the same Hanus state (`driveControllerStep(e)` is
+   `driveControllerStepFF(e, 0)`), but their outputs differ by the feedforward current. A switch
+   of a running loop therefore steps the command by about i_ff (3.4 A at 1 m/s), and a reset of a
+   running loop drops its integrator. The path in use (`driveFfPathLast`) changes only where the
+   drive loop is at rest or reset in any case. `resetDriveControlState()` adopts the selected
+   path; its callers are the Idle-to-Run transition, `haltMotorOutput()` (the stop and State-98
+   exit paths), the entry edge of the zero cutoff, the State-98 `A` and `V` entry, and the encoder
+   direction-sense flip. Inside the zero cutoff the controller is held reset, and `motorControl()`
+   adopts the selection on every tick. A change from the feedback-only law to FFL-18 while the
+   loop runs is deferred to the next of these points: on a drive cycle, the next stop below
+   `V_SP_ZERO_THRESH`. It is reachable when a 22-byte stream drives State 2 and the first valid
+   33-byte packet arrives, or when a bench build runs the loop before the first Pi packet. A change
+   from FFL-18 to the feedback-only law is applied at once through `resetDriveControlState()`,
+   because it is reachable only with the loop at rest: a Pi timeout latches `ERR_PI_TIMEOUT` in the
+   same call (State 99 commands 0 A and does not run `motorControl()`), and State 98 is entered
+   from Idle at 0 A. Consequence for the Pi sender: a run that enters State 2 on a 22-byte packet
+   and never returns below `V_SP_ZERO_THRESH` stays on the feedback-only law for the whole run,
+   so the sender sends a valid 33-byte frame before the packet that requests Run, or starts the
+   cycle at standstill.
+5. **Build identity.** FF section 6.6 step 20 gives the reference build without the feedforward
+   its own version. The FF-off build (`-DUSE_DRIVE_FEEDFORWARD=0`) records `FW_VERSION_LOGGED` =
+   `FW_VERSION` + `FW_VARIANT_FF_OFF` = 1039 in the BLG header (offset 18), in the boot banner and
+   in the State-98 `S` dump. The shipped build records 39. The wire packets are unchanged.
+   `tools/decode_benchlog.py` prints such a log as
+   `fw_version=1039 (v39, USE_DRIVE_FEEDFORWARD 0 variant)` and returns `fw_base_version` 39 and
+   `fw_variant` "USE_DRIVE_FEEDFORWARD 0" on its `DecodeResult`.
+
+### 10.5 Fallback without look-ahead on a ramp
+
+The rule "no look-ahead: the future frames hold the present setpoint" (FF section 6.3) keeps the
+reference smooth for a step of the setpoint, because the limited frames then form a ramp at
+a_max. For a ramp of the setpoint below a_max, the held future frames are not consistent with the
+frames of the next packet. At each new frame the B-spline value then changes from the present
+frame value to that value plus 5/6 of the frame increment, and the tick rate limit spreads this
+change over several ticks. On a ramp the shaped reference therefore advances in rate-limited
+steps once per frame, and a_ref alternates between about a_max and about zero at 50 Hz. This
+analysis is derived from the B-spline weights; it is not measured on the bench. The WQ-004
+`--ff-lag` harness shows the effect: with frames without look-ahead, the inverse lag and the
+centroid lag of its ramps differ by up to 0.76 ms; with the look-ahead stream they agree to
+0.025 ms. The 22-byte packet is the fallback of thesis D-533, and fw v39 keeps its hold rule
+unchanged to match the model. A stream of 22-byte packets alone (the deployed Pi bridge before
+its parameter `lookahead` is True) runs the feedback-only law through the latch of Section 10.4,
+item 3. A 22-byte packet inside a 33-byte stream (the live command path of thesis D-551) still
+takes the hold rule, so a ramp in such packets gives these a_ref pulses. fw v39 is to be
+flashed only after the Pi sends the 33-byte stream (WQ-008 owner-verifiable line; WQ-053
+Look-Ahead Signal Table). The no-look-ahead run of FF section 6.6 step 29 is a step, so FF
+Table 5 does not contain this effect.
+
+### 10.6 Host tests
+
+The four firmware test targets pass after the change. The existing prototype-shaper tests are
+re-pinned to FFL-18 (`DRIVE_FF_TAU_REF_S` is one period; the tests supply 33-byte frames through
+the helper `test_ff_la_frame()`). Two checks cover the feedback-only fallback (no Pi packet;
+State 98 with a Pi stream). The fixture of the inverted-wiring flip test plays 33-byte frames on
+the feedforward path and uses a cruise of 1.2 m/s there, so that the shaped ramp still runs when
+the first detection window ends. The
+WQ-004 `--ff-lag` harness plays the 33-byte look-ahead stream from its profile. The host test of
+FF section 6.6 steps 5 to 9 (`test_drive_ff_lookahead_shaper`) is written separately.
