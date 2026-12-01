@@ -13,6 +13,12 @@ Also export CSVs while you're at it:
     python fchev_plot.py rosbag_2026-09-07_22-06-29 --csv
 
 Point it at either the bag folder or the .mcap file directly; both work.
+
+fault_flags: bags recorded from firmware before fw v39 (WQ-059 Latched Fault
+Telemetry) carry the LIVE word, so a run with only transient bits (UV_FC on a
+purge dip, OV_BUS, armed-dwell UV_BATT / UV_BUS) is not "clean" here although
+nothing latched. From fw v39 the telemetry word is 0 until a fault latches,
+then the latching cause bit | 0x8000; transients are on the Teensy SD log only.
 """
 
 import argparse

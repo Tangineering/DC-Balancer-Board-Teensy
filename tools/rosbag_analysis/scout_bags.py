@@ -10,6 +10,12 @@ charge_goal / mode / v_setpoint ranges, the switch-state bit occupancy, regen
 statistics (REGEN_ENABLE ticks, I_charge, V_rgn and V_chg while regen is open),
 faults and latched error codes.
 
+The fault column ORs the bag's fault_flags. Bags recorded from firmware before
+fw v39 (WQ-059 Latched Fault Telemetry) carry the LIVE word, so transient bits
+(UV_FC on a purge dip, OV_BUS, armed-dwell UV_BATT / UV_BUS) appear without a
+latch. From fw v39 the telemetry word is 0 until a fault latches, then the
+latching cause bit | 0x8000; transients are on the Teensy SD log only.
+
 Usage:
     python3 scout_bags.py ../../logs/rosbags/rosbag_*          # table
     python3 scout_bags.py BAG --cache /tmp/x --npz             # also write BAG.npz

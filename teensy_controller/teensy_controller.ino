@@ -68,6 +68,21 @@
  *   No control path reads any new state; telemetry v4, the HIL frames and the 22/33-byte command
  *   parse are unchanged. Decoder: tools/decode_benchlog.py (v10 columns appended at the END of the
  *   CSV row). Records: docs/firmware-versions.md row 39 (WQ-005 block), PLAN.md section 9g.
+ * fw v39 REV (WQ-059 Latched Fault Telemetry, 2026-11-30, PENDING FLASH; FW_VERSION stays 39,
+ *   D-131; D-142 Latched Fault Telemetry) - THE TELEMETRY fault_flags CARRIES ONLY THE LATCH.
+ *   New global faultFlagsLatched, set once in triggerFault()'s first-cause branch to
+ *   fault_bit | FAULT_ERROR and cleared with error_code (hilWarmReset()). sendTelemetry() packs
+ *   telemetryFaultFlags() (that word, with FAULT_ERROR forced in State 99) at offset 53 instead
+ *   of the live fault_flags, so the Pi reads 0 until a fault latches and then the latching cause
+ *   bit | 0x8000, constant until the latch clears. The transient indications (UV_FC on an H-20 purge dip, OV_BUS inside
+ *   its persistence window, the armed-dwell UV_BATT / UV_BUS) and any later cause ORed in after the
+ *   latch never reach the Pi; they stay in the live fault_flags, which the control and fault logic,
+ *   the BLG record, the HIL observation frame (offset 13) and the serial prints keep reading
+ *   unchanged. Signal-table S-11 (SAFE on any fault_flags bit) stays as written and now fires only
+ *   on a latched fault. Layout, length (58 B), checksum span and TELEMETRY_VERSION (v4) unchanged.
+ *   The 'S' dump and the State-99 1 Hz line print the telemetry word beside the live one.
+ *   Records: docs/firmware-versions.md row 39 (WQ-059 block), PLAN.md section 6b, signal table
+ *   references/FCHEV_Signal_Table_2026-11-30B.xlsx (docs/signal_table_changes_2026-11-30B.md).
  *
  * DRIVE REFERENCE FEEDFORWARD PROTOTYPE (2026-11-23, branch claude/drive-ff on fw v38; NOT A
  *   VERSION, default OFF). USE_DRIVE_FEEDFORWARD 1 adds a reference shaper (rate limit 2.0 m/s^2,
@@ -2257,7 +2272,8 @@ EthernetUDP Udp;
 // been continuously over-limit for OV_BUS_PERSIST_MS AND for at least OV_BUS_PERSIST_MIN_SAMPLES
 // consecutive loop ticks (the sample floor guards a stalled loop: two spikes bracketing a blocked
 // ≥10ms stretch must not read as "continuously over"). While over but not yet latched, the
-// FAULT_OV_BUS bit still shows in fault_flags/telemetry (truthful transient indication, no latch).
+// FAULT_OV_BUS bit still shows in fault_flags (truthful transient indication, no latch; since
+// WQ-059 on the BLG record and the HIL observation frame only, not in the Pi telemetry word).
 // A genuine sustained overvoltage latches ~10ms late — acceptable: the TPS61288 HW OVP (19V) is
 // the fast backstop. Note firmware structurally CANNOT see cut-release parks (an SCP-cut switch
 // isolates the ADC node from the parked boost output) — hardware (CSS, output caps) owns those.
@@ -2320,7 +2336,8 @@ EthernetUDP Udp;
 //     (fw v4 took 1.0–1.3 s). Requirement was ≤ 5 cycles.
 //   - WP0069 sparse transients (~19 ms total under-time in ≤2.3 ms excursions spread over
 //     208 ms): net ≈ 19 − 0.05·189 = 9.6 ms, below the 20 ms latch → correctly no latch, the
-//     transient counter and telemetry bit still report it.
+//     transient counter and the live fault_flags bit still report it (since WQ-059 the Pi
+//     telemetry word does not; the BLG record and the HIL observation frame do).
 //   - A CONTINUOUS collapse latches in 20 ms (was 10 ms). Accepted: the old 10 ms was evadable,
 //     and 20 ms is still ~2 orders of magnitude inside the observed 1.0–1.3 s endurance.
 // DEFERRED (fw v5): a SOURCE-RAIL undervoltage fault on V_batt (the rail feeding the LM1084 logic
@@ -4210,6 +4227,12 @@ uint32_t mpptHoldoffUntilMs  = 0;        // no readiness-driven release before t
 bool     chgBackoffActive    = false;    // FC_CHARGE held closed by the backoff layer
 uint32_t chgBackoffLowSince  = 0;        // millis() V_bus first went under the backoff level
 uint16_t fault_flags       = 0;        // bitmask of active fault conditions (see FAULT_* defines)
+// WQ-059 (D-142 Latched Fault Telemetry): the TELEMETRY fault word (offset 53). 0 while no fault is
+// latched; set ONCE by triggerFault()'s first-cause branch to the latching cause bit | FAULT_ERROR
+// and held until the latch clears (cleared beside error_code). Transient bits in fault_flags and
+// later causes ORed in after the latch never enter it. Nothing in the control or fault logic reads
+// it; only sendTelemetry() and two serial prints do.
+uint16_t faultFlagsLatched = 0;
 uint8_t  error_code        = ERR_NONE; // primary cause of State-99 entry — latches on first fault
 uint8_t  error_source_state = 0;       // mainState at time of first fault (for diagnosis)
 
@@ -7713,6 +7736,10 @@ void triggerFault(uint16_t fault_bit, ErrorCode_t err) {
     if (error_code == ERR_NONE) {  // latch first cause only
         error_code = err;
         error_source_state = (uint8_t)mainState;
+        // WQ-059: the telemetry word is the LATCHING cause alone. Transient bits already ORed into
+        // fault_flags earlier in this detectFaults() pass are not copied, and a later
+        // triggerFault() (error_code already set) does not change it.
+        faultFlagsLatched = (uint16_t)(fault_bit | FAULT_ERROR);
     }
     // Close any open bench log with the fault reason. FLAG-SET ONLY — no card I/O on the fault
     // path; logDrainTick() in loop() flushes and closes it during State 99. error_code is latched
@@ -8398,11 +8425,24 @@ void receiveCommands() {
  * 51     |  1    | charger_status (raw Ag105 Table 6 byte = ag105_status_raw; Pi decodes
  *        |       |   off / CC(bit6) / CV(bit5) / fault(GENSTAT 0x05–0x07))  [reinstated v4]
  * 52     |  1    | switch_state (bitmask: SW_FC_BUS|SW_BT_BUS|SW_MOT_PWR|SW_REGEN|SW_FC_CHARGE|SW_BT_SEQ)
- * 53     |  2    | fault_flags (uint16_t LE)
+ * 53     |  2    | fault_flags (uint16_t LE) - LATCHED faults only since WQ-059 (fw v39 rev):
+ *        |       |   faultFlagsLatched = 0 until a fault latches, then the latching cause bit |
+ *        |       |   0x8000 (FAULT_ERROR), constant until the latch clears. Transient bits live
+ *        |       |   on the BLG record and the HIL observation frame only.
  * 55     |  1    | error_code (ErrorCode_t; primary cause of State-99 entry)
  * 56     |  1    | error_source_state (mainState at time of first fault)
  * 57     |  1    | checksum (XOR of bytes 1–56)
  */
+// WQ-059 (D-142 Latched Fault Telemetry): the word sendTelemetry() packs at offset 53. The latched
+// word captured by triggerFault(), with FAULT_ERROR forced in State 99 (the same rule
+// detectFaults() applies to the live fault_flags). Never the live word: its transient bits stay on
+// the BLG record and the HIL observation frame. Also printed by the 'S' dump and the State-99 line.
+uint16_t telemetryFaultFlags() {
+    uint16_t w = faultFlagsLatched;
+    if (mainState == 99) w |= FAULT_ERROR;
+    return w;
+}
+
 void sendTelemetry() {
     if (!networkUp) return;   // UDP socket not initialized — calling Udp.* would hard-fault
     uint8_t packet[58];
@@ -8439,8 +8479,12 @@ void sendTelemetry() {
     // packet cannot drift apart. Value and offset are unchanged — byte-identical to v4 as shipped.
     packet[idx++] = readSwitchState();
 
-    // fault_flags as 2 bytes, little-endian
-    memcpy(&packet[idx], &fault_flags, 2); idx += 2;
+    // fault_flags as 2 bytes, little-endian. WQ-059 (D-142): the LATCHED word, not the live
+    // fault_flags, so a transient indication (purge-class UV_FC, OV_BUS persistence window,
+    // armed-dwell UV_BATT / UV_BUS) never trips the Pi's S-11 SAFE rule. In State 99 FAULT_ERROR
+    // is always present (the same rule detectFaults() applies to the live word).
+    uint16_t telemFaultFlags = telemetryFaultFlags();
+    memcpy(&packet[idx], &telemFaultFlags, 2); idx += 2;
     packet[idx++] = error_code;
     packet[idx++] = error_source_state;
 
@@ -8799,6 +8843,7 @@ void hilWarmReset() {
 
     // ── Fault / error latches ────────────────────────────────────────────────
     fault_flags        = 0;
+    faultFlagsLatched  = 0;   // WQ-059: the telemetry latch clears with error_code
     error_code         = ERR_NONE;
     error_source_state = 0;
     state99Phase       = 0;   // doState99()'s function-static phaseStart is re-stamped by case 0
@@ -9016,6 +9061,8 @@ void doState99() {
         Serial.print("[STATE 99] error_code=0x"); Serial.print(error_code, HEX);
         Serial.print(" (");                       Serial.print(errorCodeStr(error_code));
         Serial.print(")  fault_flags=0x");        Serial.print(fault_flags, HEX);
+        Serial.print(" (telemetry 0x");           Serial.print(telemetryFaultFlags(), HEX);
+        Serial.print(")");
         Serial.print("  from state ");            Serial.print(error_source_state);
 #if HIL_SIM
         // fw v23 S4: the recovery preconditions, on the SAME 1 Hz line that reports the latch.
@@ -13178,7 +13225,9 @@ void printTestStatus() {
     if (hilHaveFrame) Serial.print("  (INJECTED — not from the encoder above)");
 #endif
     Serial.println();
-    Serial.print("fault_flags=0x"); Serial.println(fault_flags, HEX);
+    Serial.print("fault_flags=0x"); Serial.print(fault_flags, HEX);
+    Serial.print("  (telemetry 0x"); Serial.print(telemetryFaultFlags(), HEX);   // WQ-059: latched word
+    Serial.println(")");
     Serial.print("error_code=0x");  Serial.print(error_code, HEX);
     Serial.print(" (");             Serial.print(errorCodeStr(error_code));
     Serial.println(")");

@@ -7,6 +7,10 @@ Run from the Analysis folder, after the CSVs have been exported:
 Saves, into ../../logs/rosbags/plots/:
     <bagname>.png   one 4-panel plot per run
     sweep_AB_compare.png   the two share traces stacked, for the write-up
+
+fault_flags: bags recorded from firmware before fw v39 (WQ-059 Latched Fault
+Telemetry) carry the LIVE word with transient bits; from fw v39 the telemetry
+word is 0 until a fault latches, then the latching cause bit | 0x8000.
 """
 import csv, os, sys
 

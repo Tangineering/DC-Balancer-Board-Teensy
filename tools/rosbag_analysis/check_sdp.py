@@ -11,6 +11,12 @@ Answers the four questions that matter for the first SDP run:
 
 Read-only. Does not touch fchev_plot.py.
 
+fault_flags (section 6): bags recorded from firmware before fw v39 (WQ-059
+Latched Fault Telemetry) carry the LIVE word, so transient bits (UV_FC on a
+purge dip, OV_BUS, armed-dwell UV_BATT / UV_BUS) count as "nonzero" without a
+latch. From fw v39 the telemetry word is 0 until a fault latches, then the
+latching cause bit | 0x8000; transients are on the Teensy SD log only.
+
 Usage:
     python3 check_sdp.py /path/to/rosbag_sdp_YYYY-MM-DD_HH-MM-SS
 """
