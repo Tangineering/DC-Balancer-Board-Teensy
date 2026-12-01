@@ -29,7 +29,7 @@ How to use it:
   owner. Rules in `work-queue-add`, "Field rules".
 
 ```yaml
-next_id: WQ-073
+next_id: WQ-075
 updated: 2026-12-01
 ```
 
@@ -42,9 +42,10 @@ updated: 2026-12-01
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-071 | HIL Warm Reset Look-Ahead | Clear the look-ahead latch in hilWarmReset() so a 22-byte leg never runs FFL-18 | P1 | S | claimed:round-20261201-1 | — | firmware |
+| WQ-074 | Share Loop Rate Counter | Count share-loop and main-loop executions so their rate is measurable without SD logging | P1 | S | queued | — | firmware |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
-| WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
+| WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | WQ-074 | bench |
 | WQ-003 | Feedforward HIL Legs | Run the HIL drive legs with the drive feedforward enabled | P1 | M | blocked:owner-machine | — | hil |
 | WQ-009 | Share Noise Bench Capture | Capture the 1 kHz share-noise BLG that settles the open noise questions | P2 | M | blocked:owner-machine | — | bench |
 | WQ-010 | Share Noise Firmware Actions | Implement the fw v37 noise-review firmware actions F1, F3, F4 and F7 | P2 | L | queued | WQ-009 | firmware |
@@ -54,6 +55,7 @@ updated: 2026-12-01
 | WQ-014 | Regen Node Diagnostics | Run the V_rgn node lab plan to locate the 0.85x sink | P2 | S | blocked:owner-machine | — | bench |
 | WQ-015 | Droop Block Measurement | Measure the AD5443/OPA197 droop block with a DMM | P2 | S | blocked:owner-machine | — | bench |
 | WQ-045 | HIL Purge Scenarios | Add HIL scenarios that cover purge behaviour combinations | P2 | M | queued | WQ-044 | hil |
+| WQ-073 | Look-Ahead Fallback Unlatch | Clear the FFL-18 look-ahead latch after a sustained 22-byte fall-back | P2 | M | queued | WQ-071 | firmware |
 | WQ-016 | Survivor Blanking Onset | Measure RT1987 conduction onset against the 30 ms survivor blanking | P3 | S | blocked:owner-machine | — | bench |
 | WQ-017 | Share Cut Latency Bench | Measure the share-staircase FC cut latency from a bench log | P3 | S | blocked:owner-machine | — | bench |
 | WQ-018 | Asymmetry Share Sweep | Run the open-loop share sweep above 0.60 A and re-test the +8.1 % residual | P3 | M | blocked:owner-machine | — | bench |
@@ -243,8 +245,8 @@ PENDING FLASH.
 ### WQ-049 Loop Period Measurement — Measure the loop and drive-tick periods on fw v39 from BLG v10 logs
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** S · **Track:** bench · **Env:** bench, hil-rig
-- **Added:** 2026-11-25 by orchestration session (thesis hand-off intake, D-127 Feedforward Handoff Go-Ahead; thesis FW-0) · **Updated:** 2026-11-25 by orchestration session (D-129 Loop Measurement On Fw39: the measurement runs on fw v39 from the WQ-055 Loop Period Tracking BLG fields; the State-98 readout is dropped; title changed from "Measure the loop and drive-tick periods on bench and HIL builds") · **Updated:** 2026-11-25 by orchestration session (D-132 Exact Tick In Fw39: verifies the fw v39 tick; depends on WQ-050; Q-25 Tick Verification Build open) · **Updated:** 2026-11-30 by orchestration session (WQ-050 Exact Drive Tick archived: the drive tick is a deadline grid in the main loop (`deadlineDue()`, no timer interrupt); expect a mean drive-tick period of exactly 2000 us with individual intervals of one or two loop passes (1136 / 2272 us at the measured loop); this item carries WQ-050's owner-verifiable line)
-- **Depends on:** — (WQ-005 archived) · **Blocks:** —
+- **Added:** 2026-11-25 by orchestration session (thesis hand-off intake, D-127 Feedforward Handoff Go-Ahead; thesis FW-0) · **Updated:** 2026-11-25 by orchestration session (D-129 Loop Measurement On Fw39: the measurement runs on fw v39 from the WQ-055 Loop Period Tracking BLG fields; the State-98 readout is dropped; title changed from "Measure the loop and drive-tick periods on bench and HIL builds") · **Updated:** 2026-11-25 by orchestration session (D-132 Exact Tick In Fw39: verifies the fw v39 tick; depends on WQ-050; Q-25 Tick Verification Build open) · **Updated:** 2026-11-30 by orchestration session (WQ-050 Exact Drive Tick archived: the drive tick is a deadline grid in the main loop (`deadlineDue()`, no timer interrupt); expect a mean drive-tick period of exactly 2000 us with individual intervals of one or two loop passes (1136 / 2272 us at the measured loop); this item carries WQ-050's owner-verifiable line) · **Updated:** 2026-12-01 by orchestration session (Ricky asked to measure whether the about 880 Hz share-loop rate changes with and without SD logging: add, per bench run, the share-loop rate (`powerBalance()` executions per second) with logging on (BLG record intervals) and with logging off (the WQ-074 Share Loop Rate Counter print); depends on WQ-074)
+- **Depends on:** WQ-074 · **Blocks:** —
 
 **Context.** The thesis hand-off plan (`C:\Life Ops\School\Thesis\Thesis\modeling\docs\FIRMWARE_HANDOFF_PLAN.md`
 section 2, thesis `bc4a299`) infers that the drive gate runs every approximately 2272 us on hardware, while every drive
@@ -1037,11 +1039,86 @@ outputs are committed; the cause is stated with the commit that introduced it.
 
 ---
 
+### WQ-073 Look-Ahead Fallback Unlatch — Clear the FFL-18 look-ahead latch after a sustained 22-byte fall-back
+
+- **Status:** queued · **Priority:** P2 · **Size:** M · **Track:** firmware · **Env:** any
+- **Added:** 2026-12-01 by orchestration session (D-146 Look-Ahead Fallback Latch, answering Q-31)
+- **Depends on:** WQ-071 · **Blocks:** —
+
+**Context.** In fw v39 a Pi link that has sent one valid 33-byte look-ahead packet keeps FFL-18 selected
+(`driveFfLa_laSeen`, set latched at `teensy_controller/teensy_controller.ino:8771`) until a State-2/3 Pi-watchdog timeout
+(`checkPiWatchdog()`, near 8616). If the Pi falls back to 22-byte packets mid-run, every frame takes the FINDING A hold
+rule (comment block near 14541): on a ramp a_ref alternates between about a_max and 0 at 50 Hz, an inertial feedforward
+swing of up to about 9 A. On the HIL rig the same mechanism railed the motor at 12 A at each frame edge and latched OC_FC
+on `ems-y-b30-v3` (`HIL Results/hil_report_20261130_225210`; WQ-062 Fw39 HIL Campaign, WQ-071 HIL Warm Reset Look-Ahead).
+D-146 Look-Ahead Fallback Latch rules how the vehicle firmware leaves that state.
+
+**Scope.**
+- Count consecutive 22-byte packets that each start a new setpoint frame (the frame rule of `processPiCommandPacket()`)
+  with no valid 33-byte packet between them; at 3, clear `driveFfLa_laSeen`. A valid 33-byte packet resets the count and
+  re-earns the latch. The D-551 mixed stream (22-byte packets between 33-byte frames) must never reach 3.
+- From the clear until the drive loop next resets (`resetDriveControlState()` callers and the zero cutoff in
+  `motorControl()`, near 14590), the FFL-18 path holds a_ref at 0 (no inertial feedforward). Work out with
+  `docs/drive_ff_prototype.md` sections 8-10 which FFL-18 quantity to hold so the reference stays continuous, and record
+  the choice. At that reset the existing path rule adopts `driveFfPathSelected()` (now false) and the fw v38 law runs.
+- Update the FFL-18 path-selection comment block (near 14525-14569): an FFL-18 -> FEEDBACK change becomes reachable with
+  the loop running, and is deferred to the next reset as described above.
+- Host tests: (1) a 33-byte ramp, then three frame-starting 22-byte packets, gives `driveFfLa_laSeen` false, a_ref 0 on
+  every following drive tick, no command step above the fw v38 law's own response, and the fw v38 law after the next zero
+  cutoff; (2) a D-551 mixed stream never clears the latch; (3) a 33-byte packet after the clear re-enables FFL-18 at the
+  next reset; (4) two frame-starting 22-byte packets followed by a 33-byte packet keep the latch.
+- Revision block in the ledger row of the build that carries it (`docs/firmware-versions.md`) and the `.ino` changelog;
+  do not change `FW_VERSION` unless the orchestrator says so.
+- Out of scope: the HIL warm reset (WQ-071 HIL Warm Reset Look-Ahead); the Pi bridge; the telemetry and command
+  layouts (unchanged).
+
+**Acceptance.** All four firmware targets pass with the new tests; Teensy 4.1 compiles with 0 warnings in both
+configurations; the 22-byte-only and 33-byte-only streams of the existing tests are bit-identical. Owner-verifiable: a HIL
+leg that drops to 22-byte packets mid-ramp (a new `lookahead-fallback` variant) shows no OC fault and no a_ref swing.
+
+**Verification.** Test counts, compile sizes; the HIL leg's `ff_bits` and motor-current trace.
+
+---
+
+### WQ-074 Share Loop Rate Counter — Count share-loop and main-loop executions so their rate is measurable without SD logging
+
+- **Status:** queued · **Priority:** P1 · **Size:** S · **Track:** firmware · **Env:** any
+- **Added:** 2026-12-01 by orchestration session (Ricky, chat 2026-12-01: "I want to measure whether the ~880Hz execution vs the 1kHz intended loop is changed with and without the SD card logging present")
+- **Depends on:** — · **Blocks:** WQ-049
+
+**Context.** The share loop runs through `powerBalanceGated()` (`teensy_controller/teensy_controller.ino:14669`), gated by
+`rateLimitDue()` with `POWER_BAL_PERIOD_US` 1000 (near 3948-3968). `rateLimitDue()` sets `last = now` on a fire, so the
+realized period is 1000 us rounded up to the next loop pass. On the vehicle the main loop takes about 1136 us per pass
+(noise review, about 875-884 Hz), so the share loop fires on every pass at about 880 Hz, not the 1 kHz the Youla share
+controller is designed for. That figure came from BLG logs, so it was taken with SD logging on; nothing measures the rate
+with logging off. On the HIL rig the loop runs about 3 us per pass, and the BLG v10 records of the WQ-068 card logs
+(HL0001.BLG, HL0002.BLG, same 1000 us `rateLimitDue()` gate) give 999.0 and 998.8 Hz with logging on, so HIL cannot answer
+the vehicle question.
+
+**Scope.**
+- Add u32 counters of main-loop passes and of `powerBalance()` executions (through `powerBalanceGated()`), and of
+  drive-law executions if `driveTickSeq` is not already u32, each with no effect on control.
+- Add a USB key usable in Idle and Run without stopping control that prints one short line: counts and `micros()` since
+  the previous print, and the derived loop, share and drive rates in Hz. Guard the print with `Serial.availableForWrite()`
+  like the existing streams; add the same figures to the State-98 'S' "Loop timing" section (near 13661).
+- Host tests for the counters and the rate arithmetic (including micros wrap); a test that the print never blocks.
+- Revision block in the ledger row of the build that carries it and the `.ino` changelog; no `FW_VERSION` change unless the
+  orchestrator says so; no telemetry, command or BLG layout change.
+- Out of scope: changing the share-loop scheduling (a deadline grid like WQ-050's, or a re-discretization of the share
+  controller at the measured rate is a decision for Ricky after the measurement); the measurement runs (WQ-049).
+
+**Acceptance.** All four firmware targets pass; Teensy 4.1 compiles with 0 warnings in both configurations; the key prints
+the three rates in Idle and Run on a host test.
+
+**Verification.** Test counts, compile sizes, a captured sample line from the host test.
+
+---
+
 ### WQ-071 HIL Warm Reset Look-Ahead — Clear the look-ahead latch in hilWarmReset() so a 22-byte leg never runs FFL-18
 
 - **Status:** claimed:round-20261201-1 · **Priority:** P1 · **Size:** S · **Track:** firmware · **Env:** any
 - **Added:** 2026-11-30 by orchestration session (round-20261130-5; WQ-062 Fw39 HIL Campaign Block C board-defect finding, report `HIL Results/hil_report_20261130_225210`)
-- **Depends on:** — · **Blocks:** —
+- **Depends on:** — · **Blocks:** WQ-073
 
 **Context.** On the HIL rig (fw v39 + WQ-068, `c24e4ca`), every 22-byte leg that ran after a look-ahead leg on the same boot
 ran FFL-18: all State-2 rows of the ten Block C legs show `ff_bits` 31 (FFL-18 path in use, look-ahead seen) although those
