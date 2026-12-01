@@ -94,7 +94,7 @@ bands, no frontier.
 
 | Run | Thesis use |
 |---|---|
-| `modeling/docs/HIL_POWER_SHARE_PROCEDURE.md`, the four profiles | 09R `tab:hil-power-share`; the procedure is written for fw v37 and must be re-pointed to fw v39 and 3.549 kg (a thesis-side edit) |
+| `modeling/docs/HIL_POWER_SHARE_PROCEDURE.md`, the four profiles | 09R `tab:hil-power-share`; retargeted to fw v39 and 3.549 kg by thesis modeling WQ-189 (thesis `main` `647526cc`); runs with `--lookahead off` |
 | Campaign I/II suite counts, undervoltage timing, MPC prediction errors | 09R `sec:hil-scenarios` / `sec:hil-ems` are "pending the owner's HIL reruns at 3.549 kg"; with the EMS not evaluated, decide with the writing session whether these paragraphs stay (re-run `ems-mpc` once) or are cut |
 
 ### 4.5 Thesis writing requirements (reply from the writing orchestration session, 2026-11-30)
@@ -151,8 +151,11 @@ entry, so JR `tab:hil-replay-groups` keeps its earlier counts or is cut by the w
   off`; battery Rs 0.030 Ohm (D-335); 15 s between runs. Output CSV + `.meta.json` + `.firmware.json`
   into the thesis `modeling/data/hil-logs/power-share/` (columns t, V_bus, I_fc, I_batt, state, switch,
   fault_flags, cmd_share_sp, fc_ceil, bt_ceil, optional error_code). Latched runs compared per D-297.
-  **Blocked on modeling** retargeting the procedure, profile JSON, `power_share_hil_params` and the
-  launcher from fw v37 to fw v39 (the modeling session is queuing it).
+  Ready since thesis modeling WQ-189 Power-Share HIL Fw39 Retarget (thesis `main` `647526cc`): the profiles
+  `modeling/data/hil-profiles/power-share-{low,typical,intermediate,max}.json` (format 2) run through
+  `run_power_share_hil.py` on fw v39 at `M_EFF` 3.54873559723 kg with `--lookahead off` (22-byte packets,
+  FFL-18 never latches); the launcher refuses another `--fw-version` or an `M_EFF` more than 1e-9 kg off;
+  never the FF-off build 1039; bands in `HIL_POWER_SHARE_PROCEDURE.md` section 7.
 - Validation only (bench, not HIL, until WQ-144): the FF section 6.6 steps 10-32 runs (FF on vs
   `USE_DRIVE_FEEDFORWARD 0`, `drop_every` 10, a 22-byte 2.0 to 1.2 m/s step) on BLG v10 at 500 Hz
   with `driveFf_vRef`, `driveFf_aRef`, `driveFf_vErrRef`, `driveFfLa_frame`, `driveFfLa_micros`,
@@ -182,8 +185,8 @@ entry, so JR `tab:hil-replay-groups` keeps its earlier counts or is cut by the w
    Fw40 FC Charging HIL Legs).
 4. Settled by the writing reply: the 09R MPC/SDP paragraphs stay; `ems-mpc` and the full plan re-run
    as firmware evidence, not as an EMS evaluation.
-5. Cross-repo dependency: the power-share replay (M3) waits on modeling retargeting its procedure to
-   fw v39; the fw v39 ripple prediction rows wait on modeling WQ-155.
+5. Cross-repo dependency: the power-share replay (M3) is retargeted to fw v39 (modeling WQ-189,
+   `647526cc`); the fw v39 ripple prediction rows wait on modeling WQ-155.
 6. Budget: blocks A to C are about 30 to 40 min of suite time; the FTP-75 legs add about 6 min each.
 
 ## 7. Leg classification (WQ-061 Fw39 HIL Suite Readiness)
