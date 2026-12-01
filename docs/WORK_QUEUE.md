@@ -41,7 +41,6 @@ updated: 2026-12-01
 | WQ-002 | Minority Share Bench Gates | Run the fw v28 share ladder and the CAL-6 dropout sweep on the bench | P1 | M | blocked:owner-machine | — | bench |
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
-| WQ-071 | HIL Warm Reset Look-Ahead | Clear the look-ahead latch in hilWarmReset() so a 22-byte leg never runs FFL-18 | P1 | S | claimed:round-20261201-1 | — | firmware |
 | WQ-074 | Share Loop Rate Counter | Count share-loop and main-loop executions so their rate is measurable without SD logging | P1 | S | claimed:round-20261201-1 | — | firmware |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
@@ -55,7 +54,7 @@ updated: 2026-12-01
 | WQ-014 | Regen Node Diagnostics | Run the V_rgn node lab plan to locate the 0.85x sink | P2 | S | blocked:owner-machine | — | bench |
 | WQ-015 | Droop Block Measurement | Measure the AD5443/OPA197 droop block with a DMM | P2 | S | blocked:owner-machine | — | bench |
 | WQ-045 | HIL Purge Scenarios | Add HIL scenarios that cover purge behaviour combinations | P2 | M | queued | WQ-044 | hil |
-| WQ-073 | Look-Ahead Fallback Unlatch | Clear the FFL-18 look-ahead latch after a sustained 22-byte fall-back | P2 | M | queued | WQ-071 | firmware |
+| WQ-073 | Look-Ahead Fallback Unlatch | Clear the FFL-18 look-ahead latch after a sustained 22-byte fall-back | P2 | M | queued | — | firmware |
 | WQ-016 | Survivor Blanking Onset | Measure RT1987 conduction onset against the 30 ms survivor blanking | P3 | S | blocked:owner-machine | — | bench |
 | WQ-017 | Share Cut Latency Bench | Measure the share-staircase FC cut latency from a bench log | P3 | S | blocked:owner-machine | — | bench |
 | WQ-018 | Asymmetry Share Sweep | Run the open-loop share sweep above 0.60 A and re-test the +8.1 % residual | P3 | M | blocked:owner-machine | — | bench |
@@ -1043,7 +1042,7 @@ outputs are committed; the cause is stated with the commit that introduced it.
 
 - **Status:** queued · **Priority:** P2 · **Size:** M · **Track:** firmware · **Env:** any
 - **Added:** 2026-12-01 by orchestration session (D-146 Look-Ahead Fallback Latch, answering Q-31)
-- **Depends on:** WQ-071 · **Blocks:** —
+- **Depends on:** — (WQ-071 archived) · **Blocks:** —
 
 **Context.** In fw v39 a Pi link that has sent one valid 33-byte look-ahead packet keeps FFL-18 selected
 (`driveFfLa_laSeen`, set latched at `teensy_controller/teensy_controller.ino:8771`) until a State-2/3 Pi-watchdog timeout
@@ -1114,40 +1113,6 @@ the three rates in Idle and Run on a host test.
 
 ---
 
-### WQ-071 HIL Warm Reset Look-Ahead — Clear the look-ahead latch in hilWarmReset() so a 22-byte leg never runs FFL-18
-
-- **Status:** claimed:round-20261201-1 · **Priority:** P1 · **Size:** S · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-30 by orchestration session (round-20261130-5; WQ-062 Fw39 HIL Campaign Block C board-defect finding, report `HIL Results/hil_report_20261130_225210`)
-- **Depends on:** — · **Blocks:** WQ-073
-
-**Context.** On the HIL rig (fw v39 + WQ-068, `c24e4ca`), every 22-byte leg that ran after a look-ahead leg on the same boot
-ran FFL-18: all State-2 rows of the ten Block C legs show `ff_bits` 31 (FFL-18 path in use, look-ahead seen) although those
-legs send only 22-byte packets, and `la_rx_count` stays frozen at the earlier legs' 4400. `driveFfLa_seen` /
-`driveFfLa_laSeen` are latched (`teensy_controller.ino` near 8771 and 8780) and cleared only in `checkPiWatchdog()`
-(near 8626), which runs only in States 2/3; `hilWarmReset()` resets no `driveFf*` state. With no look-ahead arriving, the
-FINDING A hold rule (near 14541) alternates a_ref at 50 Hz and rails the motor at 12 A for about 1.5 ms at each frame
-edge; on `ems-y-b30-v3` that pushed I_fc to 1.4609 A, over the single-sample `LIMIT_I_FC_MAX` 1.4 A, and latched OC_FC at
-16.023 s. The night's campaign worked around it by rebooting the board (re-upload of the same image) before the 22-byte
-legs. The vehicle-side question (FFL-18 latched after a mid-cruise fall-back to 22-byte packets) is Q-31 Look-Ahead
-Fallback Latch.
-
-**Scope.**
-- In `hilWarmReset()` (HIL_SIM only), clear the look-ahead link state a fresh boot has: `driveFfLa_seen`, `driveFfLa_laSeen`,
-  the look-ahead frame/count state the 33-byte receive path keeps, and the FFL-18 phase-clock state, exactly as the State-2/3
-  Pi-watchdog clear does (mirror it; one shared helper if that is cleaner). Do not change production behaviour.
-- Host test: a 33-byte stream, then a warm reset, then a 22-byte stream gives `driveFfPathSelected()` false and `ff_bits`
-  bit0 clear; and a 33-byte stream after the warm reset re-enables FFL-18.
-- Revision block in ledger row 39 (or the row of the next build) and the `.ino` changelog.
-- Out of scope: the production fall-back behaviour (Q-31); the HIL suite precondition (WQ-070 adds it).
-
-**Acceptance.** All four firmware targets pass with the new tests; Teensy 4.1 compiles with 0 warnings in both
-configurations. Owner-verifiable: flashing needs Ricky's approval; after it, a HIL session with a look-ahead leg followed
-by a 22-byte leg shows `ff_bits` bit0 clear on the second leg.
-
-**Verification.** Test counts, compile sizes; after the flash, the `ff_path_clean` check on a mixed-order run.
-
----
-
 ### WQ-064 Feedforward Bench Verification — Flash fw v39 and run the FF section 6.6 bench checks
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** bench · **Env:** bench
@@ -1185,6 +1150,7 @@ hold; the ripple and ramp criteria of section 6.6 are recorded against the FF-of
 Ideas noted but not yet turned into items (an exploratory session may
 promote one with `work-queue-add`):
 
+- **Look-Ahead Clear Comment Sweep** (2026-12-01, from WQ-071): four older `.ino` comments (the extern near `driveFfLa_laSeen`, the WQ-052 block, `resetDriveControlState()`, the FFL-18 header) name only `checkPiWatchdog()` as the look-ahead clear site; add `hilWarmReset()` / `clearPiLookAheadLink()`.
 - **Partner CSV Subfolder Lookup** (2026-12-01, from WQ-072 and WQ-068): `_partner_csv()` in `tools/run_hil_suite.py` looks for the SD-logging A/B partner in the same directory, but `hil_report_analysis` moves each CSV into `scenario_<leg>_hifi/`, so re-scoring an analysed report folder reports the A/B as not measured. The same depth limit hits `tools/hil_sd_log.py card --results "HIL Results"` (`iter_logged_legs()` globs two levels): both card files of WQ-068 reported NO MATCH until `--results` named each report folder.
 - **DP Replay Floor H-20** (2026-12-01, from WQ-062): re-derive the `ems-dp-replay` `signal_dp_fc_current_railed` 0.95 A floor from the H-20 DP table (the board reads 0.8820 A, identical to campaign II; the H-20 table commands a 0.625 rail).
 - **Phase-Aware Step Settle** (2026-12-01, from WQ-062): `drive-ripple-force-ff` `ripple_step_settle` FAILs because `predict_step()` starts the 1x force ripple at phase 0 (board fly_theta 2.735 rad at the step); make the prediction phase-aware or score a one-revolution-averaged settle (1.256 s).

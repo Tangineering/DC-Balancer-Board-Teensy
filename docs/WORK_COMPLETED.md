@@ -35,6 +35,26 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-071 HIL Warm Reset Look-Ahead — Clear the look-ahead latch in hilWarmReset() so a 22-byte leg never runs FFL-18
+
+- **Closed:** 2026-12-01 · **Outcome:** done
+- **Executed by:** execution agent on Opus; orchestrator review, flash and HIL verification on Opus · **Round:** round-20261201-1
+- **Commits / PR:** e36145f, merged in ee602a2
+
+**What was done.** `teensy_controller/teensy_controller.ino`: the new helper `clearPiLookAheadLink()` holds the three stores `checkPiWatchdog()` made inline (`driveFfLa_count` 0, `driveFfLa_seen` / `driveFfLa_laSeen` false); the watchdog calls it unchanged, and `hilWarmReset()` (HIL_SIM only) calls it just before `haltMotorOutput()`, whose `resetDriveControlState()` then resets the FFL-18 phase clock and shaper and adopts FEEDBACK (`driveFfPathLast` false, `ff_bits` bit0 clear from State 0 on). `test/test_main.cpp`: HIL group `test_wq71_warm_reset_clears_lookahead_link` (16 checks). Revision blocks in ledger row 39 and the `.ino` changelog; `FW_VERSION` stays 39.
+
+**Why.** WQ-062 Fw39 HIL Campaign Block C: every 22-byte leg after a look-ahead leg on the same boot ran FFL-18 on the FINDING A hold rule, which railed the motor at each 20 ms frame edge and latched OC_FC on `ems-y-b30-v3` (`HIL Results/hil_report_20261130_225210`); the campaign rebooted the board between leg groups to avoid it.
+
+**Deviations.** None. Agent note: four older `.ino` comments still name only `checkPiWatchdog()` as the look-ahead clear site (none says "only"); left for a comment sweep.
+
+**Verification.** Agent: run_tests 6290, run_tests_bench 732, run_tests_hil 6572 (+16), run_tests_encoder 51, all 0 failed and 0 warnings; mutation (call removed) gives 9 failures, all WQ-071 checks. Orchestrator on main after the merge: the same four counts from fresh scratch binaries; Teensy 4.1 HIL compile code 337176, data 112096, RAM1 variables 69732, RAM2 188576, 0 warnings (bench configuration per agent: code 320728, 0 warnings). Flashed on the HIL Teensy 2026-12-01 with Ricky's approval ("You can flash it"); the board booted to the State-0 HIL wait. Mixed-order run on one boot: `drive-ripple-meas-ff` (33-byte, `hil_report_20261201_091154`) PASS, then `ems-y-b30-v3` and `drive-ripple-meas` (22-byte, `hil_report_20261201_091303`): `ff_path_clean` 0 of 40702 and 0 of 58148 State-2 frames with `ff_bits` bit0; `ems-y-b30-v3` PASS with no faults (it latched OC_FC before the fix). `drive-ripple-meas` FAILed only `substep_resolution` (host ODE coarse on 0.142 % of ticks, threshold 0.1 %, while a firmware build ran on the same PC): a simulator-host artefact; its ripple 1x [0.654/0.637/0.599/0.566] A and `law: repo OK`.
+
+**Follow-ups.** Look-Ahead Clear Comment Sweep (parking lot). WQ-073 Look-Ahead Fallback Unlatch no longer waits on this item.
+
+---
+
+---
+
 ### WQ-068 Feedforward Measurement Logging — Log and observe the fw v39 feedforward in Run, on the bench and on HIL
 
 - **Closed:** 2026-12-01 · **Outcome:** done
