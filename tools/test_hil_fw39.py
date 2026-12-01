@@ -434,9 +434,26 @@ def test_lookahead_cadence_is_exactly_50_hz_on_wall_ticks():
     tl = [(0.0, {"mode_cmd": hil.MODE_HYBRID, "v_setpoint": 1.0})]
     n = _count_frames(hil.PiCommander(tl, lookahead=True), 20.0)
     assert abs(n - 1000) <= 1
-    # the 22-byte stream keeps its historical re-arm-from-now cadence
+    # WQ-066: the 22-byte stream is on the same grid
     n22 = _count_frames(hil.PiCommander(tl), 20.0)
-    assert n22 >= 900
+    assert abs(n22 - 1000) <= 1
+
+
+def test_22_byte_cadence_reanchors_after_a_gap():
+    """WQ-066: the 22-byte stream re-anchors after a gap (stall / comm-loss)
+    without a catch-up burst, like the look-ahead stream."""
+    tl = [(0.0, {"mode_cmd": hil.MODE_HYBRID})]
+    cmd = hil.PiCommander(tl)
+    times = []
+    for k in range(3000):
+        t = k * 0.001 + 0.00037
+        if 1.0 <= t < 2.0:
+            continue
+        if cmd.tick(t) is not None:
+            times.append(t)
+    gaps = [b - a for a, b in zip(times, times[1:])]
+    assert sum(g > 0.5 for g in gaps) == 1
+    assert min(gaps) >= 0.0189
 
 
 def test_lookahead_cadence_reanchors_after_a_gap():

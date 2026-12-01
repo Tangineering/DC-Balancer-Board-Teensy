@@ -3352,8 +3352,9 @@ class PiCommander:
         # accumulate a backlog to burst out later.
         self.mute_after = None if mute_after is None else float(mute_after)
         # ── Look-ahead frame send (WQ-060, command protocol 2) ───────────────
-        # lookahead False (the default) keeps the 22-byte stream byte-identical:
-        # none of the state below is read on that path.  With it True, each due
+        # lookahead False (the default) sends the 22-byte packet and reads none
+        # of the state below (since WQ-066 both streams share the 20 ms
+        # deadline grid in tick()).  With it True, each due
         # tick is one 20 ms FRAME and sends one 33-byte packet
         # (pack_pi_command_la): N = 2, the commander's own frame index (starts
         # at 0, +1 per frame, modulo 65536; distinct from `counter`, which
@@ -3445,23 +3446,21 @@ class PiCommander:
                                    "(allowed: %s)"
                                    % (k, ", ".join(sorted(POLICY_ALLOWED_FIELDS))))
                 self.state[k] = v
-        if self.lookahead:
-            # WQ-061: THE LOOK-AHEAD FRAME CADENCE IS A DEADLINE GRID. `t` is
-            # wall-clock time sampled at the ~1 kHz host tick, so re-arming
-            # from `t` (the 22-byte path below) adds each tick's phase residual
-            # to every period: measured 48.6-48.7 frames/s (20.55 ms) on the
-            # offline host plant, 2.7 % slow against the t_sp = 20 ms the
-            # firmware's phase clock assumes (DRIVE_FF_T_SP_S), which is more
-            # than half its +/- 5 % correction range. The Pi bridge sends one
-            # packet per /drive_cycle frame on a 50 Hz timer (thesis D-546 /
-            # D-547), so the look-ahead stream advances by exactly one period
-            # per frame and re-anchors only when a whole period late (a stall
-            # or a comm-loss gap). The 22-byte stream keeps its historical
-            # re-arm-from-now cadence so every existing leg is byte-identical.
-            self.next_tx += self.period
-            if self.next_tx <= t:
-                self.next_tx = t + self.period
-        else:
+        # WQ-061 / WQ-066: THE COMMAND CADENCE IS A DEADLINE GRID, for both
+        # the 33-byte look-ahead stream (WQ-061) and the 22-byte stream
+        # (WQ-066). `t` is wall-clock time sampled at the ~1 kHz host tick, so
+        # re-arming from `t` (the pre-WQ-066 22-byte rule, next_tx = t +
+        # period) adds each tick's phase residual to every period: measured
+        # 48.6-48.7 frames/s (20.55 ms) on the offline host plant, 2.7 % slow
+        # against the t_sp = 20 ms the firmware's phase clock assumes
+        # (DRIVE_FF_T_SP_S) and the 50 Hz the Pi bridge sends on its timer
+        # (thesis D-546 / D-547). The stream advances by exactly one period
+        # per packet and re-anchors only when a whole period late (a stall or
+        # a comm-loss gap), so it never bursts to catch up. WQ-066 moved the
+        # 22-byte stream onto this grid: every 22-byte leg's command instants
+        # moved (packet content and held-field semantics are unchanged).
+        self.next_tx += self.period
+        if self.next_tx <= t:
             self.next_tx = t + self.period
         self.counter = (self.counter + 1) & 0xFFFF
         if self.lookahead:

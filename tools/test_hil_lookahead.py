@@ -34,9 +34,13 @@ TL = [(0.0, {"mode_cmd": 4}), (3.0, {"mode_cmd": 0, "v_setpoint": 1.2}),
       (7.0, {"charge_goal": 1.0})]
 
 # CAPTURED CONSTANT: the 22-byte stream of PiCommander(TL, mute_after=10.0)
-# over 0..12 s at 1 kHz, from tools/hil_plant_sim.py at main acd67a6 (before
-# WQ-060).  499 packets.  The default-off stream must never move.
-DEFAULT_OFF_STREAM = (499, "342502dc7f61d6d31426c2531a9f3ef57e10def02877bdbdedee44adc2e9fb4d")
+# over 0..12 s at 1 kHz.  RE-PINNED by WQ-066 Pi Command Cadence Grid (D-136):
+# the 22-byte stream moved onto the 20 ms deadline grid, so it sends one packet
+# per 20 ms grid point up to the 10 s mute (500 packets, 0.00 .. 9.98 s).  The
+# pre-WQ-066 re-arm-from-now value, captured at main acd67a6 (before WQ-060),
+# was (499, "342502dc7f61d6d31426c2531a9f3ef57e10def02877bdbdedee44adc2e9fb4d").
+# The look-ahead option must never move the default-off stream.
+DEFAULT_OFF_STREAM = (500, "8ee7cb9207cfaa3ac580895d30345addf6cf343bb4626d380e45fcfb5178b7b3")
 
 
 def _stream(cmd, t_end_ms=12000):
@@ -175,17 +179,16 @@ def test_explicit_off_stream_is_byte_identical_to_captured_constant():
 
 
 def test_lookahead_keeps_cadence_and_mute_instants():
-    """WQ-061: the look-ahead stream sends on a 20 ms deadline grid (one frame
-    per period, as the Pi bridge's 50 Hz timer), the 22-byte stream keeps its
-    re-arm-from-now cadence. Both stop at the mute; the look-ahead packets
+    """WQ-061 / WQ-066: both streams send on a 20 ms deadline grid (one frame
+    per period, as the Pi bridge's 50 Hz timer). Both stop at the mute; the look-ahead packets
     are all 33 bytes, and their bytes 7-20 (setpoints, mode, droop) equal the
     22-byte packet the same commander state would send."""
     off = _stream(hil.PiCommander(TL, mute_after=10.0))
     on = _stream(hil.PiCommander(TL, mute_after=10.0, lookahead=True))
     assert all(len(p) == 33 for _, p in on)
-    for t, _ in on:
+    for t, _ in on + off:
         assert abs(t - round(t / 0.02) * 0.02) <= 0.0011, t
-    assert len(on) >= len(off)
+    assert len(on) == len(off)                   # WQ-066: one grid
     assert max(t for t, _ in on) < 10.0          # nothing after the mute
     assert max(t for t, _ in off) < 10.0
     # same commanded content at the same commander state
