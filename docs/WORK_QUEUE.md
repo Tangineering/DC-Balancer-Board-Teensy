@@ -45,7 +45,6 @@ updated: 2026-12-01
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
-| WQ-003 | Feedforward HIL Legs | Run the HIL drive legs with the drive feedforward enabled | P1 | M | blocked:owner-machine | — | hil |
 | WQ-009 | Share Noise Bench Capture | Capture the 1 kHz share-noise BLG that settles the open noise questions | P2 | M | blocked:owner-machine | — | bench |
 | WQ-010 | Share Noise Firmware Actions | Implement the fw v37 noise-review firmware actions F1, F3, F4 and F7 | P2 | L | queued | WQ-009 | firmware |
 | WQ-011 | Telemetry Protocol V5 | Add fw_version, loop-rate and boxcar fields as telemetry protocol v5 | P2 | L | queued | — | firmware |
@@ -329,47 +328,6 @@ ruled that it defines the charger fields of BLG v10 (D-118 BLG Version 10 Conten
   limits.
 
 **Verification.** Run the `test`, `self-review` and `pinmap-audit` skills; record the commit and test counts.
-
----
-
-### WQ-003 Feedforward HIL Legs — Run the HIL drive legs with the drive feedforward enabled
-
-- **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** hil · **Env:** hil-rig
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-1) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119) · **Updated:** 2026-11-30 by orchestration session (D-141 HIL Campaign Goals Fw39: the hold no longer applies; this item runs as block B of WQ-062 Fw39 HIL Campaign, with the 33-byte frame send from WQ-060 HIL Look-Ahead Frame Send and the fw v39 expectations from WQ-061; the drive stimuli stay identical to fw v37 and the bench) · **Updated:** 2026-11-30 by orchestration session (WQ-008 archived: fw v39 runs FFL-18 only after a valid 33-byte frame (`--lookahead on`, WQ-060); a 22-byte HIL stream runs the fw v38 law, so the feedforward-off comparison can be the same image with `--lookahead off`) · **Updated:** 2026-11-30 by orchestration session (depends on WQ-068 Feedforward Measurement Logging, D-145) · **Updated:** 2026-12-01 by orchestration session (WQ-062 ran block B on fw v39 + WQ-068 with one image, FF off on 22-byte packets and FF on with `--lookahead on`: ems-drive-cycle, drive-ripple-meas, drive-ripple-force and ems-ftp75-smooth in `HIL Results/hil_report_20261130_235401` (FF off) and `hil_report_20261201_000559` (FF on); figures in `docs/HANDOFF_HIL_FW39_20261201.md` sections 4.1-4.3 and 4.9. Remaining: ems-y-b30-v1 and pi-silence with FF on, and the `docs/drive_ff_prototype.md` section 6 record)
-- **Depends on:** — (WQ-068 archived) · **Blocks:** —
-
-**Context.** Commit `adc47c1` (merged in `68ca745`, 2026-11-23) added a 2-DOF drive reference feedforward on top of
-fw v38 behind `USE_DRIVE_FEEDFORWARD`, default OFF (`teensy_controller/teensy_controller.ino:4390`), so the default
-build is fw v38 bit for bit. The simulation on the nominal plant predicts a step overshoot of at most 1.3 % (fw v38
-8.9-22.5 %), a UDDS 50 Hz RMS speed error of 0.0024 m/s (fw v38 0.0050) and a braking peak of -6.3 A (fw v38 -12 A).
-Nothing was measured on the HIL rig or the bench (`docs/drive_ff_prototype.md` section 6, "Not done: HIL campaign,
-bench run, flash"). Section 4.6 of that note predicts that the 1x ripple current is unchanged by the feedforward. These
-drive legs are not part of the held EMS campaign program (Q-01 HIL Campaign Hold); the 2026-11-04 drive-ripple run
-took place under the hold. The legs run after the feedforward firmware is implemented (D-119 Feedforward Enable
-Policy). **Updated 2026-11-25 (thesis hand-off intake, D-127):** the feedforward under test is now FFL-18, which
-needs the HIL `PiCommander` to send one 33-byte frame per 20 ms with look-ahead (`FIRMWARE_HANDOFF_PLAN.md` FW-6, in
-the parking lot until thesis WQ-144 HIL PiCommander Frame Send writes its procedure); the two images compare
-FFL-18 on and off, and the prototype figures above are superseded as the prediction.
-
-**Scope.**
-- Build two HIL images (`HIL_SIM 1`, `USE_ETHERNET 1`) of the WQ-008 Drive Feedforward Firmware build: with
-  `USE_DRIVE_FEEDFORWARD 0` and with `1`.
-- Run `ems-drive-cycle`, `ems-y-b30-v1`, `drive-ripple-meas`, `drive-ripple-force` and `pi-silence` on both images
-  (`docs/HIL_USER_MANUAL.md` section 5, "Running a subset").
-- Compare the drive-ripple 1x currents, the step overshoot and the Run-window RMS speed error (v_actual - cmd_v_sp,
-  State 2, t >= 2 s, as in the CLAUDE.md addendum of 2026-11-04) between the two images.
-- Record the result in `docs/drive_ff_prototype.md` section 6 and close its section 7 item 5.
-- Out of scope: changing the feedforward default (D-119 Feedforward Enable Policy); suite band re-pins for the step
-  region (record the new figures only).
-
-**Acceptance.**
-- Agent-verifiable: `docs/drive_ff_prototype.md` states, per leg, both images' 1x currents, step overshoot and RMS
-  speed error, with the report folder names.
-- Owner-verifiable: the two HIL runs completed on the rig; the ripple-leg 1x currents of the two images agree within
-  the suite's +/-15 % lock-in band; the step overshoot with the feature ON is below the fw v38 figure.
-
-**Verification.** Run the `hil-agent-analysis` skill on the two report folders; cite the folder names in the completion
-entry.
 
 ---
 

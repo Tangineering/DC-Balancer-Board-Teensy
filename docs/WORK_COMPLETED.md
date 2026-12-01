@@ -35,6 +35,26 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-003 Feedforward HIL Legs — Run the HIL drive legs with the drive feedforward enabled
+
+- **Closed:** 2026-12-01 · **Outcome:** done-with-deviations
+- **Executed by:** orchestration session on Opus (HIL runs and record); block B of WQ-062 by the HIL campaign session on Opus · **Round:** round-20261201-1
+- **Commits / PR:** a54a556
+
+**What was done.** The five drive legs ran on fw v39 with FFL-18 off (22-byte stream) and on (33-byte look-ahead): ems-drive-cycle, drive-ripple-meas and drive-ripple-force in WQ-062 block B (`HIL Results/hil_report_20261130_235401` / `hil_report_20261201_000559`), ems-y-b30-v1 off in `hil_report_20261130_230538`, pi-silence off in `hil_report_20261130_223358`, and both on in `hil_report_20261201_093332` (board image main `0103b6f`, flashed 2026-12-01). The figures are recorded in `docs/drive_ff_prototype.md` section 11, and section 7 item 5 is closed.
+
+**Why.** The FFL-18 feedforward had no HIL measurement against the fw v38 law; the thesis W1-W4 rows need the comparison.
+
+**Deviations.** One image with two command streams instead of two `USE_DRIVE_FEEDFORWARD` images: on fw v39 the 22-byte stream selects the fw v38 law, so the FF-off runs exercise the same law (recorded in the item's 2026-11-30 Updated line and in section 11.3). The hil-agent-analysis skill was not re-run on the two new folders; the figures come from the suite report and a direct CSV computation.
+
+**Verification.** State-2 `ff_bits` 22 on every FF-off tick and 31 on every FF-on tick of the two new legs. 1x lock-in within 0.5 % between paths (band +/-15 %). Step overshoot FF on 1.62 % / 1.65 % / 1.22 % against FF off 8.55 % / 9.02 % / 12.55 % (meas / force / pi-silence), below the fw v38 figure on every step leg. RMS speed error ems-drive-cycle 0.010568 -> 0.005165 m/s; ems-y-b30-v1 0.043317 -> 0.036778 m/s. Both new legs PASS; pi-silence latches PI_TIMEOUT by design.
+
+**Follow-ups.** None.
+
+---
+
+---
+
 ### WQ-074 Share Loop Rate Counter — Count share-loop and main-loop executions so their rate is measurable without SD logging
 
 - **Closed:** 2026-12-01 · **Outcome:** done-with-deviations
