@@ -2109,7 +2109,7 @@ To run the suite with the look-ahead forced on or off, add `--lookahead on` or `
 
 ### WQ-065 Fw39 Pending Check Wiring: the PENDING checks
 
-A `--plan fw39` run reports `fw39_drive_tick_wq055`, `fw39_ff_phase_error` and `fw39_lookahead_rx_rate` as PASS with a detail that starts "PENDING (not scored)". No operator action scores them: the fw v39 firmware writes the SD bench log only in State 98, so a BLG v10 log of a Run leg does not exist. The `drive_tick` and `lookahead_rate` checks remain the HIL proxies. `docs/HIL_SCENARIOS.md` section 12.8 records the finding.
+Since WQ-068 Feedforward Measurement Logging (Section 9) the three checks are scored from the 65-byte observation frame; the paragraph below still applies to a board that sends the 18-byte frame. A `--plan fw39` run reports `fw39_drive_tick_wq055`, `fw39_ff_phase_error` and `fw39_lookahead_rx_rate` as PASS with a detail that starts "PENDING (not scored)". No operator action scores them: the fw v39 firmware writes the SD bench log only in State 98, so a BLG v10 log of a Run leg does not exist. The `drive_tick` and `lookahead_rate` checks remain the HIL proxies. `docs/HIL_SCENARIOS.md` section 12.8 records the finding.
 
 ### 8.5 The 22-byte command cadence (WQ-066)
 
@@ -2124,3 +2124,39 @@ The effect on a leg is as follows:
 - An EMS strategy is called on each due tick, so it is now evaluated 50 times per second.
 
 An offline host-plant run of `ems-drive-cycle` (look-ahead off, no board attached) measured 2900 packets over 57.98 s, that is 50.000 packets per second, with packet intervals from 19.1 to 20.8 ms. `tools/test_hil_lookahead.py` pins the re-captured 22-byte digest (500 packets over 0 to 12 s with a mute at 10 s; before WQ-066, 499 packets).
+
+## 9. SD-card Run logs on HIL runs (WQ-068)
+
+### 9.1 Purpose
+
+A HIL leg can record the board's own 1 kHz BLG v10 log of the whole Run, FFL-18 included, on the HIL Teensy's micro-SD card. The board writes an `HLnnnn.BLG` file. The file name and a 32-bit run tag in the file header correlate the file with the report folder and the leg, in both directions. Logging is observation only: the injection stream and the command stream are the same with and without it. `docs/HIL_MODE.md` gives the control frame, the observation-frame fields and the firmware rules.
+
+### 9.2 Procedure
+
+1. Insert a FAT32 or exFAT micro-SD card into the HIL Teensy before power-on. The firmware probes the card once, in `setup()`.
+2. Flash the committed HIL build (`HIL_SIM 1`, `USE_ETHERNET 1`) of fw v39 with the WQ-068 revision. The simulator prints `observation frame: 65 bytes` at the first frame.
+3. To log one leg, add `--sd-log on` to `tools\hil_plant_sim.py`. To log every scenario leg of a suite run, add `--sd-log on` to `tools\run_hil_suite.py`. The default `--sd-log scenario` logs only the legs whose scenario sets `sd_log` (`sd-log-ab-meas-ff`).
+4. Read the console. The simulator prints `sd-log: HLnnnn.BLG open (tag 0x..., open N ms)` before Run entry and `sd-log: HLnnnn.BLG closed, R records, D dropped, finish M ms` after Run exit.
+5. After the run, switch off the HIL Teensy and remove the card. Copy the `.BLG` files to a folder on the host.
+6. Map the card to the report legs: `.venv_hil\Scripts\python.exe tools\hil_sd_log.py card <card folder> --results "HIL Results"`.
+7. Map one report leg to its file: `.venv_hil\Scripts\python.exe tools\hil_sd_log.py leg "HIL Results\hil_report_<ts>" <leg> --card <card folder>`.
+8. Decode a file: `.venv_hil\Scripts\python.exe tools\decode_benchlog.py <card folder>\HLnnnn.BLG -o out.csv`. The banner line ends with `run_log=HL run_tag=0x...`.
+
+NOTE: Do not pull the card while the board is powered and a Run log is open. The trailer and the truncate run only at the close, so a file without them decodes with a "no trailer" warning and carries the 32 MB pre-allocation.
+
+### 9.3 Names and correlation
+
+The run tag is the CRC-32 of the text `<report folder name>/<leg>` (for example `hil_report_20261201_101500/sd-log-ab-meas-ff`); a CRC of 0 is replaced by 1. `hil_plant_sim.sd_log_run_tag()` computes it from the folder of the `--csv` path and the scenario name, so a stand-alone run without `--csv` uses the current folder name. The leg's CSV meta sidecar records:
+
+- `config.sd_log`: `enabled`, `source` (cli, scenario or default), `tag`, `tag_hex` and `label`;
+- `results.sd_log`: `blg_name`, `file_idx`, `phase` (closed, open, error or unsupported), `error`, the arm and close counts, the record and drop counts, and the open and finish durations.
+
+The file index `nnnn` is the board's card-wide counter (one counter for every BLG prefix on the card), so it repeats across cards. `tools/hil_sd_log.py` therefore matches by the tag in the header, never by the index alone.
+
+### 9.4 What the simulator does
+
+`SdLogController` (in `tools/hil_plant_sim.py`) sends the arm frame every 100 ms while the board is in State 0 or 1, until the observation frame shows the log active with this run's tag. The firmware opens the file only in Idle. After the board returns from Run to Idle, the controller waits 0.5 s and sends the close frame every 100 ms until the frame shows the file finished. A leg that ends while the log is still open sends one close frame at the end. The board then defers the close to Run exit, and the dead link at the end of the leg latches `ERR_HIL_STALE`, whose fault close finishes the file (close reason `fault` in place of `disarm`). A board that sends the 18-byte frame cannot log; the controller records `unsupported` and sends nothing.
+
+### 9.5 The logging A/B pair
+
+`sd-log-ab-meas-ff` is `drive-ripple-meas-ff` with the Run log on. The two legs have the same stimulus and the same command stream. The suite's `sd_log_ab_loop_timing` check (on `sd-log-ab-meas-ff`) compares the two legs' frame-measured State-2 statistics after the first second of Run: the mean and maximum loop period and the mean drive-tick period. It reports the differences, and it scores the drive tick with logging on against 2000 us +/- 2 %. `sd_log_opened` checks that the board opened the file. Both legs are in the `fw39` plan; run them in the same report folder (the check reads the partner's CSV from the folder).

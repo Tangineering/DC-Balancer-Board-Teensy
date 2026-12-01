@@ -179,6 +179,7 @@ from hil_plant_sim import (                                        # noqa: E402
     DRIVE_RIPPLE_STEP, drive_ripple_analysis_windows,
     # WQ-061 Fw39 HIL Suite Readiness: the fw v39 legs' stimulus geometry.
     DRIVE_RIPPLE_FF_SCENARIOS, EXACT_TICK_WINDOW, LOOKAHEAD_FALLBACK_WINDOW,
+    SD_LOG_AB_SCENARIO, SD_LOG_AB_PARTNER, OBS_EXT_FIELDS, FF_BIT_PATH_FFL18,
     LOOKAHEAD_FALLBACK_RAMP, SHARE_STEP_HOLD, SHARE_STEP_T, SHARE_STEP_V,
     SHARE_STEP_FROM, SHARE_STEP_TO, PURGE_DIP_T, PURGE_DIP_S, PURGE_DIP_V,
     M_EFF as PLANT_M_EFF, B_EFF as PLANT_B_EFF, K_F as PLANT_K_F,
@@ -649,6 +650,9 @@ FW39_LEG_CLASS = {
     "drive-ripple-force-ff": (FW39, "ripple and step, FF on (thesis W4)"),
     "ems-drive-cycle": (FW39, "58 s cycle, FF off (thesis W3)"),
     "ems-drive-cycle-ff": (FW39, "58 s cycle, FF on (thesis W4)"),
+    "sd-log-ab-meas-ff": (FW39, "SD-logging A/B with drive-ripple-meas-ff: "
+                                "loop period and drive tick with the Run log "
+                                "on (WQ-068)"),
     # Block C: simple EMS strategies, and the full-plan EMS legs (W6, W7)
     "ems-sdp": (FW39, "sdp-v6; `charge_path_never_opens` already expects no "
                       "FC charge"),
@@ -8367,7 +8371,14 @@ FW39_DRIVE_TICK_TOL = 0.02        # +/- 2 % (40 us) on the mean
 FW39_LA_RATE_HZ = 50.0            # PiCommander.PI_CMD_HZ, thesis D-545 t_sp 20 ms
 FW39_LA_RATE_TOL = 0.01
 
-# The three checks that need firmware fields no HIL frame carries today.
+# The three checks that need firmware fields the pre-WQ-068 frame lacks.
+#
+# WQ-068 Feedforward Measurement Logging (fw v39 revision): the 65-byte
+# observation frame carries the fields, so judge_fw39() SCORES each record
+# below from the frame tail (scan_fw39()'s `frame` block) and keeps it PENDING
+# only when the board sends the 18-byte frame (or the CSV predates the tail
+# columns). The WQ-065 route finding below stays as the record of why the
+# BLG was no route before WQ-068; a Run log (HLnnnn.BLG) now also exists.
 #
 # WQ-065 Fw39 Pending Check Wiring (route finding): a BLG v10 log CANNOT score
 # these on a fw v39 leg. teensy_controller.ino calls logSampleTick() only from
@@ -8381,9 +8392,9 @@ FW39_LA_RATE_TOL = 0.01
 # State-2 log path under HIL_SIM plus a card fetch) carries the fields: a
 # firmware/HIL-frame change raised as its own queue item.
 _FW39_PENDING_ROUTE = (
-    " [WQ-065 finding: BLG v10 is no route on a Run leg; the firmware samples "
-    "the SD log only in State 98 (logSampleTick() inside doState98()) and "
-    "FFL-18 is off in State 98; a firmware or HIL-frame change is needed]")
+    " [WQ-068: scored from the 65-byte observation frame; PENDING only when "
+    "the board sends the pre-WQ-068 18-byte frame, which carries none of "
+    "these fields]")
 _FW39_PENDING_WQ055 = {
     "name": "fw39_drive_tick_wq055",
     "needs": ("the WQ-055 loop-timing fields (driveTickOnExecute() mean "
@@ -8415,6 +8426,26 @@ for _n in ("drive-ripple-meas-ff", "drive-ripple-force-ff"):
         "lookahead_rate": _fw39_la_spec(),
         "pending": [_FW39_PENDING_PHASE, _FW39_PENDING_LA_RX]}
 del _n
+
+# WQ-068: the SD-logging A/B pair. `sd-log-ab-meas-ff` is drive-ripple-meas-ff
+# with the board's HIL Run log on (hil_plant_sim.SD_LOG_AB_SCENARIO), so it
+# carries the partner's ripple expectation unchanged (same stimulus, same
+# predictions) plus the `sd_log_ab` comparison, which reads the partner's CSV
+# from the same report folder. The scored bound is the WQ-050 drive tick with
+# logging ON (FW39_DRIVE_TICK_US +/- FW39_DRIVE_TICK_TOL); the loop-period
+# difference is REPORTED (no bound: nothing on record says what it should be).
+FAULT_EXPECTATIONS[SD_LOG_AB_SCENARIO] = _drive_ripple_expectation(
+    "meas", name=SD_LOG_AB_SCENARIO)
+FAULT_EXPECTATIONS[SD_LOG_AB_SCENARIO]["source"] += (
+    "; WQ-068 SD-logging A/B with %s (the Run log on)" % SD_LOG_AB_PARTNER)
+FAULT_EXPECTATIONS[SD_LOG_AB_SCENARIO]["fw39"] = {
+    "lookahead_rate": _fw39_la_spec(),
+    "pending": [_FW39_PENDING_PHASE, _FW39_PENDING_LA_RX],
+    "sd_log_ab": {"partner": SD_LOG_AB_PARTNER,
+                  "settle_s": 1.0,
+                  "nominal_us": FW39_DRIVE_TICK_US,
+                  "tol_frac": FW39_DRIVE_TICK_TOL},
+}
 
 FAULT_EXPECTATIONS["ems-drive-cycle-ff"] = {
     "source": ("WQ-061: the ems-drive-cycle stimulus with the 33-byte "
@@ -11866,6 +11897,16 @@ def build_plan(args):
             _la = getattr(args, "lookahead", "scenario")
             if _la in ("on", "off") and not getattr(args, "pi_live", False):
                 argv += ["--lookahead", _la]
+            # -- WQ-068: SD RUN LOG ON THE BOARD -------------------------------
+            # "scenario" (the default) passes nothing, so each child resolves
+            # its own scenario key `sd_log` (absent = off) and every existing
+            # command line is unchanged; "on" / "off" force it on every
+            # scenario leg. The child derives the run tag from this report
+            # folder and the leg name and records it with the BLG name in its
+            # sidecar (`config.sd_log`, `results.sd_log`).
+            _sdl = getattr(args, "sd_log", "scenario")
+            if _sdl in ("on", "off"):
+                argv += ["--sd-log", _sdl]
             plan.append({
                 "kind": "scenario", "name": name, "mode": mode,
                 "electrical_required": need,
@@ -14964,6 +15005,315 @@ def judge_drive_ripple(spec, m):
     return checks, notes
 
 
+# ═════════════════════════════════════════════════════════════════════════════
+# WQ-068 Feedforward Measurement Logging: the 65-byte frame's tail, scored.
+#
+# _scan_obs_tail() reads the tail columns hil_plant_sim appends to every CSV
+# (hil_plant_sim.OBS_EXT_FIELDS; blank on a pre-WQ-068 board). The CSV holds one
+# row per HOST tick and repeats the last frame on a tick without a new one, so
+# every statistic steps on a CHANGE of `board_us` (the board's micros() at pack
+# time), never on a row:
+#   loop      mean loop period = sum(d board_us) / sum(d loop_seq mod 256) over
+#             consecutive distinct frames; max = the largest frame-local
+#             `loop_period_max_us` (the frame's own window, not the BLG take).
+#   drive     mean drive-tick period = sum(d board_us) / sum(d drive_tick_seq
+#             mod 256); the firmware's own `drive_tick_last_us` is averaged at
+#             the frames whose seq moved (a long pause > 10 x nominal, the first
+#             tick after Idle, is excluded and counted).
+#   phase     at each FFL-18 frame whose `ff_frame` differs from the previous
+#             FFL-18 frame (ff_bits bit0), |ff_ph_err| (thesis D-623: within
+#             +/- 0.5 frame) and the read position `ff_x_read` (< DRIVE_FF_X_HOLD).
+#   la_rx     the board's 33-byte count: the delta over the run, and the rate
+#             over the State-2 span on the board clock.
+# An interval longer than 50 ms between two distinct frames (a host stall, the
+# Run-log open in Idle) is excluded from the loop and drive means and counted.
+# ═════════════════════════════════════════════════════════════════════════════
+FW39_PHASE_ERR_MAX_FRAMES = 0.5   # thesis D-623 (FF handoff 6.6 step 13)
+FW39_FRAME_GAP_MAX_US = 50000     # a longer frame-to-frame gap is not a loop
+FW39_PHASE_MIN_FRAMES = 50        # new frames a phase verdict needs
+FW39_LA_COUNT_TOL = 3             # board vs host 33-byte count, + 0.2 %
+_FF_X_HOLD_CACHE = []
+
+
+def _ff_x_hold():
+    """DRIVE_FF_X_HOLD from the generated header (None on a parse failure)."""
+    if not _FF_X_HOLD_CACHE:
+        try:
+            _FF_X_HOLD_CACHE.append(
+                float(drive_ripple.load_drive_ff_constants()["X_HOLD"]))
+        except Exception:                                  # noqa: BLE001
+            _FF_X_HOLD_CACHE.append(None)
+    return _FF_X_HOLD_CACHE[0]
+
+
+def _scan_obs_tail(csv_path, settle_s=1.0, t_window=None):
+    """Frame-tail statistics of one CSV (see the block comment). Pure apart
+    from reading the file. `settle_s` drops the first seconds of State 2 from
+    the loop / drive / rate statistics; `t_window` (s, s) additionally bounds
+    them when given (the exact-tick window)."""
+    out = {"available": False, "reason": None}
+    try:
+        fh = open(csv_path, newline="")
+    except (OSError, TypeError) as exc:
+        out["reason"] = "could not open %r: %s" % (csv_path, exc)
+        return out
+    with fh:
+        rd = csv.DictReader(fh)
+        if not rd.fieldnames or "board_us" not in rd.fieldnames:
+            out["reason"] = ("the CSV has no WQ-068 tail columns (written by a "
+                             "pre-WQ-068 hil_plant_sim)")
+            return out
+        prev = None            # last distinct frame (any state)
+        t_run0 = None
+        n_frames = 0
+        loop_us = loop_n = 0
+        loop_max = None
+        dt_us = dt_n = 0
+        dt_fw_sum = dt_fw_n = dt_pauses = 0
+        gaps = 0
+        ph = {"n_new": 0, "max_abs": None, "n_over": 0, "x_max": None,
+              "n_x_hold": 0, "prev_frame": None}
+        la_first = la_last = None
+        la_run = []            # (board_us, la_rx_count) on State-2 frames
+        x_hold = _ff_x_hold()
+        for row in rd:
+            bu = _fnum(row.get("board_us"))
+            if bu is None:
+                continue
+            t = _fnum(row.get("t"))
+            st = _fnum(row.get("state"))
+            if t is None or st is None:
+                continue
+            bu = int(bu)
+            if prev is not None and bu == prev["bu"]:
+                continue                        # the same frame, repeated
+            n_frames += 1
+            cur = {"bu": bu, "t": t, "st": int(st),
+                   "loop_seq": int(_fnum(row.get("loop_seq")) or 0),
+                   "dts": int(_fnum(row.get("drive_tick_seq")) or 0),
+                   "dtl": int(_fnum(row.get("drive_tick_last_us")) or 0),
+                   "lmax": int(_fnum(row.get("loop_period_max_us")) or 0),
+                   "ff_bits": int(_fnum(row.get("ff_bits")) or 0),
+                   "ff_frame": int(_fnum(row.get("ff_frame")) or 0),
+                   "ph": _fnum(row.get("ff_ph_err")),
+                   "x": _fnum(row.get("ff_x_read")),
+                   "la": int(_fnum(row.get("la_rx_count")) or 0)}
+            if la_first is None:
+                la_first = cur["la"]
+            la_last = cur["la"]
+            in_run = cur["st"] == 2
+            if in_run and t_run0 is None:
+                t_run0 = t
+            scored = (in_run and t_run0 is not None and t >= t_run0 + settle_s
+                      and (t_window is None or t_window[0] <= t <= t_window[1]))
+            if scored:
+                la_run.append((bu, cur["la"]))
+            if (scored and prev is not None and prev["st"] == 2):
+                d_us = (bu - prev["bu"]) & 0xFFFFFFFF
+                if 0 < d_us <= FW39_FRAME_GAP_MAX_US:
+                    loop_us += d_us
+                    loop_n += (cur["loop_seq"] - prev["loop_seq"]) & 0xFF
+                    d_dt = (cur["dts"] - prev["dts"]) & 0xFF
+                    dt_us += d_us
+                    dt_n += d_dt
+                    if d_dt >= 1:
+                        if cur["dtl"] > 10 * FW39_DRIVE_TICK_US:
+                            dt_pauses += 1
+                        elif cur["dtl"] > 0:
+                            dt_fw_sum += cur["dtl"]
+                            dt_fw_n += 1
+                    loop_max = (cur["lmax"] if loop_max is None
+                                else max(loop_max, cur["lmax"]))
+                else:
+                    gaps += 1
+            # Phase clock: every FFL-18 frame in Run (no settle exclusion: the
+            # D-623 criterion holds at EVERY new frame).
+            if in_run and (cur["ff_bits"] & FF_BIT_PATH_FFL18):
+                if ph["prev_frame"] is not None and cur["ff_frame"] != ph["prev_frame"]:
+                    ph["n_new"] += 1
+                    if cur["ph"] is not None:
+                        a = abs(cur["ph"])
+                        ph["max_abs"] = a if ph["max_abs"] is None else max(ph["max_abs"], a)
+                        if a > FW39_PHASE_ERR_MAX_FRAMES:
+                            ph["n_over"] += 1
+                ph["prev_frame"] = cur["ff_frame"]
+                if cur["x"] is not None:
+                    ph["x_max"] = (cur["x"] if ph["x_max"] is None
+                                   else max(ph["x_max"], cur["x"]))
+                    if x_hold is not None and cur["x"] >= x_hold:
+                        ph["n_x_hold"] += 1
+            prev = cur
+    if n_frames == 0:
+        out["reason"] = ("no WQ-068 frame tail in the CSV: the board sent the "
+                         "pre-WQ-068 18-byte frame")
+        return out
+    out["available"] = True
+    out["n_frames"] = n_frames
+    out["gaps_excluded"] = gaps
+    out["loop"] = {"mean_us": (loop_us / loop_n) if loop_n else None,
+                   "n_loops": loop_n, "span_us": loop_us, "max_us": loop_max}
+    out["drive"] = {"mean_us": (dt_us / dt_n) if dt_n else None,
+                    "n_ticks": dt_n, "span_us": dt_us,
+                    "fw_mean_us": (dt_fw_sum / dt_fw_n) if dt_fw_n else None,
+                    "fw_samples": dt_fw_n, "pauses_excluded": dt_pauses}
+    ph.pop("prev_frame")
+    ph["x_hold"] = x_hold
+    out["phase"] = ph
+    la_rate = None
+    if len(la_run) >= 2:
+        span = (la_run[-1][0] - la_run[0][0]) & 0xFFFFFFFF
+        if span > 0:
+            la_rate = (((la_run[-1][1] - la_run[0][1]) & 0xFFFFFFFF)
+                       / (span * 1e-6))
+    out["la_rx"] = {"delta": (None if la_first is None
+                              else (la_last - la_first) & 0xFFFFFFFF),
+                    "run_rate_hz": la_rate}
+    return out
+
+
+def _judge_fw39_scored(pd, spec, m, la_counts):
+    """WQ-068: the check a `pending` record becomes when the frame carries
+    its fields; None when it cannot be scored (the caller keeps PENDING)."""
+    fr = (m or {}).get("frame") or {}
+    if not fr.get("available"):
+        return None
+    name = pd["name"]
+    if name == "fw39_drive_tick_wq055":
+        d = fr.get("drive") or {}
+        nom = float((spec.get("drive_tick") or {}).get("nominal_us",
+                                                         FW39_DRIVE_TICK_US))
+        tol = float((spec.get("drive_tick") or {}).get("tol_frac",
+                                                         FW39_DRIVE_TICK_TOL))
+        mp, fw = d.get("mean_us"), d.get("fw_mean_us")
+        ok = (mp is not None and fw is not None and d.get("n_ticks", 0) >= 1000
+              and abs(mp - nom) <= tol * nom and abs(fw - nom) <= tol * nom)
+        return {"name": name, "passed": ok,
+                "detail": ("WQ-055 drive tick from the frame tail: %s ticks, "
+                           "mean period %s on the board clock (drive_tick_seq), "
+                           "firmware driveTickLast_us mean %s over %d samples "
+                           "(%d pauses excluded), against %.0f us +/- %.0f %%"
+                           % (d.get("n_ticks"),
+                              "n/a" if mp is None else "%.1f us" % mp,
+                              "n/a" if fw is None else "%.1f us" % fw,
+                              d.get("fw_samples", 0), d.get("pauses_excluded", 0),
+                              nom, tol * 100.0))}
+    if name == "fw39_ff_phase_error":
+        ph = fr.get("phase") or {}
+        xh = ph.get("x_hold")
+        x_ok = (xh is not None and ph.get("x_max") is not None
+                and ph["x_max"] < xh)
+        ok = (ph.get("n_new", 0) >= FW39_PHASE_MIN_FRAMES and ph.get("n_over") == 0
+              and ph.get("max_abs") is not None and x_ok)
+        return {"name": name, "passed": ok,
+                "detail": ("D-623 phase error at every new FFL-18 frame: %d new "
+                           "frames, max |ff_ph_err| %s (bound %.1f frame, %d "
+                           "over), max read position %s against DRIVE_FF_X_HOLD "
+                           "%s (%d frames at the hold) (PROVISIONAL: first "
+                           "registration, WQ-068)"
+                           % (ph.get("n_new", 0),
+                              "n/a" if ph.get("max_abs") is None
+                              else "%.4f" % ph["max_abs"],
+                              FW39_PHASE_ERR_MAX_FRAMES, ph.get("n_over", 0),
+                              "n/a" if ph.get("x_max") is None
+                              else "%.4f" % ph["x_max"],
+                              "n/a" if xh is None else "%g" % xh,
+                              ph.get("n_x_hold", 0)))}
+    if name == "fw39_lookahead_rx_rate":
+        la = fr.get("la_rx") or {}
+        la_spec = spec.get("lookahead_rate") or {}
+        hz = float(la_spec.get("hz", FW39_LA_RATE_HZ))
+        tol = float(la_spec.get("tol_frac", FW39_LA_RATE_TOL))
+        sent = int((la_counts or {}).get("sent_33", 0)) if la_counts else None
+        delta = la.get("delta")
+        cnt_ok = (sent is not None and delta is not None
+                  and abs(delta - sent) <= FW39_LA_COUNT_TOL + 0.002 * sent)
+        rate = la.get("run_rate_hz")
+        if la_spec.get("faulted"):
+            ok = cnt_ok
+            rate_txt = "rate not scored on a faulted leg"
+        else:
+            ok = cnt_ok and rate is not None and abs(rate - hz) <= tol * hz
+            rate_txt = ("State-2 receive rate %s against %.0f Hz +/- %.0f %%"
+                        % ("n/a" if rate is None else "%.2f Hz" % rate,
+                           hz, tol * 100.0))
+        return {"name": name, "passed": ok,
+                "detail": ("board-side 33-byte receive count: %s accepted over "
+                           "the run against %s sent by the host (tolerance %d "
+                           "+ 0.2 %%); %s"
+                           % (delta, sent, FW39_LA_COUNT_TOL, rate_txt))}
+    return None
+
+
+def _judge_sd_log_ab(spec, m, run_meta):
+    """WQ-068 logging A/B: the loop and drive-tick statistics of this (logging
+    on) leg against its partner (logging off)."""
+    ab = spec.get("sd_log_ab") or {}
+    me = (m or {}).get("frame") or {}
+    pa = (m or {}).get("partner_frame") or {}
+    res = ((run_meta or {}).get("results") or {}).get("sd_log") or {}
+    nom = float(ab.get("nominal_us", FW39_DRIVE_TICK_US))
+    tol = float(ab.get("tol_frac", FW39_DRIVE_TICK_TOL))
+    checks = []
+    opened = bool(res.get("blg_name")) and not res.get("error")
+    checks.append({
+        "name": "sd_log_opened", "passed": opened,
+        "detail": ("the board's Run log: %s (phase %s, %s records, %s dropped, "
+                   "open %s ms, finish %s ms, tag %s)%s"
+                   % (res.get("blg_name"), res.get("phase"), res.get("records"),
+                      res.get("dropped"), res.get("open_ms"), res.get("close_ms"),
+                      res.get("tag_hex"),
+                      "" if opened else "; NOT OPENED: %s" % (
+                          res.get("error") or "no sd_log record in the sidecar"))
+                   )})
+    if not me.get("available") or not pa.get("available"):
+        checks.append({
+            "name": "sd_log_ab_loop_timing", "passed": False,
+            "detail": ("A/B NOT MEASURED: this leg %s; partner %s %s"
+                       % ("ok" if me.get("available") else me.get("reason"),
+                          ab.get("partner"),
+                          "ok" if pa.get("available") else pa.get("reason")))})
+        return checks
+    lo, lp = me["loop"], pa["loop"]
+    do, dp = me["drive"], pa["drive"]
+
+    def _f(v, fmt="%.1f"):
+        return "n/a" if v is None else fmt % v
+
+    def _d(a, b):
+        return None if (a is None or b is None) else a - b
+    mp = do.get("mean_us")
+    ok = mp is not None and do.get("n_ticks", 0) >= 1000 and abs(mp - nom) <= tol * nom
+    checks.append({
+        "name": "sd_log_ab_loop_timing", "passed": ok,
+        "detail": ("logging ON vs OFF (%s), State 2 after %.1f s: loop mean %s "
+                   "vs %s us (diff %s us), loop max %s vs %s us (diff %s us), "
+                   "drive-tick mean %s vs %s us (diff %s us; firmware "
+                   "driveTickLast_us %s vs %s us). Scored: the logging-ON "
+                   "drive tick within %.0f us +/- %.0f %%; the loop difference "
+                   "is reported"
+                   % (ab.get("partner"), float(ab.get("settle_s", 1.0)),
+                      _f(lo.get("mean_us")), _f(lp.get("mean_us")),
+                      _f(_d(lo.get("mean_us"), lp.get("mean_us")), "%+.1f"),
+                      _f(lo.get("max_us"), "%d"), _f(lp.get("max_us"), "%d"),
+                      _f(_d(lo.get("max_us"), lp.get("max_us")), "%+d"),
+                      _f(do.get("mean_us")), _f(dp.get("mean_us")),
+                      _f(_d(do.get("mean_us"), dp.get("mean_us")), "%+.1f"),
+                      _f(do.get("fw_mean_us")), _f(dp.get("fw_mean_us")),
+                      nom, tol * 100.0))})
+    return checks
+
+
+def _partner_csv(csv_path, partner):
+    """The partner leg's CSV in the same report folder (same electrical mode)."""
+    import re as _re
+    base = os.path.basename(csv_path or "")
+    mm = _re.match(r"^hil_scenario_(.+)_(simple|hifi)\.csv$", base)
+    if not mm:
+        return None
+    return os.path.join(os.path.dirname(csv_path),
+                        "hil_scenario_%s_%s.csv" % (partner, mm.group(2)))
+
+
 def scan_fw39(csv_path, spec, run_meta=None, duration_s=None):
     """WQ-061: measure one run for its `fw39` expectation. Returns a JSON-
     serializable dict; judge_fw39() scores it. Pure apart from reading the CSV.
@@ -15035,6 +15385,22 @@ def scan_fw39(csv_path, spec, run_meta=None, duration_s=None):
             "mode": cfg.get("pi_lookahead"),
             "faults": cfg.get("pi_lookahead_faults"),
             "duration_s": duration_s}
+    # WQ-068: the 65-byte frame's tail (scores the pending records and the
+    # logging A/B; `available` False on a pre-WQ-068 board keeps them PENDING).
+    if spec.get("pending") or spec.get("sd_log_ab"):
+        ab = spec.get("sd_log_ab") or {}
+        win = (dt_spec or {}).get("t_window")
+        out["frame"] = _scan_obs_tail(csv_path,
+                                      settle_s=float(ab.get("settle_s", 1.0)),
+                                      t_window=tuple(win) if win else None)
+        if ab:
+            pcsv = _partner_csv(csv_path, ab["partner"])
+            out["partner_csv"] = pcsv
+            out["partner_frame"] = (
+                _scan_obs_tail(pcsv, settle_s=float(ab.get("settle_s", 1.0)))
+                if pcsv else {"available": False,
+                              "reason": "the CSV name does not give the mode"})
+            out["sd_log"] = ((run_meta or {}).get("results") or {}).get("sd_log")
     return out
 
 
@@ -15119,9 +15485,17 @@ def judge_fw39(spec, m):
                           "n/a" if md is None else "%.4f A" % md,
                           r.get("n_rows", 0), tuple(ns["t_window"]),
                           float(ns["max_delta_a"])))})
+    la_counts = (m.get("lookahead") or {}).get("counts")
     for pd in spec.get("pending") or []:
+        scored = _judge_fw39_scored(pd, spec, m, la_counts)
+        if scored is not None:
+            checks.append(scored)
+            continue
         checks.append({"name": pd["name"], "passed": True, "pending": True,
                        "detail": "PENDING (not scored): needs %s" % pd["needs"]})
+    if spec.get("sd_log_ab"):
+        checks.extend(_judge_sd_log_ab(
+            spec, m, {"results": {"sd_log": m.get("sd_log")}}))
     return checks
 
 
@@ -17977,6 +18351,15 @@ def main(argv=None):
                          "'on' / 'off' force the 33-byte look-ahead packet or "
                          "the 22-byte packet on every scenario leg. The replay "
                          "half is never passed this flag.")
+    ap.add_argument("--sd-log", default="scenario",
+                    choices=["scenario", "on", "off"],
+                    help="WQ-068: the board's SD Run log on the SCENARIO half: "
+                         "'scenario' (default) lets each leg use its own "
+                         "`sd_log` key (only sd-log-ab-meas-ff sets it); 'on' / "
+                         "'off' force it on every scenario leg. Each logged "
+                         "leg's sidecar records its run tag and HLnnnn.BLG "
+                         "name; tools/hil_sd_log.py maps a pulled card's files "
+                         "to the legs and back. Needs a WQ-068 board.")
     ap.add_argument("--plan", default="full", choices=list(PLAN_CHOICES),
                     help="run plan (WQ-061): 'full' (default) is every "
                          "scenario plus the deprecated replay half; 'fw39' is "

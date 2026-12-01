@@ -223,7 +223,9 @@ The firmware writer lives in teensy_controller/teensy_controller.ino
 
   Trailer: a record with t_us == 0xFFFFFFFF (sentinel), reinterpreted as
     u32 sentinel, u32 records_written, u32 dropped_count, u8 close_reason
-    (1=complete, 2=stop, 3=X, 4=Q, 5=fault, 6=io_error), u8 error_code,
+    (1=complete, 2=stop, 3=X, 4=Q, 5=fault, 6=io_error; WQ-068: 7=disarm,
+    the Run log closed by its arming route, 8=test_entry, the Run log closed
+    by State-98 entry), u8 error_code,
     u32 abandoned (sampled but never drained -- wedged-card close),
     rest zero -- padded out to the version's full record size (52 B for
     v1/v2, 68 B for v3).
@@ -532,7 +534,37 @@ RECORD_SIZE_V10 = 172
 
 TRAILER_FMT = "<IIIBBI"
 CLOSE_REASONS = {1: "complete", 2: "stop", 3: "X", 4: "Q", 5: "fault",
-                  6: "io_error"}
+                  6: "io_error", 7: "disarm", 8: "test_entry"}
+
+# WQ-068 (fw v39 revision): the RUN LOG. Two header profile_type bits (the
+# record layout and format v10 are unchanged): 0x10 = a bench Run log ('L' in
+# State 1, RLnnnn.BLG), 0x20 = a HIL Run log (the HIL control frame,
+# HLnnnn.BLG), whose header bytes 28-31 (the reserved region, zero in every
+# other file) carry the host's u32 run tag (LE; tools/hil_sd_log.py maps it to
+# the HIL report folder and leg). A Run log samples through Idle, Run and
+# Finish, so its records carry FFL-18 Run data (ff_bits bit0).
+PROFILE_RUN = 0x10
+PROFILE_HILRUN = 0x20
+
+
+def profile_prefix(profile_type):
+    """The file-name prefix the firmware gives this profile_type
+    (teensy_controller.ino logNextFileName(): combined masks first)."""
+    if (profile_type & 0x05) == 0x05:
+        return "YP"
+    if (profile_type & 0x03) == 0x03:
+        return "WP"
+    if profile_type & PROFILE_HILRUN:
+        return "HL"
+    if profile_type & PROFILE_RUN:
+        return "RL"
+    if profile_type & 0x08:
+        return "ML"
+    if profile_type & 0x01:
+        return "PS"
+    if profile_type & 0x02:
+        return "TP"
+    return "DC"
 
 SUPPORTED_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
 
@@ -747,6 +779,12 @@ class DecodeResult:
     csv_header: str = CSV_HEADER
     fw_base_version: int = None
     fw_variant: str = None
+    # WQ-068: the file-name prefix the header's profile_type gives
+    # (profile_prefix()), and the HIL run tag of an HL file (header bytes
+    # 28-31; None for every other type). Outside `header` so the header dict
+    # is unchanged.
+    prefix: str = None
+    run_tag: int = None
 
 
 def decode_blg(data):
@@ -1024,6 +1062,15 @@ def decode_blg(data):
             extra.append(f"profile_b={profile_b:.3f}")
         if extra:
             banner += " " + " ".join(extra)
+    # WQ-068: a Run log names itself (prefix, and the HIL run tag), appended
+    # only for those types so every other banner is byte-identical.
+    prefix = profile_prefix(profile_type)
+    run_tag = (struct.unpack_from("<I", data, 28)[0]
+               if (profile_type & PROFILE_HILRUN) else None)
+    if profile_type & (PROFILE_RUN | PROFILE_HILRUN):
+        banner += f" run_log={prefix}"
+        if run_tag is not None:
+            banner += f" run_tag=0x{run_tag:08X}"
     report_lines.append(banner)
     report_lines.append(f"[decode_benchlog] records read: {records_read}")
 
@@ -1068,7 +1115,8 @@ def decode_blg(data):
                          records_read=records_read, trailer=trailer_dict,
                          warnings=warnings, report_lines=report_lines,
                          csv_header=record_info["csv_header"],
-                         fw_base_version=fw_base, fw_variant=fw_variant)
+                         fw_base_version=fw_base, fw_variant=fw_variant,
+                         prefix=prefix, run_tag=run_tag)
 
 
 def main():

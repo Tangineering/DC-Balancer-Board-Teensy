@@ -2118,3 +2118,45 @@ The FF-off reference build (`-DUSE_DRIVE_FEEDFORWARD=0`) records version 1039
 `tools/decode_benchlog.py` prints it as `fw_version=1039 (v39, USE_DRIVE_FEEDFORWARD 0 variant)`
 and exposes `fw_base_version` and `fw_variant` on `DecodeResult`. Design
 record: `docs/drive_ff_prototype.md` section 10; ledger row 39 of `docs/firmware-versions.md`.
+
+## WQ-068 Feedforward Measurement Logging (2026-11-30, fw v39 revision)
+
+This block adds the Run log, the State-1 USB key `L`, the HIL control frame and the 65-byte HIL
+observation frame. `FW_VERSION` stays 39 (D-131). Telemetry v4 / 58 B and the 22/33-byte command
+packets are unchanged.
+
+**State-1 (Idle) USB keys.** Before WQ-068 State 1 read `T` (State 98) and `S` (1 Hz sensor
+stream). WQ-068 adds:
+
+| Key | Action |
+|---|---|
+| `L` | Toggle the bench Run log. Off: arm it; the file `RLnnnn.BLG` opens on the same loop pass. On: request the close (the file drains and closes in Idle). |
+| `?` / `H` | Print the State-1 key list. |
+
+The Run log samples one BLG v10 record per loop pass (the 1000 us gate) through Idle, Run and
+Finish. It closes on the next `L` in Idle, on State-98 entry (`T`; trailer close reason 8) or on a
+fault (close reason 5, after the State-99 teardown). A close requested during Run waits for Run
+exit. The `K` status line in State 98 prints the Run-log state.
+
+**HIL control frame (8 bytes, `HIL_SIM` only).** Sync 0xB7, cmd (1 arm, 2 close), u32 run tag,
+one reserved byte, XOR of bytes 1-6. Accepted only from the locked injection host. The arm opens
+`HLnnnn.BLG` in Idle with the run tag in header bytes 28-31. Layout and rules: `docs/HIL_MODE.md`.
+
+**HIL observation frame (65 bytes).** Bytes 0-16 unchanged; the tail (17-63) carries the loop
+timing, the drive tick, the FFL-18 phase clock, the board's 33-byte receive count and the Run-log
+state; checksum at byte 64. Table: `docs/HIL_MODE.md`.
+
+**BLG header.** `profile_type` gains 0x10 (bench Run log, `RL`) and 0x20 (HIL Run log, `HL`);
+header bytes 28-31 carry the HIL run tag (zero in every other file). The record layout is the v10
+layout, unchanged. `LOG_FORMAT_VERSION` stays 10: a v10 reader decodes every record of a Run log
+correctly, and the new type bits and tag lie in header fields a v10 reader already reads or skips.
+BLG v11 stays reserved for WQ-043 (the BQ25798 fields). Close reasons 7 (`disarm`) and 8
+(`test_entry`) are added to the trailer.
+
+**WQ-064 bench procedure note.** The D-623 phase-error criterion of WQ-064 Feedforward Bench
+Verification needs an FFL-18 Run in a BLG v10 log. On the bench: put a card in before power-on;
+in Idle press `L` (the console prints `[SD] Run log open in N ms`); start the Pi Run with the
+33-byte look-ahead stream; after the Pi has returned the board to Idle, press `L` again; pull the
+card and decode the `RLnnnn.BLG` with `tools/decode_benchlog.py`. In Run the records with `ff_bits`
+bit0 set are FFL-18 records; read `ff_ph_err` at each change of `ff_frame`.
+

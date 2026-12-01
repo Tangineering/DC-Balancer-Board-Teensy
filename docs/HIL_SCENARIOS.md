@@ -2230,3 +2230,22 @@ Step 3 of section 7.3.1 requires an end time of 333 s and a largest difference o
 **Suite.** Both legs are in `FTP75_SCENARIOS` (opt-in `--with-ftp75`, about 5.7 min each) and classified fw39. Their `FAULT_EXPECTATIONS` entries are provisional (first registration, no board run): no fault latches, the run is in Run until 335 s, and the commanded speed reaches at least 3.325 m/s (0.95 of the peak) from 240 to 250 s. The FF leg adds the `fw39` `lookahead_rate` check (section 12.7) and the two pending checks of the other FF legs.
 
 **Offline run.** The host plant with a fake clock and a capturing socket (no board) completed 343 s of both legs at 1000 ticks/s. `ems-ftp75-smooth` sent 16841 22-byte packets. `ems-ftp75-smooth-ff` sent 17150 33-byte frames (50 Hz) and no 22-byte packet. The commanded speed followed the profile to within 0.0002 m/s (the 1 ms timestamp quantisation), and the look-ahead setpoints equalled the profile at +20 ms and +40 ms. The peak was 3.5000 m/s at t = 245.5 s. A closed-loop reading of the board response needs the board and belongs to WQ-062 Fw39 HIL Campaign.
+
+### 12.10 The 65-byte frame scores the pending checks; sd-log-ab-meas-ff (WQ-068 Feedforward Measurement Logging)
+
+WQ-068 adds a 47-byte tail to the HIL observation frame (65 bytes; bytes 0 to 16 unchanged; `docs/HIL_MODE.md`) and a Run log that samples through Idle, Run and Finish. `hil_plant_sim.py` writes the tail fields as the last CSV columns (`board_us` to `rlog_tag`, blank on a board that sends the 18-byte frame). `scan_fw39()` reads them in `_scan_obs_tail()`, and `judge_fw39()` scores each record of Section 12.7 when the tail is present:
+
+| Check | Scored from the frame | Bound |
+|---|---|---|
+| `fw39_drive_tick_wq055` | the drive-tick mean on the board clock (sum of `board_us` steps over the sum of `drive_tick_seq` steps) and the mean of `drive_tick_last_us` at the frames whose seq moved, in the leg's `drive_tick` window | both within 2000 us +/- 2 %, at least 1000 ticks |
+| `fw39_ff_phase_error` | `ff_ph_err` at each new FFL-18 frame (`ff_frame` changes with `ff_bits` bit0 set), and the largest `ff_x_read` | every value within +/- 0.5 frame (thesis D-623), at least 50 new frames, read position below `DRIVE_FF_X_HOLD`; PROVISIONAL |
+| `fw39_lookahead_rx_rate` | the board's accepted 33-byte count over the run, and its State-2 rate on the board clock | count within 3 + 0.2 % of the host's `sent_33`; rate within 50 Hz +/- 1 % (not on a faulted leg) |
+
+On a board that sends the 18-byte frame the three records stay PENDING, as before. Frame-to-frame gaps over 50 ms are excluded from the loop and drive means and counted.
+
+`sd-log-ab-meas-ff` (67 s, any engine, EMS `hold-5050`, feedforward on, `sd_log` True) is `drive-ripple-meas-ff` with the board's HIL Run log on. It carries the partner's ripple expectation, the `fw39` records above, and two `sd_log_ab` checks: `sd_log_opened` (the sidecar names the `HLnnnn.BLG`) and `sd_log_ab_loop_timing` (the State-2 loop mean, loop maximum and drive-tick mean with and without logging, after the first second of Run; scored on the logging-on drive tick, 2000 us +/- 2 %, the loop difference reported). The name does not start with `drive-ripple-`, so `DRIVE_RIPPLE_SCENARIOS` and the `drive-ripple-*` selections keep their four legs. It is classified fw39 and runs in `--plan fw39`.
+
+The WQ-065 finding of Section 12.8 described the firmware before WQ-068. `logSampleTick()` now has a second call, in `runLogTick()` from `loop()` outside State 98, and the BLG route exists as well: an `HLnnnn.BLG` of a Run leg contains FFL-18 Run data. The suite still has no card fetch; the card is pulled by hand (`docs/HIL_USER_MANUAL.md` section 9).
+
+**Offline run.** The host plant with a fake clock and a scripted fake board (65-byte frames; Idle at 0.6 s, Run from the commander's mode byte, the firmware's Run-log flag rules) completed `drive-ripple-meas-ff` and `sd-log-ab-meas-ff` (67 s each). The logged leg sent 6 arm frames (0.0 to 0.5 s, the board in State 0), saw the log active at 0.6 s, and sent one close frame 0.5 s after Run exit (64.5 s); both legs sent 3350 33-byte packets and no control frame was sent on the unlogged leg. The scored checks pass on the fake board's synthetic values; a board measurement belongs to WQ-062 Fw39 HIL Campaign.
+

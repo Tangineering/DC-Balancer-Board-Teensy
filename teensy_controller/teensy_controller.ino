@@ -7246,7 +7246,9 @@ void logRequestClose(uint8_t reason) {
     logCloseRequestMs = millis();
 }
 
-// One sample into the ring. Called from the State-98 tick spine. Cost is a rate-limit check plus a
+// One sample into the ring. Called from the State-98 tick spine and (WQ-068) from runLogTick() in
+// loop() while a Run log is open outside State 98 — at most one of the two per loop pass, because
+// runLogTick() does not sample in State 98 and a Run log is closed at State-98 entry. Cost is a rate-limit check plus a
 // LOG_REC_SIZE-byte (172 B at format v10) memcpy — deliberately the only logger code that runs in
 // the control path.
 void logSampleTick() {
@@ -13771,6 +13773,11 @@ void printTestStatus() {
     // fw v21 LOW-3: frames from a source other than the locked host. Non-zero means something
     // besides the bound simulator is transmitting on this port — they are ignored, not applied.
     Serial.print(" / ");                  Serial.println(hilFramesForeign);
+    // WQ-068: the 8-byte control frame (Run log arm / close) and the 33-byte Pi packet count.
+    Serial.print("ctl acc/rej/fgn:    "); Serial.print(hilCtlAccepted);
+    Serial.print(" / ");                  Serial.print(hilCtlRejected);
+    Serial.print(" / ");                  Serial.print(hilCtlForeign);
+    Serial.print("  la33 rx: ");          Serial.println(piLaPacketsAccepted);
     Serial.print("host:               ");
     if (hilHostLocked) {
         // Port only: the host test harness's IPAddress mock has neither a Serial formatter nor

@@ -50,7 +50,7 @@ whose faults are suppressed tests nothing.
   │                              │                  │  detectFaults()   ← UNMODIFIED│
   │                              │                  │  state machine / controllers  │
   │                              │                  │  sequencing guards, MDAC, VESC│
-  │  Reconstruct actuator state  │   18 B observe   │            │                  │
+  │  Reconstruct actuator state  │   65 B observe   │            │                  │
   │  ◄─────────────────────────── │ ◄──────────────  │            ▼                  │
   │   state, switches, aux pins, │   sync 0xB6      │  hilSendTick() @ 1 kHz        │
   │   I_cmd, MDAC codes, faults  │   1 kHz          │                               │
@@ -63,10 +63,11 @@ whose faults are suppressed tests nothing.
 
 Both frames ride the **existing** UDP socket (`local_port` 5001) — the one the Pi
 bridge uses. `receiveCommands()` dispatches on packet **length**: 22 bytes is the
-Pi command packet (byte-identical to fw ≤ v20), 40 bytes is a HIL injection frame,
-everything else is dropped. The sync bytes are distinct as well (`0xAA`/`0xBB` for
-the Pi link, `0xB5`/`0xB6` for HIL), so the two protocols cannot be confused even
-before the length check.
+Pi command packet (byte-identical to fw ≤ v20), 33 bytes is the look-ahead command
+packet (WQ-052), 40 bytes is a HIL injection frame, 8 bytes is the HIL control frame
+(WQ-068, below), and everything else is dropped. The sync bytes are distinct as well
+(`0xAA`/`0xBB` for the Pi link, `0xB5`/`0xB6`/`0xB7` for HIL), so the protocols cannot
+be confused even before the length check.
 
 ## Frame formats
 
@@ -99,7 +100,7 @@ decodes as NaN/Inf (`I_charge` included; an XOR checksum passes plenty of bit pa
 NaN reaching `v_actual` poisons the drive controller's recursion permanently).
 Rejections are counted and shown in the `'S'` dump.
 
-### Observation frame — Teensy → host, 18 bytes (fw v25), little-endian
+### Observation frame — Teensy → host, 65 bytes (fw v39 WQ-068; 18 bytes fw v25 to fw v39 before WQ-068), little-endian
 
 | Offset | Size | Field | Notes |
 |--------|------|-------|-------|
@@ -114,7 +115,26 @@ Rejections are counted and shown in the `'S'` dump.
 | 13 | 2 | `fault_flags` | uint16 |
 | 15 | 1 | `mppt_thresh_count` | **APPENDED fw v24.** The Ag105 reg-0x02 count the firmware *believes* is in force (`ag105MpptRegCnt`). ⚠️ Under `HIL_SIM` this value is a **fiat mirror** recomputed from injected `V_chg`, not the fw v24 threshold manager's output — see the mirror boundary below. `0xFF` = external-resistor mode / never written (`AG105_MPPT_N_RESISTOR`, the boot value); `0..250` map to `11.0 + 0.088·N` volts. Clamp band `[15, 27]` = 12.320–13.376 V |
 | 16 | 1 | `error_code` | **APPENDED fw v25.** The latched `ErrorCode_t` first-cause code (`0` = `ERR_NONE`). `FAULT_PI_TIMEOUT` and `FAULT_HIL_LINK` share fault bit `0x0010` — `fault_flags` is protocol-frozen and has no free bit — so a `0x8010` union was wire-indistinguishable between the Pi watchdog and a stale injection link. `triggerFault()` ORs bits into `fault_flags` but latches only the FIRST CAUSE here, so `ERR_PI_TIMEOUT` vs `ERR_HIL_STALE` (`0x10`) separates them at the source |
-| 17 | 1 | XOR checksum | over bytes 1–16 |
+| 17 | 4 | `board_us` | **APPENDED WQ-068.** `micros()` when the frame was packed. Every tail statistic steps on a change of this field, because the host CSV repeats the last frame on a tick without a new one |
+| 21 | 2 | `loop_period_last_us` | `loopPeriodLast_us` (WQ-055): the period of the last completed loop |
+| 23 | 2 | `loop_period_max_us` | the FRAME-LOCAL maximum loop period since the previous frame was packed (`loopPeriodMaxSinceFrame_us`, its own window; the BLG record's take `loopStatsTakeMaxForRecord()` is not touched) |
+| 25 | 1 | `loop_seq` | `loopSeq`, +1 per `loop()` start (u8, wraps) |
+| 26 | 1 | `drive_tick_seq` | low byte of `driveTickSeq`, +1 per drive-law execution |
+| 27 | 2 | `drive_tick_last_us` | `driveTickLast_us` (WQ-055): the last drive-law interval (saturating; the first tick after Idle reads the pause) |
+| 29 | 4 | `ff_ph_err` | float32 `driveFf_phErr` [frames], the phase error of the last new frame (thesis D-623) |
+| 33 | 4 | `ff_x_read` | float32 `driveFf_x - driveFf_xInc` [frames], the read position of the last drive tick (the BLG v10 `ff_x_read`) |
+| 37 | 2 | `ff_frame` | `driveFf_frame`, the frame index of the shaper's present frame |
+| 39 | 1 | `ff_bits` | the BLG v10 `ff_bits` byte: bit0 FFL-18 is the path in use, bit1 runtime enable, bit2 `driveFfLa_seen`, bit3 `driveFfLa_laSeen`, bit4 `USE_DRIVE_FEEDFORWARD`, bit5 `DRIVE_FF_PROTOTYPE` |
+| 40 | 4 | `la_rx_count` | 33-byte Pi packets accepted (sync and checksum good) since boot (`piLaPacketsAccepted`) |
+| 44 | 1 | `rlog_flags` | Run-log state: bit0 arm pending, bit1 active (sampling), bit2 closing, bit3 close deferred to Run exit, bit4 card present, bit5 a Run log was finished since the last arm, bit6 the current or last Run log is an HL (HIL) file |
+| 45 | 1 | `rlog_err` | 0 none, 1 refused (the board was not in State 0/1, or left it before the open), 2 no card, 3 open failed, 4 I/O error |
+| 46 | 2 | `rlog_file_idx` | `NNNN` of the current or last Run log (`HLnnnn.BLG` / `RLnnnn.BLG`); 0 = none |
+| 48 | 4 | `rlog_records` | records written to the card (live; the final count once closed) |
+| 52 | 4 | `rlog_dropped` | samples dropped on a full ring (live; final once closed) |
+| 56 | 2 | `rlog_open_ms` | duration of the last Run-log open (directory scan, `preAllocate()`, header), saturating |
+| 58 | 2 | `rlog_close_ms` | duration of the last Run-log finish (trailer, `truncate()`, `close()`), saturating |
+| 60 | 4 | `rlog_tag` | the run tag of the current or last HL file (its header bytes 28–31) |
+| 64 | 1 | XOR checksum | over bytes 1–63 (the 18-byte layout: byte 17, over bytes 1–16) |
 
 Sent at 1 kHz from `loop()`, but only **after the first accepted injection frame**
 (before that there is no host address to send to) and only when `networkUp`.
@@ -123,7 +143,9 @@ Sent at 1 kHz from `loop()`, but only **after the first accepted injection frame
 **16-byte** frame is the fw v21–v23 layout (checksum over bytes 1–14 at byte 15,
 no `mppt_thresh_count`, decoding with `mppt_cnt` `None`); a **17-byte** frame is
 fw v24 (checksum over bytes 1–15 at byte 16, no `error_code`); **18 bytes** is
-fw v25. Every pre-existing offset is identical across all three, so the length
+fw v25 to fw v39 before WQ-068; **65 bytes** is fw v39 from WQ-068
+(`hil_plant_sim.HIL_OUTPUT_SIZE_WQ068`; `parse_output()` returns the tail as the
+`ext` dict, `None` on every older length). Every pre-existing offset is identical across all three, so the length
 alone selects the checksum span and whether the trailing byte is data or the
 checksum. `hil_plant_sim.parse_output()` prints a one-time provenance line naming
 the length the board is speaking, and warns loudly if one run ever sees more than
@@ -137,6 +159,57 @@ one — which would mean a re-flash under the run, or two boards answering one h
 > and `error_code` are all available to scenario checks, the warm-reset
 > tripwire, the `--pi-live` excusal, and the dashboard. This was the
 > prerequisite for flashing fw v25 for any campaign; it is satisfied.
+
+### HIL control frame — host → Teensy, 8 bytes (fw v39 WQ-068), little-endian
+
+| Offset | Size | Field | Notes |
+|--------|------|-------|-------|
+| 0 | 1 | sync `0xB7` | |
+| 1 | 1 | `cmd` | `1` = arm the HIL Run log, `2` = close it; any other value is rejected |
+| 2 | 4 | `run_tag` | u32, written to header bytes 28–31 of the `HLnnnn.BLG` the arm opens |
+| 6 | 1 | reserved | sent 0, ignored |
+| 7 | 1 | XOR checksum | over bytes 1–6 |
+
+The board accepts the frame only from the **locked injection host** (the address and
+port the injection link is bound to). A frame that arrives before the first accepted
+injection frame, or from any other source, counts as foreign; a bad sync, checksum or
+command counts as rejected. The `'S'` dump prints `ctl acc/rej/fgn`. A non-HIL build
+drops the frame unread. `hil_plant_sim.pack_ctl()` builds it.
+
+### The HIL Run log (WQ-068)
+
+The Run log is a BLG v10 file (record layout unchanged, 172 B) that samples through
+Idle, Run and Finish, so a Run with FFL-18 is recorded. It is armed by the control
+frame (HIL, `HLnnnn.BLG`, header `profile_type` 0x20) or by the State-1 USB key `L`
+(bench, `RLnnnn.BLG`, 0x10). The rules in the firmware (`runLogArm()`,
+`runLogDisarm()`, `runLogTick()`):
+
+- The open (directory scan, `preAllocate()`, header) runs only in State 1. An arm
+  received in State 0 waits for the bring-up to reach Idle; an arm in any other state,
+  or one still pending when the board leaves State 0/1 for another state, is refused
+  (`rlog_err` 1). The open runs after the state machine, so a Run entered on the same
+  pass as the arm refuses it instead of opening in State 2.
+- One `logSampleTick()` per loop pass outside State 98 (the 1000 us gate, one record
+  per loop). State-98 entry closes the Run log (trailer close reason 8).
+- A close received in State 2 or 3 waits for Run exit (`rlog_flags` bit3). The drain
+  writes in every state, as for the State-98 logs, but the finish (trailer,
+  `truncate()`, `close()`) of a Run log is held off in States 2 and 3. A fault closes
+  it through `triggerFault()` and the existing `state99Phase == 3` rule (close reason
+  5). A close by the arming route is close reason 7.
+
+**The open stall and the link clock.** `updateSensors()` measures the link age before
+`receiveCommands()` commits the frames that queued during a long pass, so a blocking
+card operation of S ms in State 1 would read as an S ms link gap: S > `HIL_STALE_MS`
+(50 ms) enters the stale hold (and calls `haltMotorOutput()`), and S > `HIL_ZERO_MS`
+(250 ms) latches `ERR_HIL_STALE`. The open is unmeasured on the HIL Teensy's card
+(the existing `TODO(measure)` at `preAllocate()` estimates up to ~1 s on a fragmented
+FAT32 card). The firmware therefore restores, after a Run-log open or finish in State
+0/1, the link age the link had when the operation began (`runLogIoAgeBegin()` /
+`runLogIoAgeEnd()`): the board was blind, not the link dead. A link that is truly dead
+still latches after `HIL_ZERO_MS` of real silence after the operation. The measured
+durations are on the frame (`rlog_open_ms`, `rlog_close_ms`) and in the run sidecar.
+The stall still enters the WQ-055 loop maximum of the next frame (and of the first BLG
+records, by design); the logging A/B therefore scores State 2 only.
 
 ## Link-loss behaviour: hold, then zero, then latch — and (fw v22/v23) auto-recover
 
