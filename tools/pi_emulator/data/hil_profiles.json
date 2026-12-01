@@ -1,0 +1,1892 @@
+{
+ "format": 1,
+ "legs": {
+  "drive-ripple-meas-ff": {
+   "duration_s": 67.0,
+   "kind": "policy",
+   "la_faults": null,
+   "lookahead": true,
+   "run_exit_s": 64.0,
+   "share": 0.5,
+   "title": "HIL drive-ripple speeds 1.0/1.5/2.2/2.7 m/s + 0->2 m/s step (bench: a plain speed profile; the ripple is a HIL injection)",
+   "v_profile": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     3.0,
+     0.0
+    ],
+    [
+     5.0,
+     1.0
+    ],
+    [
+     15.0,
+     1.0
+    ],
+    [
+     16.0,
+     1.5
+    ],
+    [
+     26.0,
+     1.5
+    ],
+    [
+     27.0,
+     2.2
+    ],
+    [
+     37.0,
+     2.2
+    ],
+    [
+     38.0,
+     2.7
+    ],
+    [
+     48.0,
+     2.7
+    ],
+    [
+     48.0,
+     0.0
+    ],
+    [
+     55.0,
+     0.0
+    ],
+    [
+     55.0,
+     2.0
+    ],
+    [
+     61.0,
+     2.0
+    ],
+    [
+     61.0,
+     0.0
+    ],
+    [
+     67.0,
+     0.0
+    ]
+   ]
+  },
+  "ems-drive-cycle": {
+   "duration_s": 58.0,
+   "kind": "policy",
+   "la_faults": null,
+   "lookahead": false,
+   "run_exit_s": 55.0,
+   "share": 0.5,
+   "title": "HIL ems-drive-cycle: 58 s accelerate / cruise / stop",
+   "v_profile": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     3.0,
+     0.0
+    ],
+    [
+     10.0,
+     1.5
+    ],
+    [
+     30.0,
+     1.5
+    ],
+    [
+     32.0,
+     2.0
+    ],
+    [
+     40.0,
+     2.0
+    ],
+    [
+     52.0,
+     0.0
+    ],
+    [
+     60.0,
+     0.0
+    ]
+   ]
+  },
+  "exact-tick": {
+   "duration_s": 26.0,
+   "kind": "policy",
+   "la_faults": null,
+   "lookahead": true,
+   "run_exit_s": 23.0,
+   "share": 0.5,
+   "title": "HIL exact-tick: 1.5 m/s cruise, 15 s",
+   "v_profile": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     3.0,
+     0.0
+    ],
+    [
+     5.0,
+     1.5
+    ],
+    [
+     20.0,
+     1.5
+    ],
+    [
+     20.0,
+     0.0
+    ],
+    [
+     26.0,
+     0.0
+    ]
+   ]
+  },
+  "lookahead-fallback": {
+   "duration_s": 28.0,
+   "kind": "policy",
+   "la_faults": {
+    "drop_every": 10,
+    "fallback_from_s": 12.0,
+    "fallback_until_s": 16.0,
+    "late_every": 5,
+    "late_ms": 8.0
+   },
+   "lookahead": true,
+   "run_exit_s": 25.0,
+   "share": 0.5,
+   "title": "HIL lookahead-fallback: 1.5 m/s cruise with drop/late/22-byte faults",
+   "v_profile": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     3.0,
+     0.0
+    ],
+    [
+     6.0,
+     1.5
+    ],
+    [
+     22.0,
+     1.5
+    ],
+    [
+     22.0,
+     0.0
+    ],
+    [
+     28.0,
+     0.0
+    ]
+   ]
+  },
+  "purge-dip": {
+   "duration_s": 16.0,
+   "kind": "policy",
+   "la_faults": null,
+   "lookahead": true,
+   "run_exit_s": 14.0,
+   "share": 0.5,
+   "title": "HIL purge-dip speed: 1.2 m/s cruise, 8 s (bench: a plain cruise; the purge is a HIL stimulus)",
+   "v_profile": [
+    [
+     0.0,
+     0.0
+    ],
+    [
+     3.0,
+     0.0
+    ],
+    [
+     5.0,
+     1.2
+    ],
+    [
+     13.0,
+     1.2
+    ],
+    [
+     13.0,
+     0.0
+    ],
+    [
+     16.0,
+     0.0
+    ]
+   ]
+  },
+  "share-step": {
+   "duration_s": 24.4,
+   "kind": "timeline",
+   "la_faults": null,
+   "lookahead": true,
+   "timeline": [
+    [
+     3.0,
+     {
+      "charge_goal": 0.0,
+      "mode_cmd": 0,
+      "power_share_setpoint": 0.5,
+      "v_setpoint": 0.0
+     }
+    ],
+    [
+     3.02,
+     {
+      "v_setpoint": 0.01
+     }
+    ],
+    [
+     3.04,
+     {
+      "v_setpoint": 0.02
+     }
+    ],
+    [
+     3.06,
+     {
+      "v_setpoint": 0.03
+     }
+    ],
+    [
+     3.08,
+     {
+      "v_setpoint": 0.04
+     }
+    ],
+    [
+     3.1,
+     {
+      "v_setpoint": 0.05
+     }
+    ],
+    [
+     3.12,
+     {
+      "v_setpoint": 0.06
+     }
+    ],
+    [
+     3.14,
+     {
+      "v_setpoint": 0.07
+     }
+    ],
+    [
+     3.16,
+     {
+      "v_setpoint": 0.08
+     }
+    ],
+    [
+     3.18,
+     {
+      "v_setpoint": 0.09
+     }
+    ],
+    [
+     3.2,
+     {
+      "v_setpoint": 0.1
+     }
+    ],
+    [
+     3.22,
+     {
+      "v_setpoint": 0.11
+     }
+    ],
+    [
+     3.24,
+     {
+      "v_setpoint": 0.12
+     }
+    ],
+    [
+     3.26,
+     {
+      "v_setpoint": 0.13
+     }
+    ],
+    [
+     3.28,
+     {
+      "v_setpoint": 0.14
+     }
+    ],
+    [
+     3.3,
+     {
+      "v_setpoint": 0.15
+     }
+    ],
+    [
+     3.32,
+     {
+      "v_setpoint": 0.16
+     }
+    ],
+    [
+     3.34,
+     {
+      "v_setpoint": 0.17
+     }
+    ],
+    [
+     3.36,
+     {
+      "v_setpoint": 0.18
+     }
+    ],
+    [
+     3.38,
+     {
+      "v_setpoint": 0.19
+     }
+    ],
+    [
+     3.4,
+     {
+      "v_setpoint": 0.2
+     }
+    ],
+    [
+     3.42,
+     {
+      "v_setpoint": 0.21
+     }
+    ],
+    [
+     3.44,
+     {
+      "v_setpoint": 0.22
+     }
+    ],
+    [
+     3.46,
+     {
+      "v_setpoint": 0.23
+     }
+    ],
+    [
+     3.48,
+     {
+      "v_setpoint": 0.24
+     }
+    ],
+    [
+     3.5,
+     {
+      "v_setpoint": 0.25
+     }
+    ],
+    [
+     3.52,
+     {
+      "v_setpoint": 0.26
+     }
+    ],
+    [
+     3.54,
+     {
+      "v_setpoint": 0.27
+     }
+    ],
+    [
+     3.56,
+     {
+      "v_setpoint": 0.28
+     }
+    ],
+    [
+     3.58,
+     {
+      "v_setpoint": 0.29
+     }
+    ],
+    [
+     3.6,
+     {
+      "v_setpoint": 0.3
+     }
+    ],
+    [
+     3.62,
+     {
+      "v_setpoint": 0.31
+     }
+    ],
+    [
+     3.64,
+     {
+      "v_setpoint": 0.32
+     }
+    ],
+    [
+     3.66,
+     {
+      "v_setpoint": 0.33
+     }
+    ],
+    [
+     3.68,
+     {
+      "v_setpoint": 0.34
+     }
+    ],
+    [
+     3.7,
+     {
+      "v_setpoint": 0.35
+     }
+    ],
+    [
+     3.72,
+     {
+      "v_setpoint": 0.36
+     }
+    ],
+    [
+     3.74,
+     {
+      "v_setpoint": 0.37
+     }
+    ],
+    [
+     3.76,
+     {
+      "v_setpoint": 0.38
+     }
+    ],
+    [
+     3.78,
+     {
+      "v_setpoint": 0.39
+     }
+    ],
+    [
+     3.8,
+     {
+      "v_setpoint": 0.4
+     }
+    ],
+    [
+     3.82,
+     {
+      "v_setpoint": 0.41
+     }
+    ],
+    [
+     3.84,
+     {
+      "v_setpoint": 0.42
+     }
+    ],
+    [
+     3.86,
+     {
+      "v_setpoint": 0.43
+     }
+    ],
+    [
+     3.88,
+     {
+      "v_setpoint": 0.44
+     }
+    ],
+    [
+     3.9,
+     {
+      "v_setpoint": 0.45
+     }
+    ],
+    [
+     3.92,
+     {
+      "v_setpoint": 0.46
+     }
+    ],
+    [
+     3.94,
+     {
+      "v_setpoint": 0.47
+     }
+    ],
+    [
+     3.96,
+     {
+      "v_setpoint": 0.48
+     }
+    ],
+    [
+     3.98,
+     {
+      "v_setpoint": 0.49
+     }
+    ],
+    [
+     4.0,
+     {
+      "v_setpoint": 0.5
+     }
+    ],
+    [
+     4.02,
+     {
+      "v_setpoint": 0.51
+     }
+    ],
+    [
+     4.04,
+     {
+      "v_setpoint": 0.52
+     }
+    ],
+    [
+     4.06,
+     {
+      "v_setpoint": 0.53
+     }
+    ],
+    [
+     4.08,
+     {
+      "v_setpoint": 0.54
+     }
+    ],
+    [
+     4.1,
+     {
+      "v_setpoint": 0.55
+     }
+    ],
+    [
+     4.12,
+     {
+      "v_setpoint": 0.56
+     }
+    ],
+    [
+     4.14,
+     {
+      "v_setpoint": 0.57
+     }
+    ],
+    [
+     4.16,
+     {
+      "v_setpoint": 0.58
+     }
+    ],
+    [
+     4.18,
+     {
+      "v_setpoint": 0.59
+     }
+    ],
+    [
+     4.2,
+     {
+      "v_setpoint": 0.6
+     }
+    ],
+    [
+     4.22,
+     {
+      "v_setpoint": 0.61
+     }
+    ],
+    [
+     4.24,
+     {
+      "v_setpoint": 0.62
+     }
+    ],
+    [
+     4.26,
+     {
+      "v_setpoint": 0.63
+     }
+    ],
+    [
+     4.28,
+     {
+      "v_setpoint": 0.64
+     }
+    ],
+    [
+     4.3,
+     {
+      "v_setpoint": 0.65
+     }
+    ],
+    [
+     4.32,
+     {
+      "v_setpoint": 0.66
+     }
+    ],
+    [
+     4.34,
+     {
+      "v_setpoint": 0.67
+     }
+    ],
+    [
+     4.36,
+     {
+      "v_setpoint": 0.68
+     }
+    ],
+    [
+     4.38,
+     {
+      "v_setpoint": 0.69
+     }
+    ],
+    [
+     4.4,
+     {
+      "v_setpoint": 0.7
+     }
+    ],
+    [
+     4.42,
+     {
+      "v_setpoint": 0.71
+     }
+    ],
+    [
+     4.44,
+     {
+      "v_setpoint": 0.72
+     }
+    ],
+    [
+     4.46,
+     {
+      "v_setpoint": 0.73
+     }
+    ],
+    [
+     4.48,
+     {
+      "v_setpoint": 0.74
+     }
+    ],
+    [
+     4.5,
+     {
+      "v_setpoint": 0.75
+     }
+    ],
+    [
+     4.52,
+     {
+      "v_setpoint": 0.76
+     }
+    ],
+    [
+     4.54,
+     {
+      "v_setpoint": 0.77
+     }
+    ],
+    [
+     4.56,
+     {
+      "v_setpoint": 0.78
+     }
+    ],
+    [
+     4.58,
+     {
+      "v_setpoint": 0.79
+     }
+    ],
+    [
+     4.6,
+     {
+      "v_setpoint": 0.8
+     }
+    ],
+    [
+     4.62,
+     {
+      "v_setpoint": 0.81
+     }
+    ],
+    [
+     4.64,
+     {
+      "v_setpoint": 0.82
+     }
+    ],
+    [
+     4.66,
+     {
+      "v_setpoint": 0.83
+     }
+    ],
+    [
+     4.68,
+     {
+      "v_setpoint": 0.84
+     }
+    ],
+    [
+     4.7,
+     {
+      "v_setpoint": 0.85
+     }
+    ],
+    [
+     4.72,
+     {
+      "v_setpoint": 0.86
+     }
+    ],
+    [
+     4.74,
+     {
+      "v_setpoint": 0.87
+     }
+    ],
+    [
+     4.76,
+     {
+      "v_setpoint": 0.88
+     }
+    ],
+    [
+     4.78,
+     {
+      "v_setpoint": 0.89
+     }
+    ],
+    [
+     4.8,
+     {
+      "v_setpoint": 0.9
+     }
+    ],
+    [
+     4.82,
+     {
+      "v_setpoint": 0.91
+     }
+    ],
+    [
+     4.84,
+     {
+      "v_setpoint": 0.92
+     }
+    ],
+    [
+     4.86,
+     {
+      "v_setpoint": 0.93
+     }
+    ],
+    [
+     4.88,
+     {
+      "v_setpoint": 0.94
+     }
+    ],
+    [
+     4.9,
+     {
+      "v_setpoint": 0.95
+     }
+    ],
+    [
+     4.92,
+     {
+      "v_setpoint": 0.96
+     }
+    ],
+    [
+     4.94,
+     {
+      "v_setpoint": 0.97
+     }
+    ],
+    [
+     4.96,
+     {
+      "v_setpoint": 0.98
+     }
+    ],
+    [
+     4.98,
+     {
+      "v_setpoint": 0.99
+     }
+    ],
+    [
+     5.0,
+     {
+      "v_setpoint": 1.0
+     }
+    ],
+    [
+     5.02,
+     {
+      "v_setpoint": 1.01
+     }
+    ],
+    [
+     5.04,
+     {
+      "v_setpoint": 1.02
+     }
+    ],
+    [
+     5.06,
+     {
+      "v_setpoint": 1.03
+     }
+    ],
+    [
+     5.08,
+     {
+      "v_setpoint": 1.04
+     }
+    ],
+    [
+     5.1,
+     {
+      "v_setpoint": 1.05
+     }
+    ],
+    [
+     5.12,
+     {
+      "v_setpoint": 1.06
+     }
+    ],
+    [
+     5.14,
+     {
+      "v_setpoint": 1.07
+     }
+    ],
+    [
+     5.16,
+     {
+      "v_setpoint": 1.08
+     }
+    ],
+    [
+     5.18,
+     {
+      "v_setpoint": 1.09
+     }
+    ],
+    [
+     5.2,
+     {
+      "v_setpoint": 1.1
+     }
+    ],
+    [
+     5.22,
+     {
+      "v_setpoint": 1.11
+     }
+    ],
+    [
+     5.24,
+     {
+      "v_setpoint": 1.12
+     }
+    ],
+    [
+     5.26,
+     {
+      "v_setpoint": 1.13
+     }
+    ],
+    [
+     5.28,
+     {
+      "v_setpoint": 1.14
+     }
+    ],
+    [
+     5.3,
+     {
+      "v_setpoint": 1.15
+     }
+    ],
+    [
+     5.32,
+     {
+      "v_setpoint": 1.16
+     }
+    ],
+    [
+     5.34,
+     {
+      "v_setpoint": 1.17
+     }
+    ],
+    [
+     5.36,
+     {
+      "v_setpoint": 1.18
+     }
+    ],
+    [
+     5.38,
+     {
+      "v_setpoint": 1.19
+     }
+    ],
+    [
+     5.4,
+     {
+      "v_setpoint": 1.2
+     }
+    ],
+    [
+     5.42,
+     {
+      "v_setpoint": 1.21
+     }
+    ],
+    [
+     5.44,
+     {
+      "v_setpoint": 1.22
+     }
+    ],
+    [
+     5.46,
+     {
+      "v_setpoint": 1.23
+     }
+    ],
+    [
+     5.48,
+     {
+      "v_setpoint": 1.24
+     }
+    ],
+    [
+     5.5,
+     {
+      "v_setpoint": 1.25
+     }
+    ],
+    [
+     5.52,
+     {
+      "v_setpoint": 1.26
+     }
+    ],
+    [
+     5.54,
+     {
+      "v_setpoint": 1.27
+     }
+    ],
+    [
+     5.56,
+     {
+      "v_setpoint": 1.28
+     }
+    ],
+    [
+     5.58,
+     {
+      "v_setpoint": 1.29
+     }
+    ],
+    [
+     5.6,
+     {
+      "v_setpoint": 1.3
+     }
+    ],
+    [
+     5.62,
+     {
+      "v_setpoint": 1.31
+     }
+    ],
+    [
+     5.64,
+     {
+      "v_setpoint": 1.32
+     }
+    ],
+    [
+     5.66,
+     {
+      "v_setpoint": 1.33
+     }
+    ],
+    [
+     5.68,
+     {
+      "v_setpoint": 1.34
+     }
+    ],
+    [
+     5.7,
+     {
+      "v_setpoint": 1.35
+     }
+    ],
+    [
+     5.72,
+     {
+      "v_setpoint": 1.36
+     }
+    ],
+    [
+     5.74,
+     {
+      "v_setpoint": 1.37
+     }
+    ],
+    [
+     5.76,
+     {
+      "v_setpoint": 1.38
+     }
+    ],
+    [
+     5.78,
+     {
+      "v_setpoint": 1.39
+     }
+    ],
+    [
+     5.8,
+     {
+      "v_setpoint": 1.4
+     }
+    ],
+    [
+     5.82,
+     {
+      "v_setpoint": 1.41
+     }
+    ],
+    [
+     5.84,
+     {
+      "v_setpoint": 1.42
+     }
+    ],
+    [
+     5.86,
+     {
+      "v_setpoint": 1.43
+     }
+    ],
+    [
+     5.88,
+     {
+      "v_setpoint": 1.44
+     }
+    ],
+    [
+     5.9,
+     {
+      "v_setpoint": 1.45
+     }
+    ],
+    [
+     5.92,
+     {
+      "v_setpoint": 1.46
+     }
+    ],
+    [
+     5.94,
+     {
+      "v_setpoint": 1.47
+     }
+    ],
+    [
+     5.96,
+     {
+      "v_setpoint": 1.48
+     }
+    ],
+    [
+     5.98,
+     {
+      "v_setpoint": 1.49
+     }
+    ],
+    [
+     6.0,
+     {
+      "v_setpoint": 1.5
+     }
+    ],
+    [
+     6.02,
+     {
+      "v_setpoint": 1.51
+     }
+    ],
+    [
+     6.04,
+     {
+      "v_setpoint": 1.52
+     }
+    ],
+    [
+     6.06,
+     {
+      "v_setpoint": 1.53
+     }
+    ],
+    [
+     6.08,
+     {
+      "v_setpoint": 1.54
+     }
+    ],
+    [
+     6.1,
+     {
+      "v_setpoint": 1.55
+     }
+    ],
+    [
+     6.12,
+     {
+      "v_setpoint": 1.56
+     }
+    ],
+    [
+     6.14,
+     {
+      "v_setpoint": 1.57
+     }
+    ],
+    [
+     6.16,
+     {
+      "v_setpoint": 1.58
+     }
+    ],
+    [
+     6.18,
+     {
+      "v_setpoint": 1.59
+     }
+    ],
+    [
+     6.2,
+     {
+      "v_setpoint": 1.6
+     }
+    ],
+    [
+     6.22,
+     {
+      "v_setpoint": 1.61
+     }
+    ],
+    [
+     6.24,
+     {
+      "v_setpoint": 1.62
+     }
+    ],
+    [
+     6.26,
+     {
+      "v_setpoint": 1.63
+     }
+    ],
+    [
+     6.28,
+     {
+      "v_setpoint": 1.64
+     }
+    ],
+    [
+     6.3,
+     {
+      "v_setpoint": 1.65
+     }
+    ],
+    [
+     6.32,
+     {
+      "v_setpoint": 1.66
+     }
+    ],
+    [
+     6.34,
+     {
+      "v_setpoint": 1.67
+     }
+    ],
+    [
+     6.36,
+     {
+      "v_setpoint": 1.68
+     }
+    ],
+    [
+     6.38,
+     {
+      "v_setpoint": 1.69
+     }
+    ],
+    [
+     6.4,
+     {
+      "v_setpoint": 1.7
+     }
+    ],
+    [
+     6.42,
+     {
+      "v_setpoint": 1.71
+     }
+    ],
+    [
+     6.44,
+     {
+      "v_setpoint": 1.72
+     }
+    ],
+    [
+     6.46,
+     {
+      "v_setpoint": 1.73
+     }
+    ],
+    [
+     6.48,
+     {
+      "v_setpoint": 1.74
+     }
+    ],
+    [
+     6.5,
+     {
+      "v_setpoint": 1.75
+     }
+    ],
+    [
+     6.52,
+     {
+      "v_setpoint": 1.76
+     }
+    ],
+    [
+     6.54,
+     {
+      "v_setpoint": 1.77
+     }
+    ],
+    [
+     6.56,
+     {
+      "v_setpoint": 1.78
+     }
+    ],
+    [
+     6.58,
+     {
+      "v_setpoint": 1.79
+     }
+    ],
+    [
+     6.6,
+     {
+      "v_setpoint": 1.8
+     }
+    ],
+    [
+     6.62,
+     {
+      "v_setpoint": 1.81
+     }
+    ],
+    [
+     6.64,
+     {
+      "v_setpoint": 1.82
+     }
+    ],
+    [
+     6.66,
+     {
+      "v_setpoint": 1.83
+     }
+    ],
+    [
+     6.68,
+     {
+      "v_setpoint": 1.84
+     }
+    ],
+    [
+     6.7,
+     {
+      "v_setpoint": 1.85
+     }
+    ],
+    [
+     6.72,
+     {
+      "v_setpoint": 1.86
+     }
+    ],
+    [
+     6.74,
+     {
+      "v_setpoint": 1.87
+     }
+    ],
+    [
+     6.76,
+     {
+      "v_setpoint": 1.88
+     }
+    ],
+    [
+     6.78,
+     {
+      "v_setpoint": 1.89
+     }
+    ],
+    [
+     6.8,
+     {
+      "v_setpoint": 1.9
+     }
+    ],
+    [
+     6.82,
+     {
+      "v_setpoint": 1.91
+     }
+    ],
+    [
+     6.84,
+     {
+      "v_setpoint": 1.92
+     }
+    ],
+    [
+     6.86,
+     {
+      "v_setpoint": 1.93
+     }
+    ],
+    [
+     6.88,
+     {
+      "v_setpoint": 1.94
+     }
+    ],
+    [
+     6.9,
+     {
+      "v_setpoint": 1.95
+     }
+    ],
+    [
+     6.92,
+     {
+      "v_setpoint": 1.96
+     }
+    ],
+    [
+     6.94,
+     {
+      "v_setpoint": 1.97
+     }
+    ],
+    [
+     6.96,
+     {
+      "v_setpoint": 1.98
+     }
+    ],
+    [
+     6.98,
+     {
+      "v_setpoint": 1.99
+     }
+    ],
+    [
+     7.0,
+     {
+      "v_setpoint": 2.0
+     }
+    ],
+    [
+     7.02,
+     {
+      "v_setpoint": 2.01
+     }
+    ],
+    [
+     7.04,
+     {
+      "v_setpoint": 2.02
+     }
+    ],
+    [
+     7.06,
+     {
+      "v_setpoint": 2.03
+     }
+    ],
+    [
+     7.08,
+     {
+      "v_setpoint": 2.04
+     }
+    ],
+    [
+     7.1,
+     {
+      "v_setpoint": 2.05
+     }
+    ],
+    [
+     7.12,
+     {
+      "v_setpoint": 2.06
+     }
+    ],
+    [
+     7.14,
+     {
+      "v_setpoint": 2.07
+     }
+    ],
+    [
+     7.16,
+     {
+      "v_setpoint": 2.08
+     }
+    ],
+    [
+     7.18,
+     {
+      "v_setpoint": 2.09
+     }
+    ],
+    [
+     7.2,
+     {
+      "v_setpoint": 2.1
+     }
+    ],
+    [
+     7.22,
+     {
+      "v_setpoint": 2.11
+     }
+    ],
+    [
+     7.24,
+     {
+      "v_setpoint": 2.12
+     }
+    ],
+    [
+     7.26,
+     {
+      "v_setpoint": 2.13
+     }
+    ],
+    [
+     7.28,
+     {
+      "v_setpoint": 2.14
+     }
+    ],
+    [
+     7.3,
+     {
+      "v_setpoint": 2.15
+     }
+    ],
+    [
+     7.32,
+     {
+      "v_setpoint": 2.16
+     }
+    ],
+    [
+     7.34,
+     {
+      "v_setpoint": 2.17
+     }
+    ],
+    [
+     7.36,
+     {
+      "v_setpoint": 2.18
+     }
+    ],
+    [
+     7.38,
+     {
+      "v_setpoint": 2.19
+     }
+    ],
+    [
+     7.4,
+     {
+      "v_setpoint": 2.2
+     }
+    ],
+    [
+     7.42,
+     {
+      "v_setpoint": 2.21
+     }
+    ],
+    [
+     7.44,
+     {
+      "v_setpoint": 2.22
+     }
+    ],
+    [
+     7.46,
+     {
+      "v_setpoint": 2.23
+     }
+    ],
+    [
+     7.48,
+     {
+      "v_setpoint": 2.24
+     }
+    ],
+    [
+     7.5,
+     {
+      "v_setpoint": 2.25
+     }
+    ],
+    [
+     7.52,
+     {
+      "v_setpoint": 2.26
+     }
+    ],
+    [
+     7.54,
+     {
+      "v_setpoint": 2.27
+     }
+    ],
+    [
+     7.56,
+     {
+      "v_setpoint": 2.28
+     }
+    ],
+    [
+     7.58,
+     {
+      "v_setpoint": 2.29
+     }
+    ],
+    [
+     7.6,
+     {
+      "v_setpoint": 2.3
+     }
+    ],
+    [
+     7.62,
+     {
+      "v_setpoint": 2.31
+     }
+    ],
+    [
+     7.64,
+     {
+      "v_setpoint": 2.32
+     }
+    ],
+    [
+     7.66,
+     {
+      "v_setpoint": 2.33
+     }
+    ],
+    [
+     7.68,
+     {
+      "v_setpoint": 2.34
+     }
+    ],
+    [
+     7.7,
+     {
+      "v_setpoint": 2.35
+     }
+    ],
+    [
+     7.72,
+     {
+      "v_setpoint": 2.36
+     }
+    ],
+    [
+     7.74,
+     {
+      "v_setpoint": 2.37
+     }
+    ],
+    [
+     7.76,
+     {
+      "v_setpoint": 2.38
+     }
+    ],
+    [
+     7.78,
+     {
+      "v_setpoint": 2.39
+     }
+    ],
+    [
+     7.8,
+     {
+      "v_setpoint": 2.4
+     }
+    ],
+    [
+     7.82,
+     {
+      "v_setpoint": 2.41
+     }
+    ],
+    [
+     7.84,
+     {
+      "v_setpoint": 2.42
+     }
+    ],
+    [
+     7.86,
+     {
+      "v_setpoint": 2.43
+     }
+    ],
+    [
+     7.88,
+     {
+      "v_setpoint": 2.44
+     }
+    ],
+    [
+     7.9,
+     {
+      "v_setpoint": 2.45
+     }
+    ],
+    [
+     7.92,
+     {
+      "v_setpoint": 2.46
+     }
+    ],
+    [
+     7.94,
+     {
+      "v_setpoint": 2.47
+     }
+    ],
+    [
+     7.96,
+     {
+      "v_setpoint": 2.48
+     }
+    ],
+    [
+     7.98,
+     {
+      "v_setpoint": 2.49
+     }
+    ],
+    [
+     8.0,
+     {
+      "v_setpoint": 2.5
+     }
+    ],
+    [
+     8.02,
+     {
+      "v_setpoint": 2.51
+     }
+    ],
+    [
+     8.04,
+     {
+      "v_setpoint": 2.52
+     }
+    ],
+    [
+     8.06,
+     {
+      "v_setpoint": 2.53
+     }
+    ],
+    [
+     8.08,
+     {
+      "v_setpoint": 2.54
+     }
+    ],
+    [
+     8.1,
+     {
+      "v_setpoint": 2.55
+     }
+    ],
+    [
+     8.12,
+     {
+      "v_setpoint": 2.56
+     }
+    ],
+    [
+     8.14,
+     {
+      "v_setpoint": 2.57
+     }
+    ],
+    [
+     8.16,
+     {
+      "v_setpoint": 2.58
+     }
+    ],
+    [
+     8.18,
+     {
+      "v_setpoint": 2.59
+     }
+    ],
+    [
+     8.2,
+     {
+      "v_setpoint": 2.6
+     }
+    ],
+    [
+     8.22,
+     {
+      "v_setpoint": 2.61
+     }
+    ],
+    [
+     8.24,
+     {
+      "v_setpoint": 2.62
+     }
+    ],
+    [
+     8.26,
+     {
+      "v_setpoint": 2.63
+     }
+    ],
+    [
+     8.28,
+     {
+      "v_setpoint": 2.64
+     }
+    ],
+    [
+     8.3,
+     {
+      "v_setpoint": 2.65
+     }
+    ],
+    [
+     8.32,
+     {
+      "v_setpoint": 2.66
+     }
+    ],
+    [
+     8.34,
+     {
+      "v_setpoint": 2.67
+     }
+    ],
+    [
+     8.36,
+     {
+      "v_setpoint": 2.68
+     }
+    ],
+    [
+     8.38,
+     {
+      "v_setpoint": 2.69
+     }
+    ],
+    [
+     8.4,
+     {
+      "v_setpoint": 2.7
+     }
+    ],
+    [
+     13.4,
+     {
+      "power_share_setpoint": 0.7
+     }
+    ],
+    [
+     18.4,
+     {
+      "v_setpoint": 0.0
+     }
+    ],
+    [
+     21.4,
+     {
+      "mode_cmd": 4
+     }
+    ]
+   ],
+   "title": "HIL share-step: 50 Hz ramp to 2.7 m/s, share 0.50 -> 0.70"
+  }
+ },
+ "run_entry_s": 3.0,
+ "source": "tools/hil_plant_sim.py SCENARIOS (exported by tools/pi_emulator/export_hil_profiles.py)"
+}
