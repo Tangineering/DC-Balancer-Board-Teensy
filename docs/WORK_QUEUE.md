@@ -57,7 +57,6 @@ updated: 2026-11-30
 | WQ-014 | Regen Node Diagnostics | Run the V_rgn node lab plan to locate the 0.85x sink | P2 | S | blocked:owner-machine | — | bench |
 | WQ-015 | Droop Block Measurement | Measure the AD5443/OPA197 droop block with a DMM | P2 | S | blocked:owner-machine | — | bench |
 | WQ-045 | HIL Purge Scenarios | Add HIL scenarios that cover purge behaviour combinations | P2 | M | queued | WQ-044 | hil |
-| WQ-058 | Tools Test Triage | Triage the pre-existing tools pytest failures to a clean or documented baseline | P2 | M | claimed:round-20261130-2 | — | tooling |
 | WQ-016 | Survivor Blanking Onset | Measure RT1987 conduction onset against the 30 ms survivor blanking | P3 | S | blocked:owner-machine | — | bench |
 | WQ-017 | Share Cut Latency Bench | Measure the share-staircase FC cut latency from a bench log | P3 | S | blocked:owner-machine | — | bench |
 | WQ-018 | Asymmetry Share Sweep | Run the open-loop share sweep above 0.60 A and re-test the +8.1 % residual | P3 | M | blocked:owner-machine | — | bench |
@@ -971,7 +970,7 @@ WQ-005 BLG Version 10 lands first, build after it.
 ### WQ-025 Wall-Clock Test Flakes — Pin the adaptive hi-fi substep in every tight-tolerance test
 
 - **Status:** queued · **Priority:** P3 · **Size:** M · **Track:** tooling · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 7-b10)
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 7-b10) · **Updated:** 2026-11-30 by orchestration session (round-20261130-2: `tools/test_mpc_ems.py::test_the_census_and_trajectory_are_wall_clock_free` and `::test_the_roll_slice_overshoot_is_one_chunk_not_one_item` also failed under load from concurrent agents and pass alone; add them to this item)
 - **Depends on:** — · **Blocks:** —
 
 **Context.** `ElectricalSim.step()` re-derives its substep count from a wall-clock EWMA unless `substep_pin` is set
@@ -1063,7 +1062,7 @@ exists in the completion entry.
 ### WQ-042 Stdlib Suite Repairs — Repair the pre-existing stdlib suite failures and collection errors
 
 - **Status:** queued · **Priority:** P3 · **Size:** M · **Track:** tooling · **Env:** any
-- **Added:** 2026-11-23 by orchestration session (follow-up of WQ-028 HIL Tooling Hygiene, round-20261123-1)
+- **Added:** 2026-11-23 by orchestration session (follow-up of WQ-028 HIL Tooling Hygiene, round-20261123-1) · **Updated:** 2026-11-30 by orchestration session (WQ-058 Tools Test Triage archived (bb3cccc): the encoding fix, the numpy skip and the fw28 triage of this item are done there; the remaining scope is the `sdp_ems_solver.py` overwrite-refusal item; the stdlib suite now collects clean with 0 failures)
 - **Depends on:** — · **Blocks:** —
 
 **Context.** The WQ-028 pilot round ran the stdlib suite (`.venv_hil/Scripts/python.exe -m pytest tools/
@@ -1126,42 +1125,6 @@ from the thesis D-350 `hinf_mimo` patch. The MIMO controller is not flashed; its
 outputs are committed; the cause is stated with the commit that introduced it.
 
 **Verification.** Record the gate lines, gamma values and the bisect result.
-
----
-
-### WQ-058 Tools Test Triage — Triage the pre-existing tools pytest failures to a clean or documented baseline
-
-- **Status:** claimed:round-20261130-2 · **Priority:** P2 · **Size:** M · **Track:** tooling · **Env:** any
-- **Added:** 2026-11-30 by orchestration session (round-20261130-1, WQ-056 EMS Tooling Mass Resolve follow-up)
-- **Depends on:** — · **Blocks:** —
-
-**Context.** WQ-056 EMS Tooling Mass Resolve took a tools pytest baseline at `33af39d` and found more failures than the
-"three pre-existing" its item assumed. Miniforge (`C:/Users/ricky/miniforge3/python.exe -m pytest tools/
---ignore=tools/test_figures.py`): "8 failed, 3411 passed, 18 skipped, 2 xfailed, 1 error". Stdlib
-(`.venv_hil/Scripts/python.exe -m pytest tools/ --ignore=tools/test_figures.py`): "5 failed, 2654 passed, 97 skipped, 1
-xfailed, 2 errors". All reproduce in isolation and none is EMS-related: three `rail_spectral` tests (and a stdlib
-collection error there); `test_dp_results_db::test_every_stored_record_is_still_reachable_by_its_own_key` (75 vs 101,
-known since the 2026-11-04 addendum); two `test_drive_ripple` failures from reading `tools/*.py` with the cp1252 default
-(they pass with `PYTHONUTF8=1`); `test_governor_fw28_equivalence::test_the_closed_loop_trajectory_matches_at_the_greedy_operating_point`;
-`test_sdp_alpha_sweep::test_hil_csv_columns...`; `test_hil_ems_comparison::test_regret_figure...` (stdlib); a collection
-error in `tools/pcb/corridor_route/smd_ban_test.py` (no `shapely`). Known wall-clock flakes
-(`test_the_search_width_reads_no_clock`, `test_transition_roll_slices_and_completes`) fire under load and pass alone. A
-red baseline hides new regressions: every round has to diff failure sets by hand.
-
-**Scope.**
-- For each failure, find the cause and the commit that introduced it, then either fix it (a test or tool defect), mark it
-  `xfail` / `skipif` with the reason and the condition (a missing optional dependency, a gitignored local artifact), or
-  re-pin it from measurement (D-136 Test Re-pin Rule; never widen a tolerance to hide a change).
-- Fix the cp1252 reads in `tools/test_drive_ripple.py` by opening files with `encoding="utf-8"`.
-- Exclude or guard the `tools/pcb/` collection so the tools suite does not need `shapely`.
-- Record the resulting baseline (both interpreters) in the completion entry.
-- Out of scope: firmware and `test/`; the HIL campaign (D-115); EMS table or band changes (WQ-056, archived).
-
-**Acceptance.** Both tools suites run with 0 failures and 0 collection errors, apart from failures that are explicitly
-`xfail` with a stated reason; each change names its cause.
-
-**Verification.** Run both suites twice (once alone, to separate the wall-clock flakes); record the counts and the
-per-failure disposition table in the completion entry.
 
 ---
 

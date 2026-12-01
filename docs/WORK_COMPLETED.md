@@ -35,6 +35,26 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-058 Tools Test Triage — Triage the pre-existing tools pytest failures to a clean or documented baseline
+
+- **Closed:** 2026-11-30 · **Outcome:** done-with-deviations
+- **Executed by:** execution agent on Opus · **Round:** round-20261130-2
+- **Commits / PR:** bb3cccc (tools test triage), merged in the round's wq-058 merge commit
+
+**What was done.** Each pre-existing failure was traced to its cause and introducing commit and fixed or marked: `tools/pcb/conftest.py` (`collect_ignore_glob = ["*"]`; nothing under `tools/pcb/` is a test, and `corridor_route/smd_ban_test.py` is a routing script that matched `*_test.py`); `tools/rail_spectral/test_rail_spectral.py` loads its module by file path (the package `__init__.py` shadowed it, 9bc4c41), skips cleanly without numpy/scipy, and asserts on a failed check under pytest (the counter alone was vacuous); `tools/test_drive_ripple.py` opens files with `encoding="utf-8"` (5d2eb7b); `tools/test_sdp_alpha_sweep.py`'s header parser drops the ripple-only `v_true` / `fly_theta` pair and asserts its `plant.ripple_cfg` guard (a test defect from 05a41fb; `HIL_CSV_COLUMNS` unchanged); `tools/test_hil_ems_comparison.py` regret-figure test gets `@needs_plot` (7afe6f7); `tools/test_governor_fw28_equivalence.py` greedy-point closed-loop case is `xfail(strict=True)`: fw v29 (a5d4cec) bounded the in-band share span while `governor_model._youla_step()` keeps the fw v28 span, measured by building the harness at a5d4cec^ (fw_cut 2652 = port 2652) and at a5d4cec (fw_cut 0, port 2652).
+
+**Why.** A red tools baseline hid new regressions: every round had to diff failure sets by hand (WQ-056 EMS Tooling Mass Resolve follow-up).
+
+**Deviations.** (1) The `test_dp_results_db` reachability failure was left to WQ-023 HIL Tooling Housekeeping, which fixed it in the same round (era drift from `ecebe17`). (2) The fw28 greedy-point case is a strict xfail, not a fix: the fix is the parked I-16 Share Span Tools Mirror (D-115 era), which must remove the mark. (3) The two named wall-clock flakes were left as they are (WQ-025 Wall-Clock Test Flakes owns them); a third, `test_the_census_and_trajectory_are_wall_clock_free`, and `test_the_roll_slice_overshoot_is_one_chunk_not_one_item` also fired under load in the orchestrator's run.
+
+**Verification.** Agent baseline at `acd67a6` (`--continue-on-collection-errors`): numpy "8 failed, 3413 passed, 18 skipped, 2 xfailed, 1 error", stdlib "5 failed, 2656 passed, 97 skipped, 1 xfailed, 2 errors"; after, collection clean, each suite twice (concurrent and alone): stdlib "1 failed, 2658 passed, 99 skipped, 2 xfailed", numpy "1 failed, 3419 passed, 18 skipped, 3 xfailed", the one failure WQ-023's. Orchestrator run on main with WQ-023, WQ-060 and WQ-058 merged (`PYTHONUTF8=1`, `--ignore=tools/test_figures.py`, no collection flags): stdlib "2705 passed, 98 skipped, 2 xfailed"; numpy "3 failed, 3479 passed, 1 skipped, 3 xfailed" under load from three concurrent agents, the three failures all wall-clock tests in `tools/test_mpc_ems.py`; that file alone: "175 passed, 1 xfailed". The direct `tools/rail_spectral/test_rail_spectral.py` run gives "80 passed, 0 failed" (agent).
+
+**Follow-ups.** WQ-042 Stdlib Suite Repairs narrowed to its remaining `sdp_ems_solver.py` overwrite-refusal item. I-16 Share Span Tools Mirror removes the strict xfail when it is unparked. WQ-025 Wall-Clock Test Flakes: add `test_the_census_and_trajectory_are_wall_clock_free` and `test_the_roll_slice_overshoot_is_one_chunk_not_one_item` to its list. `.claude/skills/orchestrated-feature/PROJECT.md` may drop any `--continue-on-collection-errors` guidance.
+
+---
+
+---
+
 ### WQ-060 HIL Look-Ahead Frame Send — Make the HIL PiCommander send the 33-byte look-ahead command frame
 
 - **Closed:** 2026-11-30 · **Outcome:** done-with-deviations
