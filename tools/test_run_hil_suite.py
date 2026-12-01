@@ -76,9 +76,11 @@ def test_build_plan_full_count_40_runs():
     # WQ-061 (2026-11-30): +7 fw v39 legs (the two drive-ripple -ff twins,
     # ems-drive-cycle-ff, exact-tick, lookahead-fallback, share-step,
     # purge-dip) -> 57 scenarios, 84 slots.
-    assert len(plan) == len(SCENARIOS) + len(REPLAY_SUITE) == 84
+    # WQ-067 (2026-11-30): +ems-ftp75-smooth / -smooth-ff -> 59 scenarios,
+    # 86 slots.
+    assert len(plan) == len(SCENARIOS) + len(REPLAY_SUITE) == 86
     kinds = [p["kind"] for p in plan]
-    assert kinds.count("scenario") == 57
+    assert kinds.count("scenario") == 59
     assert kinds.count("replay") == 27
 
 
@@ -90,7 +92,8 @@ def test_build_plan_replay_only():
 
 def test_build_plan_scenarios_only():
     plan = rhs.build_plan(_args(scenarios_only=True))
-    assert len(plan) == 57      # WQ-061: +7 fw v39 legs;
+    assert len(plan) == 59      # WQ-067: +the two ems-ftp75-smooth* legs;
+                                # WQ-061: +7 fw v39 legs;
                                 # 2026-11-04: +the two drive-ripple-* legs;
                                 # 2026-09-03: +fw26-clamp-joint;
                                 # 2026-09-03: +ems-mpc-single;
@@ -5621,6 +5624,9 @@ PI_LIVE_SKIP_SCENARIOS = {
     # (share-step) via "pi_timeline" -- no new code path.
     "drive-ripple-meas-ff", "drive-ripple-force-ff", "ems-drive-cycle-ff",
     "exact-tick", "lookahead-fallback", "purge-dip", "share-step",
+    # WQ-067: the smoothed FTP-75 legs join via "ems" (hold-5050); they are in
+    # FTP75_SCENARIOS as well and the --pi-live gate is ordered first.
+    "ems-ftp75-smooth", "ems-ftp75-smooth-ff",
 }
 
 
@@ -5684,7 +5690,8 @@ def test_build_plan_pi_live_total_count_still_40():
     is unchanged under --pi-live, only their kind (executed vs skipped)
     differs."""
     plan = rhs.build_plan(_args(pi_live=True))
-    assert len(plan) == 84      # WQ-061: +7 fw v39 legs;
+    assert len(plan) == 86      # WQ-067: +the two ems-ftp75-smooth* legs;
+                                # WQ-061: +7 fw v39 legs;
                                 # 2026-11-04: +the two drive-ripple-* legs;
                                 # 2026-09-03: +fw26-clamp-joint;
                                 # 2026-09-03: +ems-mpc-single;
@@ -8419,7 +8426,8 @@ def test_ems_ftp75_sdp_joined_the_with_ftp75_gate():
     assert "ems-ftp75-sdp" in rhs.FTP75_SCENARIOS
     # WP-E: `ems-ftp75-dp` (the drive-cycle frontier BOUND) joined 2026-09-01.
     assert "ems-ftp75-dp" in rhs.FTP75_SCENARIOS
-    assert len(rhs.FTP75_SCENARIOS) == 5
+    # WQ-067 (2026-11-30): the two ems-ftp75-smooth* legs joined the gate.
+    assert len(rhs.FTP75_SCENARIOS) == 7
     plan = {p["name"]: p for p in rhs.build_plan(_args()) if p["kind"] == "scenario"}
     assert "LONG-CYCLE" in plan["ems-ftp75-sdp"]["skip_reason"]
     plan_on = {p["name"]: p for p in rhs.build_plan(_args(with_ftp75=True))

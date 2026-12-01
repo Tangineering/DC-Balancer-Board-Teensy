@@ -33,11 +33,11 @@ campaign is partial: every leg except those that need FC charging, which run on 
 | # | Work | Why | Status |
 |---|---|---|---|
 | P1 | WQ-056 EMS Tooling Mass Resolve | Without it the EMS tables and hydrogen bands are on the 3.5 kg era while the plant is not; the EMS legs would score against stale bands | Archived 2026-11-30 (merged in `9477d39`) |
-| P1b | WQ-059 Latched Fault Telemetry | D-142: the Pi sees only latched faults, so a purge dip no longer stops a run under S-11; the HIL observation frame keeps the transient bits | Queued (L, fw v39) |
+| P1b | WQ-059 Latched Fault Telemetry | D-142: the Pi sees only latched faults, so a purge dip no longer stops a run under S-11; the HIL observation frame keeps the transient bits | Archived 2026-11-30 (WQ-059, merged in `7c628e2`) |
 | P2 | WQ-008 Drive Feedforward Firmware | fw v39 itself | Ready |
-| P3 | WQ-005 BLG Version 10 | Feedforward / phase-clock fields for the D-623 criterion; thesis FW-0 | After WQ-008 |
-| P4 | WQ-060 HIL Look-Ahead Frame Send (was FW-6; thesis WQ-144) | Without the 33-byte frame every 20 ms, a HIL run never exercises the look-ahead feedforward | Queued (M) |
-| P5 | WQ-023 HIL Tooling Housekeeping | `TARGET_FW_VERSION` still 28; one failing `dp_results_db` test | Queued (S) |
+| P3 | WQ-005 BLG Version 10 | Feedforward / phase-clock fields for the D-623 criterion; thesis FW-0 | Archived 2026-11-30 (WQ-005, merged in `4e38947`) |
+| P4 | WQ-060 HIL Look-Ahead Frame Send (was FW-6; thesis WQ-144) | Without the 33-byte frame every 20 ms, a HIL run never exercises the look-ahead feedforward | Archived 2026-11-30 (WQ-060, merged in `0331fc0`) |
+| P5 | WQ-023 HIL Tooling Housekeeping | `TARGET_FW_VERSION` still 28; one failing `dp_results_db` test | Archived 2026-11-30 (WQ-023, round-20261130-2) |
 | P6 | Suite expectations for fw v39 | Re-pin the drive legs' expected values (ripple predictions from the fw v39 header via `tools/drive_ripple.py`, step settling and overshoot bands), and a feedforward on/off switch per leg | Done by WQ-061 Fw39 HIL Suite Readiness: `-ff` twins, scored step bands (section 7, `docs/HIL_SCENARIOS.md` section 12) |
 | P7 | Scored phase-error and packet-rate checks | D-623 (phase error within +/- 0.5 frame at every new frame) and FF section 7.3.3 (packet rate) as suite checks | WQ-061: the host packet rate is scored; the phase error and the board-side receive rate are PENDING on WQ-005 BLG Version 10 (the HIL observation frame does not carry them) |
 
@@ -74,7 +74,7 @@ look-ahead), except where noted.
 | `drive-ripple-meas`, `drive-ripple-force` | 09R `tab:hil-fw37-ripple` gets fw v39 columns; 06R todo "excess of the fw v39 amplitude over the HIL prediction"; 10R drive table "HIL" column (1.0 and 2.7 m/s ripple) |
 | 0 to 2 m/s step (inside `drive-ripple-*`) | 10R drive table: step settling 2 % and overshoot for fw v39 |
 | `ems-drive-cycle` (58 s two-level cycle) | 10R RMS speed error (0.0106 m/s on fw v37 today) |
-| FTP-75 drive cycle, smoothed 50 Hz file (FF section 7.3.1, thesis D-518) | 10R "Drive Cycle Experiment Data" and the bench FTP-75 comparison; new or adapted leg |
+| FTP-75 drive cycle, smoothed 50 Hz file (FF section 7.3.1, thesis D-518) | 10R "Drive Cycle Experiment Data" and the bench FTP-75 comparison; legs `ems-ftp75-smooth` (FF off) and `ems-ftp75-smooth-ff` (FF on), WQ-067, opt-in `--with-ftp75`, `docs/HIL_SCENARIOS.md` section 12.9 |
 | Phase-clock check (ON only) | D-623 phase error per frame; the thesis bench criterion rehearsed on HIL |
 
 ### 4.3 Block C: simple EMS strategies (goal 1)
@@ -86,9 +86,9 @@ bands, no frontier.
 | Leg | Strategy |
 |---|---|
 | `ems-drive-cycle` (shared with 4.2) | `hold-5050`, fixed split |
-| `ems-soc-band` | `soc-band`, rule-based thermostat |
 | `ems-sdp` | `sdp-v6`, one optimal policy, as an example of a table-driven strategy |
-| `ems-ftp75c-socband` (optional) | the same rule on the compressed FTP-75, for regen and charge windows |
+
+The `soc-band` legs (`ems-soc-band`, `ems-ftp75c-socband`) charge from the fuel cell and move to fw v40 (section 7).
 
 ### 4.4 Block D: thesis replays (goal 3)
 
@@ -193,7 +193,7 @@ entry, so JR `tab:hil-replay-groups` keeps its earlier counts or is cut by the w
 
 Each registered scenario carries exactly one class in `FW39_LEG_CLASS` (`tools/run_hil_suite.py`; an import-time assert covers the registry). A leg is fw v40 when a scored check of its `FAULT_EXPECTATIONS` entry requires the FC charge path: an FC_CHARGE switch minimum, a charge-edge census with a non-zero floor, an `I_charge` floor outside a braking window, or a latch that only an FC-charge window produces. fw v39 keeps `FC_CHARGE_ALLOWED` 0, so `chargingControl()` never opens FC_CHARGE (D-143 FC Charging In Fw40). A check that admits zero FC-charge edges (the MPC censuses, `charge_path_never_opens`) does not move a leg. The regen legs stay in the fw v39 set: under `HIL_SIM` the build sets `AG105_VBATN_ISOLATED` 1, and the regen branch opens REGEN with `charge_goal` > 0 and a braking command. A dropped leg serves no D-141 goal.
 
-`tools/run_hil_suite.py --plan fw39` runs the fw v39 set: 57 scenario slots, 36 legs execute, about 36 min with the 5 s settle pauses. `--with-ftp75` adds four FTP-75 legs (W7), `--with-ftp75c` four compressed-cycle legs. The fw v40 and dropped legs appear as SKIP records with the reason below.
+`tools/run_hil_suite.py --plan fw39` runs the fw v39 set: 59 registered scenarios, 36 legs execute, about 36 min with the 5 s settle pauses. `--with-ftp75` adds six FTP-75 legs (the four W7 legs `ems-ftp75-5050`, `-mpc`, `-sdp`, `-dp`, and the two smoothed 50 Hz legs `ems-ftp75-smooth` and `ems-ftp75-smooth-ff` of WQ-067 Fw39 FTP-75 Drive Leg; `ems-ftp75-socband` is fw v40), `--with-ftp75c` four compressed-cycle legs. The fw v40 and dropped legs appear as SKIP records with the reason below.
 
 | Leg | Class | Reason |
 |---|---|---|
