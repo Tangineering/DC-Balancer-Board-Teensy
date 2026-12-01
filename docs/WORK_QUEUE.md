@@ -29,7 +29,7 @@ How to use it:
   owner. Rules in `work-queue-add`, "Field rules".
 
 ```yaml
-next_id: WQ-065
+next_id: WQ-068
 updated: 2026-11-30
 ```
 
@@ -42,13 +42,14 @@ updated: 2026-11-30
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-059 | Latched Fault Telemetry | Send only latched faults to the Pi; keep transient bits on the SD log | P1 | L | queued | — | firmware |
-| WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | WQ-005 | bench |
-| WQ-005 | BLG Version 10 | Define and ship the interim BLG v10 record in fw v39 | P1 | L | claimed:round-20261130-3 | — | firmware |
+| WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
-| WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | WQ-005 | bench |
-| WQ-003 | Feedforward HIL Legs | Run the HIL drive legs with the drive feedforward enabled | P1 | M | blocked:owner-machine | WQ-061 | hil |
-| WQ-061 | Fw39 HIL Suite Readiness | Prepare the HIL suite expectations and new legs for the fw v39 campaign | P1 | M | claimed:round-20261130-3 | — | hil |
-| WQ-062 | Fw39 HIL Campaign | Run the partial fw v39 HIL campaign and hand the results to the thesis | P1 | M | blocked:owner-machine | WQ-005, WQ-059, WQ-061 | hil |
+| WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
+| WQ-003 | Feedforward HIL Legs | Run the HIL drive legs with the drive feedforward enabled | P1 | M | blocked:owner-machine | — | hil |
+| WQ-062 | Fw39 HIL Campaign | Run the partial fw v39 HIL campaign and hand the results to the thesis | P1 | M | blocked:owner-machine | WQ-059 | hil |
+| WQ-065 | Fw39 Pending Check Wiring | Score the three PENDING fw v39 HIL checks from BLG v10 data | P2 | M | queued | — | hil |
+| WQ-066 | Pi Command Cadence Grid | Put the 22-byte HIL Pi command stream on the 20 ms grid | P2 | S | queued | — | hil |
+| WQ-067 | Fw39 FTP-75 Drive Leg | Add the smoothed 50 Hz FTP-75 drive leg of the fw v39 campaign plan | P2 | S | queued | — | hil |
 | WQ-009 | Share Noise Bench Capture | Capture the 1 kHz share-noise BLG that settles the open noise questions | P2 | M | blocked:owner-machine | — | bench |
 | WQ-010 | Share Noise Firmware Actions | Implement the fw v37 noise-review firmware actions F1, F3, F4 and F7 | P2 | L | queued | WQ-009 | firmware |
 | WQ-011 | Telemetry Protocol V5 | Add fw_version, loop-rate and boxcar fields as telemetry protocol v5 | P2 | L | queued | — | firmware |
@@ -247,7 +248,7 @@ PENDING FLASH.
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** S · **Track:** bench · **Env:** bench, hil-rig
 - **Added:** 2026-11-25 by orchestration session (thesis hand-off intake, D-127 Feedforward Handoff Go-Ahead; thesis FW-0) · **Updated:** 2026-11-25 by orchestration session (D-129 Loop Measurement On Fw39: the measurement runs on fw v39 from the WQ-055 Loop Period Tracking BLG fields; the State-98 readout is dropped; title changed from "Measure the loop and drive-tick periods on bench and HIL builds") · **Updated:** 2026-11-25 by orchestration session (D-132 Exact Tick In Fw39: verifies the fw v39 tick; depends on WQ-050; Q-25 Tick Verification Build open) · **Updated:** 2026-11-30 by orchestration session (WQ-050 Exact Drive Tick archived: the drive tick is a deadline grid in the main loop (`deadlineDue()`, no timer interrupt); expect a mean drive-tick period of exactly 2000 us with individual intervals of one or two loop passes (1136 / 2272 us at the measured loop); this item carries WQ-050's owner-verifiable line)
-- **Depends on:** WQ-005 · **Blocks:** —
+- **Depends on:** — (WQ-005 archived) · **Blocks:** —
 
 **Context.** The thesis hand-off plan (`C:\Life Ops\School\Thesis\Thesis\modeling\docs\FIRMWARE_HANDOFF_PLAN.md`
 section 2, thesis `bc4a299`) infers that the drive gate runs every approximately 2272 us on hardware, while every drive
@@ -282,7 +283,7 @@ separately.
 ### WQ-043 BQ25798 Charger Firmware — Replace the Ag105 charger firmware with the BQ25798 charger path
 
 - **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8; D-118 BLG Version 10 Content, D-116 Ag105 Item Retirement) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 1/1: D-125) · **Updated:** 2026-11-25 by orchestration session (charger hand-off review and thesis hand-off intake: r9-30 via WQ-054, FR-20 split, CSV rows 19 and 22, couplings with WQ-044 / WQ-046 / WQ-049 / WQ-050) · **Updated:** 2026-11-25 by orchestration session (D-131 Firmware Version Plan: runs after the drive-control updates, depends on WQ-008, fw v40 or later) · **Updated:** 2026-11-25 by orchestration session (WQ-048 D-BT-SQ Bridge Records archived: FR-48 and T-D-15 are retired; their replacement is the proposed D-133 Bridge-Open Check (Idle ACK probe of 0x6B against V_batt, and the FR-51 open-path criteria in Run), which needs Ricky's ruling before this round implements it; `BT_SEQUENCE_ENABLE` (pin 32) now drives an EN trace with no part on it, so state its role in the firmware and in the IO CSV Notes column; the bridge fuse part is Q-26 Bridge Fuse Part) · **Updated:** 2026-11-25 by orchestration session (D-134 Interim BLG In Fw39: no longer blocks WQ-005; this round bumps the BLG version past the interim v10 for the BQ25798 fields that replace `ag105_status_raw` and the Ag105 charger flag byte, keeping every earlier version decodable) · **Updated:** 2026-11-30 by orchestration session (owner-review intake, Review 2/2: D-133 Bridge-Open Check accepted with changes and active: implement it; the battery-link fault and the FR-51 `bat_path_fault` clear only on a later 0x6B ACK under the Idle-probe conditions, not at a power cycle or Idle entry; the regen refusal stays. D-139 Bridge Fuse Part: the fuse rating stays TODO(verify: fuse datasheet / T-A-05c)) · **Updated:** 2026-11-30 by orchestration session (D-143 FC Charging In Fw40: this round also enables FC charging, `FC_CHARGE_ALLOWED` 1, for every build of fw v40, with tests of the FC charge path through the BQ25798; the fw v35 FC-charge-path tests that `FC_CHARGE_ALLOWED` 0 disabled are restored or re-pinned (D-136). The FC-charging HIL legs then run (parking lot: Fw40 FC Charging HIL Legs))
+- **Added:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8; D-118 BLG Version 10 Content, D-116 Ag105 Item Retirement) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 1/1: D-125) · **Updated:** 2026-11-25 by orchestration session (charger hand-off review and thesis hand-off intake: r9-30 via WQ-054, FR-20 split, CSV rows 19 and 22, couplings with WQ-044 / WQ-046 / WQ-049 / WQ-050) · **Updated:** 2026-11-25 by orchestration session (D-131 Firmware Version Plan: runs after the drive-control updates, depends on WQ-008, fw v40 or later) · **Updated:** 2026-11-25 by orchestration session (WQ-048 D-BT-SQ Bridge Records archived: FR-48 and T-D-15 are retired; their replacement is the proposed D-133 Bridge-Open Check (Idle ACK probe of 0x6B against V_batt, and the FR-51 open-path criteria in Run), which needs Ricky's ruling before this round implements it; `BT_SEQUENCE_ENABLE` (pin 32) now drives an EN trace with no part on it, so state its role in the firmware and in the IO CSV Notes column; the bridge fuse part is Q-26 Bridge Fuse Part) · **Updated:** 2026-11-25 by orchestration session (D-134 Interim BLG In Fw39: no longer blocks WQ-005; this round bumps the BLG version past the interim v10 for the BQ25798 fields that replace `ag105_status_raw` and the Ag105 charger flag byte, keeping every earlier version decodable) · **Updated:** 2026-11-30 by orchestration session (owner-review intake, Review 2/2: D-133 Bridge-Open Check accepted with changes and active: implement it; the battery-link fault and the FR-51 `bat_path_fault` clear only on a later 0x6B ACK under the Idle-probe conditions, not at a power cycle or Idle entry; the regen refusal stays. D-139 Bridge Fuse Part: the fuse rating stays TODO(verify: fuse datasheet / T-A-05c)) · **Updated:** 2026-11-30 by orchestration session (D-143 FC Charging In Fw40: this round also enables FC charging, `FC_CHARGE_ALLOWED` 1, for every build of fw v40, with tests of the FC charge path through the BQ25798; the fw v35 FC-charge-path tests that `FC_CHARGE_ALLOWED` 0 disabled are restored or re-pinned (D-136). The FC-charging HIL legs then run (parking lot: Fw40 FC Charging HIL Legs)) · **Updated:** 2026-11-30 by orchestration session (WQ-005 archived: BLG v10 is the interim fw v39 record; the BQ25798 fields go into v11)
 - **Depends on:** — (WQ-008 archived) · **Blocks:** —
 
 **Context.** The Ag105 is replaced by a BQ25798 charger path (`docs/charger_replacement_evaluation_2026-11-05.md`; r8
@@ -299,8 +300,9 @@ ruled that it defines the charger fields of BLG v10 (D-118 BLG Version 10 Conten
   (preconditions for charging, pin map, principal requirements, IO CSV amendments) and the R5 watchdog firmware.
 - Remove or retire the Ag105 code paths (`pollAg105()`, the `J` exerciser, `AG105_*` constants) that the new path
   replaces; keep the D-114 Charger Adverse Behaviour Requirement.
-- Define the BQ25798 status fields for BLG v10 (WQ-005 BLG Version 10) and for the `charger_status` byte of telemetry v5
-  (WQ-011 Telemetry Protocol V5), and write them into the design note.
+- Define the BQ25798 status fields for the next BLG version (v11: the interim BLG v10 shipped in fw v39 by WQ-005 BLG
+  Version 10, D-134; append after offset 171) and for the `charger_status` byte of telemetry v5 (WQ-011 Telemetry
+  Protocol V5), and write them into the design note.
 - Design for D-BT-SQ bridged (D-125 D-BT-SQ Bridged): the battery is always connected to the charger. Re-specify or
   retire FR-48 "D-BT-SQ shorted" detection (`docs/charger_bq25798_custom_board_2026-11-10.md:1848-1849`), which
   latches on what is now the normal state, and its test T-D-15 (`:3977`); the WQ-048 D-BT-SQ Bridge Records item
@@ -333,60 +335,11 @@ ruled that it defines the charger fields of BLG v10 (D-118 BLG Version 10 Conten
 
 ---
 
-### WQ-005 BLG Version 10 — Define and ship the interim BLG v10 record in fw v39
-
-- **Status:** claimed:round-20261130-3 · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-2 and the BLG v10 part of 0k-3) · **Updated:** 2026-11-24 by orchestration session (owner-review intake: D-116 Ag105 Item Retirement) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-118) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: D-128 adds four FFL-18 fields; depends on WQ-008) · **Updated:** 2026-11-25 by orchestration session (D-130 Loop Period Tracking: loop-period fields from WQ-055) · **Updated:** 2026-11-25 by orchestration session (D-134 Interim BLG In Fw39: ships in fw v39 without the charger fields; no longer depends on WQ-043; title changed from "Define and ship one BLG v10 record for the feedforward and diagnostic fields") · **Updated:** 2026-11-30 by orchestration session (WQ-007 Feedforward Constant Generation follow-up: FF section 6.6 step 13 logs `driveFf_x` (before the increment) and `driveFf_phErr` for the D-623 bench criterion, but thesis D-609 and D-128 BLG V10 Feedforward Fields list only `driveFf_vRef`, `driveFf_aRef`, `driveFfLa_micros` and `driveFfLa_frame`; settle with the modeling session which fields the record carries) · **Updated:** 2026-11-30 by orchestration session (WQ-008 archived (a0b924b): the FFL-18 state is `driveFf_x` (it holds the NEXT tick's position after a step: log `driveFf_x - driveFf_xInc`, the position the B-spline read, for the D-623 criterion), `driveFf_xInc`, `driveFf_phErr`, `driveFf_frame`, `driveFfLa_frame`, `driveFfLa_micros`; also log `driveFfPathLast` (FFL-18 in use) so a log shows which law ran; the FF-off build stamps 1039 at header offset 18; blocks WQ-064)
-- **Depends on:** — (WQ-008 archived) · **Blocks:** WQ-049, WQ-062, WQ-064
-
-**Context.** Two legacy entries planned a BLG bump, and one bump must carry both. The bench evaluation of the drive
-feedforward needs `driveFf_iFF` and the delayed reference `driveFf_vErrRef` to
-separate the feedforward contribution from the feedback contribution; `docs/drive_ff_prototype.md` section 7 item 4
-left open whether a BLG field is needed or offline reconstruction suffices; Ricky ruled that the fields
-are logged (D-118 BLG Version 10 Content). The 2026-11-04 plan also listed a
-"BLG v10" for diagnostics (`docs/fw37_planning_2026-11-04.md:390`: `switch_state`, `ag105_status_raw` and the charger
-flag byte in the spare bytes) and, for an exact per-slot encoder pitch map, about 13 B of encoder fields
-(`docs/fw37_planning_2026-11-04.md:315`: the last accepted A-rise `micros()`, `encPosAtLastEdge`, the last stored period
-and `posMag`). The BLG is v9 since fw v28 rev 5 (`teensy_controller/teensy_controller.ino:5754`
-`#define LOG_FORMAT_VERSION 9u`, 116 B records). The charger byte is redefined for the BQ25798 charger (D-116 Ag105
-Item Retirement).
-
-**Scope.**
-- Append the fields of D-118 BLG Version 10 Content and D-128 BLG V10 Feedforward Fields to the BLG record as v10:
-  `driveFf_iFF`, `driveFf_vErrRef`, `driveFf_vRef`, `driveFf_aRef`, `driveFfLa_micros`, `driveFfLa_frame` (the last
-  four are FFL-18 state from WQ-008 Drive Feedforward Firmware; `FF_RIPPLE_FIRMWARE_HANDOFF.md` section 4 in the thesis
-  repo gives the 500 Hz logging intent), the loop-period and drive-tick fields of WQ-055 Loop Period Tracking (D-130
-  Loop Period Tracking),
-  `switch_state` and the encoder pitch-map fields; keep `ag105_status_raw` and the Ag105 charger flag byte as they are in
-  v9 (D-134 Interim BLG In Fw39: this interim v10 ships in fw v39, and the charger round WQ-043 bumps the version again
-  for the BQ25798 fields); keep v1-v9 decoding byte-identical; update
-  `tools/decode_benchlog.py`, `tools/benchlog_analysis` and `make_test_blg`.
-- Use the `orchestrated-feature` skill (firmware change, `self-review`, all four test targets).
-- Integrate in the fw v39 build with WQ-008 Drive Feedforward Firmware (D-131 Firmware Version Plan); the loop-period
-  fields and the `loopStatsTakeMaxForRecord()` call are defined in `docs/loop_period_tracking.md` (WQ-055): place
-  the four fields of its section 3.1 (`loop_period_last_us` u16, `loop_seq` u8, `loop_period_max_us` u16,
-  `drive_tick_last_us` u16, 7 B); call `loopStatsTakeMaxForRecord()` once per STORED record, after the ring-full
-  drop check in `logSampleTick()`, and once at log open with the result discarded (section 2.2), so record 1 does
-  not carry the boot maximum; tell the decoder that the first record's `drive_tick_last_us` is inherited (section 3).
-  Decide whether a u8 drive-tick sequence counter is added (the drive law runs about every second loop, so equal
-  consecutive `drive_tick_last_us` values cannot be told from "no new execution" without it).
-- Out of scope: enabling the feedforward by default (WQ-008 Drive Feedforward Firmware); the analyzer executable
-  rebuild (WQ-024 Benchlog Analyzer Executable, re-run after this item lands).
-
-**Acceptance.**
-- `run_tests`, `run_tests_bench`, `run_tests_hil` and `run_tests_encoder` pass with 0 warnings; a decoder test reads a
-  v10 record and every v1-v9 fixture unchanged.
-
-**Verification.** Run the `test` skill for the four targets and the decoder's own test suite; record the BLG version and
-the record size in `docs/firmware-versions.md`.
-
----
-
 ### WQ-003 Feedforward HIL Legs — Run the HIL drive legs with the drive feedforward enabled
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** hil · **Env:** hil-rig
 - **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-1) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119) · **Updated:** 2026-11-30 by orchestration session (D-141 HIL Campaign Goals Fw39: the hold no longer applies; this item runs as block B of WQ-062 Fw39 HIL Campaign, with the 33-byte frame send from WQ-060 HIL Look-Ahead Frame Send and the fw v39 expectations from WQ-061; the drive stimuli stay identical to fw v37 and the bench) · **Updated:** 2026-11-30 by orchestration session (WQ-008 archived: fw v39 runs FFL-18 only after a valid 33-byte frame (`--lookahead on`, WQ-060); a 22-byte HIL stream runs the fw v38 law, so the feedforward-off comparison can be the same image with `--lookahead off`)
-- **Depends on:** WQ-061 · **Blocks:** —
+- **Depends on:** — (WQ-061 archived) · **Blocks:** —
 
 **Context.** Commit `adc47c1` (merged in `68ca745`, 2026-11-23) added a 2-DOF drive reference feedforward on top of
 fw v38 behind `USE_DRIVE_FEEDFORWARD`, default OFF (`teensy_controller/teensy_controller.ino:4390`), so the default
@@ -1137,53 +1090,11 @@ the counts and the signal-table file name in the completion entry.
 
 ---
 
-### WQ-061 Fw39 HIL Suite Readiness — Prepare the HIL suite expectations and new legs for the fw v39 campaign
-
-- **Status:** claimed:round-20261130-3 · **Priority:** P1 · **Size:** M · **Track:** hil · **Env:** any
-- **Added:** 2026-11-30 by orchestration session (round-20261130-1 follow-up; D-141 to D-143 rulings) · **Updated:** 2026-11-30 by orchestration session (WQ-060 HIL Look-Ahead Frame Send archived: `PiCommander(lookahead=..., la_faults=...)`, `--lookahead`, `--la-*` flags and scenario keys `pi_lookahead` / `pi_lookahead_faults` exist (`docs/HIL_USER_MANUAL.md` section 8); also settle the profile-end / SAFE rule: the simulator holds the present setpoint in the future slots past the profile end and in SAFE, while the Pi bridge sends 0.0 (thesis D-546 / D-547); align the simulator with the bridge unless a leg needs otherwise, and record the choice) · **Updated:** 2026-11-30 by orchestration session (D-144 Replay Suite Deprecated answers Q-30: no replay half)
-- **Depends on:** — (WQ-060 archived) · **Blocks:** WQ-062, WQ-003
-
-**Context.** D-141 HIL Campaign Goals Fw39 sets the campaign goals and makes the fw v39 campaign partial: every leg
-except those that need FC charging, which wait for fw v40 (D-143 FC Charging In Fw40). The plan is
-`docs/hil_campaign_plan_fw39.md` (blocks A to D, the thesis writing requirements W1-W11 in section 4.5 and the modeling
-requirements in section 4.6). The suite expectations were set on fw v28 and a 9-leg subset ran on fw v37
-(`hil_report_20261104_125053`). fw v39 changes the drive tick (WQ-050 Exact Drive Tick), the drive law mass (WQ-051), the
-feedforward (WQ-008) and the command packet (WQ-052).
-
-**Scope.**
-- Classify every suite leg as fw v39 (runs), fw v40 (needs FC charging; for example `charge-cruise`, `charge-regen`,
-  `regen-harvest-true` and the charge windows of the ftp75c legs — check each against `FC_CHARGE_ALLOWED` 0) or
-  dropped, and add a plan selector (`--plan fw39` or equivalent) that runs the fw v39 set; the fw v40 set is listed in
-  `docs/hil_campaign_plan_fw39.md`.
-- Re-derive the fw v39 expectations: the drive-ripple predictions from the generated `drive_controller_coeffs.h` through
-  `tools/drive_ripple.py`, step settling and overshoot bands, with the feedforward off and on. The drive stimuli stay
-  identical to fw v37 and the bench (the step, the four 10 s holds, the 58 s cycle): do not re-tune the ripple
-  scenarios (thesis writing requirement W4).
-- Add scored checks: the WQ-050 mean drive-tick period (2000 us) from the WQ-055 loop-timing fields, the look-ahead
-  packet rate, and the feedforward phase error (thesis D-623, within +/- 0.5 frame at every new frame) where the HIL
-  frames expose it; state where a check needs WQ-008 or WQ-005 fields and leave it pending if they are not merged.
-- Add the legs `exact-tick`, `lookahead-fallback` (uses the WQ-060 hooks), a share step (0.5 to 0.7 at 5 s into a 10 s
-  hold at 2.7 m/s) and an injected purge dip that reads the UV_FC dwell without a latch.
-- D-144 Replay Suite Deprecated: the fw v39 plan selector runs no replay entries; mark `tools/hil_replay_suite.py`,
-  the replay half of `tools/run_hil_suite.py` and `docs/HIL_REPLAY_LOGS.md` deprecated in their headers and in
-  `docs/HIL_USER_MANUAL.md` (do not delete code, logs or tests; existing tests keep passing), and state in
-  `docs/hil_campaign_plan_fw39.md` that W7 gets no fw v39 replay counts.
-- Document the legs in `docs/HIL_SCENARIOS.md`.
-- Out of scope: running the campaign (WQ-062 Fw39 HIL Campaign); the purge-prediction scenarios (WQ-045 HIL Purge
-  Scenarios, which need WQ-044 Purge Prediction Scheme); EMS hydrogen bands, frontiers and the parked ideas I-16 to I-28.
-
-**Acceptance.** Each new leg runs end to end in the offline host plant; both Python suite sets pass with no new failures
-against the WQ-058 baseline; the leg classification table is in `docs/hil_campaign_plan_fw39.md`.
-
-**Verification.** Run both Python suite sets and one offline run of each new leg; record the counts.
-
----
-
 ### WQ-062 Fw39 HIL Campaign — Run the partial fw v39 HIL campaign and hand the results to the thesis
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** hil · **Env:** hil-rig
 - **Added:** 2026-11-30 by orchestration session (round-20261130-1 follow-up; D-141 to D-143 rulings) · **Updated:** 2026-11-30 by orchestration session (WQ-008 archived: FFL-18 runs only on a `--lookahead on` stream; build the HIL image with WQ-059 and WQ-063 merged) · **Updated:** 2026-11-30 by orchestration session (D-144 Replay Suite Deprecated answers Q-30: no replay half)
-- **Depends on:** WQ-005, WQ-059, WQ-061 · **Blocks:** —
+- **Depends on:** WQ-059 · **Blocks:** —
 
 **Context.** D-141 HIL Campaign Goals Fw39 lifts the D-115 hold with three goals (simple EMS strategies shown to work,
 general firmware validation, HIL results for the thesis) and makes the fw v39 campaign partial: the FC-charging legs
@@ -1216,7 +1127,7 @@ its block B (feedforward off and on).
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** bench · **Env:** bench
 - **Added:** 2026-11-30 by orchestration session (round-20261130-2, WQ-008 Drive Feedforward Firmware follow-up)
-- **Depends on:** WQ-005 · **Blocks:** —
+- **Depends on:** — (WQ-005 archived) · **Blocks:** —
 
 **Context.** WQ-008 Drive Feedforward Firmware shipped FFL-18 as fw v39 (PENDING FLASH); its owner-verifiable half moves
 here. FFL-18 runs only on a Pi link that has sent a valid 33-byte look-ahead frame (`driveFfLa_laSeen`) and outside State
@@ -1241,6 +1152,81 @@ and `driveFf_phErr`).
 hold; the ripple and ramp criteria of section 6.6 are recorded against the FF-off build.
 
 **Verification.** The `benchlog-agent-analysis` skill on the BLG v10 logs; cite the log names.
+
+---
+
+### WQ-065 Fw39 Pending Check Wiring — Score the three PENDING fw v39 HIL checks from BLG v10 data
+
+- **Status:** queued · **Priority:** P2 · **Size:** M · **Track:** hil · **Env:** any
+- **Added:** 2026-11-30 by orchestration session (round-20261130-3 follow-up) from WQ-061 Fw39 HIL Suite Readiness and WQ-005 BLG Version 10
+- **Depends on:** — · **Blocks:** —
+
+**Context.** WQ-061 Fw39 HIL Suite Readiness added three checks to the `fw39` expectation key of `tools/run_hil_suite.py`
+that it could only record as PENDING: `fw39_drive_tick_wq055` (the WQ-055 / WQ-050 mean drive-tick period of 2000 us),
+`fw39_ff_phase_error` (thesis D-623: the FFL-18 phase error within +/- 0.5 frame at every new frame) and
+`fw39_lookahead_rx_rate` (the board-side look-ahead receive rate). No HIL-visible channel carried them. WQ-005 BLG
+Version 10 now logs `loop_period_last_us`, `drive_tick_last_us`, `drive_tick_seq`, `ff_ph_err`, `ff_la_frame` and
+`ff_la_micros` in every BLG v10 record (PLAN.md 9g-WQ-005), but the HIL suite reads only the 18-byte observation frame.
+
+**Scope.**
+- Choose and record the route: (a) read a BLG v10 log written by the HIL Teensy during the leg (check whether a State-2
+  run can be logged under `HIL_SIM`; State-98 profiles and `K 1` are the logged paths today) and score the three checks
+  from it after the run; or (b) report that the route needs a firmware or HIL-frame change, and raise that item. Do
+  not change the HIL frame or the firmware in this item.
+- With route (a), score the three checks with `tools/decode_benchlog.py` (`drive_tick_inherited` excludes the first
+  in-log intervals) and keep their PENDING record when no log is present.
+- Out of scope: the bench criteria (WQ-064 Feedforward Bench Verification, WQ-049 Loop Period Measurement).
+
+**Acceptance.** Either the three checks score from a synthetic BLG v10 log in a test (`make_test_blg.py --v10`), with
+PENDING kept when no log exists, or a written finding names the missing route and a new item carries it; both Python
+suite sets pass with no new failures.
+
+**Verification.** Run both Python suite sets; record the route and the counts.
+
+---
+
+### WQ-066 Pi Command Cadence Grid — Put the 22-byte HIL Pi command stream on the 20 ms grid
+
+- **Status:** queued · **Priority:** P2 · **Size:** S · **Track:** hil · **Env:** any
+- **Added:** 2026-11-30 by orchestration session (round-20261130-3 follow-up) from WQ-061 Fw39 HIL Suite Readiness
+- **Depends on:** — · **Blocks:** —
+
+**Context.** WQ-061 found that the HIL `PiCommander` in `tools/hil_plant_sim.py` re-armed each frame from the wall-clock
+host tick, so the stream ran at 48.6-48.7 frames/s instead of 50. It moved only the 33-byte look-ahead stream to a 20 ms
+deadline grid (50.00 frames/s); the 22-byte stream keeps the old cadence, which changes every existing leg's command
+timing if moved.
+
+**Scope.**
+- Move the 22-byte stream onto the same 20 ms grid; re-pin the WQ-060 digest and any cadence-dependent tests (D-136).
+- Record the change in `docs/HIL_USER_MANUAL.md` section 8.
+- Out of scope: the 33-byte stream (done in WQ-061); firmware.
+
+**Acceptance.** The 22-byte stream measures 50 Hz +/- 1 % in an offline host-plant run; both Python suite sets pass with
+no new failures.
+
+**Verification.** One offline run of a 22-byte leg; both Python suite sets; record the measured rate.
+
+---
+
+### WQ-067 Fw39 FTP-75 Drive Leg — Add the smoothed 50 Hz FTP-75 drive leg of the fw v39 campaign plan
+
+- **Status:** queued · **Priority:** P2 · **Size:** S · **Track:** hil · **Env:** any
+- **Added:** 2026-11-30 by orchestration session (round-20261130-3 follow-up) from WQ-061 Fw39 HIL Suite Readiness
+- **Depends on:** — · **Blocks:** —
+
+**Context.** `docs/hil_campaign_plan_fw39.md` section 4.2 lists a smoothed 50 Hz FTP-75 drive leg (thesis
+`FF_RIPPLE_FIRMWARE_HANDOFF.md` section 7.3.1); WQ-061 did not add it because its scope list did not name it.
+
+**Scope.**
+- Add the leg to `tools/hil_plant_sim.py` and the `fw39` plan of `tools/run_hil_suite.py`, with the feedforward on
+  (`pi_lookahead`) and an FF-off twin, from the thesis smoothed file named in section 7.3.1 (read-only in the thesis
+  repo; copy the profile in with its source commit).
+- Document it in `docs/HIL_SCENARIOS.md` section 12.
+- Out of scope: running the campaign (WQ-062 Fw39 HIL Campaign).
+
+**Acceptance.** The leg runs end to end in the offline host plant; both Python suite sets pass with no new failures.
+
+**Verification.** One offline run; both Python suite sets; record the counts.
 
 ---
 
