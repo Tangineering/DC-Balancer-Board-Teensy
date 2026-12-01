@@ -667,7 +667,11 @@ The source is thesis `modeling/docs/FF_RIPPLE_FIRMWARE_HANDOFF.md` sections 6.1 
 thesis `main` `1fdeaa81` (the file was last changed at `5b4fb9ae`). Section 6.2 was implemented
 earlier by WQ-052 Look-Ahead Command Packet. Sections 6.3 and 6.4 are implemented here. The bench
 steps of FF section 6.6 (steps 10 to 32) and the BLG v10 fields (WQ-005 BLG Version 10) are
-outside the scope of this section.
+outside the scope of this section. BLG v10 (WQ-005) logs `driveFf_iFF`, `driveFf_vErrRef`,
+`driveFf_vRef`, `driveFf_aRef`, `driveFf_x - driveFf_xInc` (the read position), `driveFf_phErr`,
+`driveFfLa_micros`, `driveFfLa_frame`, `driveFf_frame` and the path bits of `ff_bits`
+(`driveFfPathLast`, `driveFfEnable`, `driveFfLa_seen`, `driveFfLa_laSeen`) at offsets 116-170
+(`PLAN.md` block "9g-WQ-005").
 
 ### 10.2 Implementation
 

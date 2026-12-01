@@ -82,8 +82,10 @@ inline int digitalRead(int pin) {
 }
 inline int  digitalPinToInterrupt(int pin) { return pin; }
 inline void attachInterrupt(int, void(*)(), int) {}
-inline void noInterrupts() {}
-inline void interrupts()   {}
+// WQ-005: depth counters so a test can assert that a code path leaves interrupts as it found them.
+inline long g_mask_calls = 0, g_unmask_calls = 0;
+inline void noInterrupts() { g_mask_calls++; }
+inline void interrupts()   { g_unmask_calls++; }
 
 // ── Mock Serial ───────────────────────────────────────────────────────────────
 // Template-based so it accepts every type the .ino passes without overload ambiguity.

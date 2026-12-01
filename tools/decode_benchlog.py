@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode .BLG bench-log files (format versions 1-8) into CSV.
+"""Decode .BLG bench-log files (format versions 1-10) into CSV.
 
 The firmware writer lives in teensy_controller/teensy_controller.ino
 (State 98 SD-card logging, see PLAN.md sec 9g). File layout:
@@ -341,6 +341,81 @@ emitted for v9 exactly as for v7 and v8, still at the very end of the row,
 and the header itself is unchanged from v4-v8. v1-v8 decoding is
 byte-identical to before this version existed.
 
+Record, format v10 (172 B, LE; fw v39, WQ-005 BLG Version 10): the v9
+    116 B record (offsets 0-115 unchanged; `spare` at 115 still 0) with
+    56 more bytes APPENDED at the end. The header is unchanged from v4-v9.
+      offset 116: f32 ff_i_ff        -- driveFf_iFF, the last feedforward
+                     current [A].
+      offset 120: f32 ff_v_err_ref   -- driveFf_vErrRef, the shaped reference
+                     delayed by the estimator delay [m/s]: what the feedback
+                     compared v_act to.
+      offset 124: f32 ff_v_ref       -- driveFf_vRef, the shaped reference
+                     v_traj [m/s].
+      offset 128: f32 ff_a_ref       -- driveFf_aRef, its exact slope [m/s^2].
+      offset 132: f32 ff_x_read      -- driveFf_x - driveFf_xInc, the B-spline
+                     position the shaper READ on the last drive tick
+                     [frames] (D-623 criterion).
+      offset 136: f32 ff_ph_err      -- driveFf_phErr, the phase error of the
+                     last new frame [frames].
+      offset 140: u32 ff_la_micros   -- driveFfLa_micros, micros() at the first
+                     packet of the present Pi frame (a STAMP).
+      offset 144: u32 enc_last_edge_us -- encLastEdgeUs, micros() at the last
+                     ACCEPTED A-rise (a STAMP).
+      offset 148: i32 enc_pos_at_last_edge -- encPosAtLastEdge.
+      offset 152: u32 enc_period_last_us -- the last STORED per-pitch ring
+                     period [us].
+      offset 156: u16 ff_la_frame    -- driveFfLa_frame (0xFFFF at boot; 65535
+                     is also a legal wrapped frame index, so it is emitted
+                     raw and never blanked).
+      offset 158: u16 ff_frame       -- driveFf_frame.
+      offset 160: u16 loop_period_last_us -- the previous loop period [us],
+                     saturating at 65535.
+      offset 162: u16 loop_period_max_us  -- the maximum loop period since the
+                     previous STORED record [us], saturating.
+      offset 164: u16 drive_tick_last_us  -- the last drive-law interval [us],
+                     saturating.
+      offset 166: u8  loop_seq       -- wraps 255 -> 0; difference mod 256.
+      offset 167: u8  drive_tick_seq -- low byte of the drive-law execution
+                     counter; difference mod 256.
+      offset 168: u8  switch_state   -- the six ideal-diode switch levels (the
+                     telemetry offset-52 bitmask).
+      offset 169: u8  enc_last_pitches -- nearest whole pitch of the last
+                     accepted interval, saturating 255.
+      offset 170: u8  ff_bits        -- bit0 the feedforward path is in use
+                     (driveFfPathLast; it is FFL-18 only when bit5 is 0,
+                     and the adc47c1 prototype shaper when bit5 is 1; the
+                     CSV column keeps the name ff_path_ffl18), bit1
+                     driveFfEnable, bit2 driveFfLa_seen, bit3
+                     driveFfLa_laSeen, bit4 build USE_DRIVE_FEEDFORWARD,
+                     bit5 build DRIVE_FF_PROTOTYPE, bits 6-7 reserved 0.
+      offset 171: u8  spare10        -- reserved, always 0. Not a CSV column.
+    INHERITED DRIVE TICK (docs/loop_period_tracking.md section 3): the first
+    record's drive_tick_last_us was measured before the log opened. The
+    first drive-law execution after record 1 measures an interval that
+    STARTS at an execution at or before record 1 (a pre-open tick, or the
+    pause before the first in-log execution), so it is not a clean in-log
+    tick either. The decoder counts the drive-law executions since record 1
+    as the running sum of the drive_tick_seq steps modulo 256 and emits a
+    derived 0/1 column `drive_tick_inherited`: 1 while that count is 0 or
+    1, that is, through the first record whose drive_tick_seq differs from
+    record 1's when the counter steps by 1, and 0 once the count reaches
+    2. A drive_tick_last_us of 0 (no drive-law interval measured since
+    boot) is also flagged 1. Exclude rows with 1 from any drive-tick
+    statistic; the column alone is sufficient.
+
+Format v10 appends its columns at the VERY END of the row, AFTER the
+derived `share_gov_ceiling` column, so every established v9 column index is
+unchanged (the v7 `share_gov_ceiling` precedent): the 37 v9 columns, then
+ff_i_ff, ff_v_err_ref, ff_v_ref, ff_a_ref, ff_x_read, ff_ph_err,
+ff_la_micros, enc_last_edge_us, enc_pos_at_last_edge, enc_period_last_us,
+ff_la_frame, ff_frame, loop_period_last_us, loop_period_max_us,
+drive_tick_last_us, loop_seq, drive_tick_seq, switch_state,
+enc_last_pitches, ff_bits (raw byte), then six DERIVED 0/1 columns named
+after the ff_bits bits (ff_path_ffl18, ff_enable, ff_la_seen,
+ff_la_lookahead_seen, ff_build_ff, ff_build_prototype) and the derived
+`drive_tick_inherited`, giving a 64-column CSV_HEADER_V10. v1-v9 decoding is
+byte-identical to before this version existed.
+
 Gap statistics (printed to stderr): max_interval_us is the largest modular
 step between consecutive records; missed_periods sums, over every step,
 max(round(delta_us / 1000) - 1, 0) -- i.e. how many 1 kHz control ticks
@@ -358,8 +433,8 @@ correct CSV header line for the decoded file's version -- v1/v2 files get
 the 16-column CSV_HEADER, v3/v4 files get the 20-column CSV_HEADER_V3, v5
 files get the 22-column CSV_HEADER_V5, v6 files get the 26-column
 CSV_HEADER_V6, v7 files get the 31-column CSV_HEADER_V7, v8 files get
-the 34-column CSV_HEADER_V8, and v9 files get the 37-column
-CSV_HEADER_V9.
+the 34-column CSV_HEADER_V8, v9 files get the 37-column
+CSV_HEADER_V9, and v10 files get the 64-column CSV_HEADER_V10.
 DecodeResult.header also carries "profile_amp" and "profile_b" (float or
 None -- None for v1-v3 files and for a v4 file whose corresponding valid
 bit is clear).
@@ -440,11 +515,26 @@ RECORD_SIZE_V8 = 112
 RECORD_FMT_V9 = "<I14fHBBBB2xffiIIIIIHHHHfBbBB"
 RECORD_SIZE_V9 = 116
 
+# v10 record layout (fw v39, WQ-005): v9's 116 B record with 56 bytes
+# APPENDED (offsets 0-115 unchanged, `spare` at 115 still 0):
+#   116-139  6x f32  ff_i_ff, ff_v_err_ref, ff_v_ref, ff_a_ref, ff_x_read,
+#                    ff_ph_err
+#   140      u32     ff_la_micros        (micros() stamp)
+#   144      u32     enc_last_edge_us    (micros() stamp)
+#   148      i32     enc_pos_at_last_edge
+#   152      u32     enc_period_last_us
+#   156-165  5x u16  ff_la_frame, ff_frame, loop_period_last_us,
+#                    loop_period_max_us, drive_tick_last_us
+#   166-171  6x u8   loop_seq, drive_tick_seq, switch_state,
+#                    enc_last_pitches, ff_bits, spare10
+RECORD_FMT_V10 = RECORD_FMT_V9 + "ffffffIIiIHHHHHBBBBBB"
+RECORD_SIZE_V10 = 172
+
 TRAILER_FMT = "<IIIBBI"
 CLOSE_REASONS = {1: "complete", 2: "stop", 3: "X", 4: "Q", 5: "fault",
                   6: "io_error"}
 
-SUPPORTED_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9)
+SUPPORTED_VERSIONS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
 
 # Per-version record format/size and CSV header/field list. v1 and v2 share
 # a record layout; v3 appends the four new voltage channels after I_cmd.
@@ -518,6 +608,36 @@ CSV_HEADER_V9 = ("t_us,share_sp,share_act,v_sp,v_act,I_fc,I_batt,gFC,gBT,"
                  "fault_flags,ps_phase,dc_phase,trap_phase,flags,"
                  "share_gov_ceiling")
 
+# v10 columns, appended AFTER share_gov_ceiling so no v9 column index moves.
+# CSV_FIELDS_V10 names the record's own float channels (the same convention as
+# CSV_FIELDS_V7..V9, which exclude the raw bytes and the derived helpers).
+CSV_FIELDS_V10 = CSV_FIELDS_V9 + ["ff_i_ff", "ff_v_err_ref", "ff_v_ref",
+                                  "ff_a_ref", "ff_x_read", "ff_ph_err"]
+CSV_COLUMNS_V10_TAIL = [
+    "ff_i_ff", "ff_v_err_ref", "ff_v_ref", "ff_a_ref", "ff_x_read",
+    "ff_ph_err", "ff_la_micros", "enc_last_edge_us", "enc_pos_at_last_edge",
+    "enc_period_last_us", "ff_la_frame", "ff_frame", "loop_period_last_us",
+    "loop_period_max_us", "drive_tick_last_us", "loop_seq", "drive_tick_seq",
+    "switch_state", "enc_last_pitches", "ff_bits", "ff_path_ffl18",
+    "ff_enable", "ff_la_seen", "ff_la_lookahead_seen", "ff_build_ff",
+    "ff_build_prototype", "drive_tick_inherited"]
+CSV_HEADER_V10 = CSV_HEADER_V9 + "," + ",".join(CSV_COLUMNS_V10_TAIL)
+
+# v10 ff_bits, named so the decoder and the firmware share one vocabulary.
+FF_BITS_PATH_FFL18 = 0x01          # driveFfPathLast: the FF path is in use
+                                   # (FFL-18 when FF_BITS_BUILD_PROTOTYPE is 0)
+FF_BITS_ENABLE = 0x02              # driveFfEnable
+FF_BITS_LA_SEEN = 0x04             # driveFfLa_seen
+FF_BITS_LA_LOOKAHEAD_SEEN = 0x08   # driveFfLa_laSeen
+FF_BITS_BUILD_FF = 0x10            # build USE_DRIVE_FEEDFORWARD
+FF_BITS_BUILD_PROTOTYPE = 0x20     # build DRIVE_FF_PROTOTYPE
+FF_BITS_NAMED = ((FF_BITS_PATH_FFL18, "ff_path_ffl18"),
+                 (FF_BITS_ENABLE, "ff_enable"),
+                 (FF_BITS_LA_SEEN, "ff_la_seen"),
+                 (FF_BITS_LA_LOOKAHEAD_SEEN, "ff_la_lookahead_seen"),
+                 (FF_BITS_BUILD_FF, "ff_build_ff"),
+                 (FF_BITS_BUILD_PROTOTYPE, "ff_build_prototype"))
+
 # fw v28 rev 5 selector_bits, named here rather than inlined so the decoder and
 # the firmware share one vocabulary. The `spare` byte is deliberately NOT a CSV
 # column: it is reserved and always 0, and a column for it would invite a reader
@@ -557,6 +677,8 @@ RECORD_INFO = {
         "csv_fields": CSV_FIELDS_V8, "csv_header": CSV_HEADER_V8},
     9: {"fmt": RECORD_FMT_V9, "size": RECORD_SIZE_V9,
         "csv_fields": CSV_FIELDS_V9, "csv_header": CSV_HEADER_V9},
+    10: {"fmt": RECORD_FMT_V10, "size": RECORD_SIZE_V10,
+         "csv_fields": CSV_FIELDS_V10, "csv_header": CSV_HEADER_V10},
 }
 
 # WQ-008 (fw v39): the FF-off reference build of the FFL-18 feedforward
@@ -696,6 +818,12 @@ def decode_blg(data):
     max_interval_us = 0
     missed_periods = 0
     hil_build = False  # flags bit6 (0x40, fw v21) seen on ANY record
+    # v10 inherited-drive-tick rule (docs/loop_period_tracking.md section 3):
+    # the previous record's drive_tick_seq and the drive-law executions
+    # counted since record 1 (the sum of the u8 steps modulo 256, saturated
+    # at 2 -- only "0, 1 or at least 2" matters).
+    prev_drive_tick_seq = None
+    drive_ticks_since_first = 0
     while off + record_size <= len(data):
         chunk = data[off:off + record_size]
         off += record_size
@@ -732,12 +860,18 @@ def decode_blg(data):
         prev_t_us = t_us
 
         fields = struct.unpack_from(record_fmt, chunk, 0)
+        v10_tail = None
+        if version == 10:
+            # The v10 record is the v9 record plus a tail; split the tail
+            # off so the v9 unpack below serves both versions unchanged.
+            v10_tail = fields[37:]
+            fields = fields[:37]
         g_clamp_count = None
         k_d = None
         selector_bits = None
         enc_dir_sign = None
         enc_dir_flips = None
-        if version == 9:
+        if version in (9, 10):
             (_t, share_sp, share_act, v_sp, v_act, i_fc, i_batt, gfc, gbt,
              v_bus, i_cmd, v_fc, v_batt, v_chg, v_rgn, fault_flags, ps_phase,
              dc_phase, trap_phase, flags, u_unsat, drive_x0, encoder_pos,
@@ -791,39 +925,66 @@ def decode_blg(data):
         row = [t_us, "%.9g" % share_sp, "%.9g" % share_act, v_sp_cell,
                v_act_cell, "%.9g" % i_fc, "%.9g" % i_batt, "%.9g" % gfc,
                "%.9g" % gbt, "%.9g" % v_bus, "%.9g" % i_cmd]
-        if version in (3, 4, 5, 6, 7, 8, 9):
+        if version in (3, 4, 5, 6, 7, 8, 9, 10):
             row += ["%.9g" % v_fc, "%.9g" % v_batt, "%.9g" % v_chg,
                     "%.9g" % v_rgn]
-        if version in (5, 6, 7, 8, 9):
+        if version in (5, 6, 7, 8, 9, 10):
             row += ["%.9g" % u_unsat, "%.9g" % drive_x0]
-        if version in (6, 7, 8, 9):
+        if version in (6, 7, 8, 9, 10):
             row += [encoder_pos, enc_period_ref_us, enc_multi_pitch_count,
                     enc_spurious_drop_count]
-        if version in (7, 8, 9):
+        if version in (7, 8, 9, 10):
             # The three EWMA levels are 1/256 fixed point on the wire; the
             # CSV carries the direct fractions (raw/256.0) -- see docstring.
             row += [enc_edge_count_a, enc_edge_count_b,
                     "%.9g" % (enc_phase_ewma / 256.0),
                     "%.9g" % (enc_duty_a_ewma / 256.0),
                     "%.9g" % (enc_duty_b_ewma / 256.0)]
-        if version in (8, 9):
+        if version in (8, 9, 10):
             # g_clamp_count is a plain saturating count (int style, like
             # fault_flags); k_d is a float channel and takes the same
             # "%.9g" form as every other float column.
             row += [g_clamp_count, "%.9g" % k_d]
-        if version == 9:
+        if version in (9, 10):
             # All three are plain integers. enc_dir_sign is SIGNED and is
             # unpacked as such, so a flipped sense reads -1 here and not 255;
             # the `spare` byte is reserved and is deliberately not a column.
             row += [selector_bits, enc_dir_sign, enc_dir_flips]
         row += [fault_flags, ps_cell, dc_cell, tp_cell, flags]
-        if version in (7, 8, 9):
+        if version in (7, 8, 9, 10):
             # DERIVED, not a record field, so it is appended after the raw
             # `flags` byte rather than inserted with the record fields
             # before fault_flags -- every established v7 index is unchanged.
             # 0/1 integer, matching the plain-int style of fault_flags and
             # the encoder counters (the "%.9g" form is for float channels).
             row.append(1 if flags & FLAGS_SHARE_CEILING else 0)
+        if version == 10:
+            # Appended AFTER share_gov_ceiling, so every v9 column index is
+            # unchanged. Floats take "%.9g"; integers are plain.
+            (ff_i_ff, ff_v_err_ref, ff_v_ref, ff_a_ref, ff_x_read, ff_ph_err,
+             ff_la_micros, enc_last_edge_us, enc_pos_at_last_edge,
+             enc_period_last_us, ff_la_frame, ff_frame, loop_period_last_us,
+             loop_period_max_us, drive_tick_last_us, loop_seq,
+             drive_tick_seq, switch_state, enc_last_pitches, ff_bits,
+             _spare10) = v10_tail
+            if prev_drive_tick_seq is not None and drive_ticks_since_first < 2:
+                drive_ticks_since_first = min(
+                    2, drive_ticks_since_first
+                    + ((drive_tick_seq - prev_drive_tick_seq) & 0xFF))
+            prev_drive_tick_seq = drive_tick_seq
+            drive_tick_inherited = (1 if (drive_ticks_since_first < 2
+                                          or drive_tick_last_us == 0)
+                                    else 0)
+            row += ["%.9g" % ff_i_ff, "%.9g" % ff_v_err_ref,
+                    "%.9g" % ff_v_ref, "%.9g" % ff_a_ref,
+                    "%.9g" % ff_x_read, "%.9g" % ff_ph_err,
+                    ff_la_micros, enc_last_edge_us, enc_pos_at_last_edge,
+                    enc_period_last_us, ff_la_frame, ff_frame,
+                    loop_period_last_us, loop_period_max_us,
+                    drive_tick_last_us, loop_seq, drive_tick_seq,
+                    switch_state, enc_last_pitches, ff_bits]
+            row += [1 if ff_bits & mask else 0 for mask, _n in FF_BITS_NAMED]
+            row.append(drive_tick_inherited)
         csv_rows.append(",".join(str(c) for c in row))
         records_read += 1
 

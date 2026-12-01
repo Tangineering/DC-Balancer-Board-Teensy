@@ -1211,6 +1211,93 @@ via `logOpenForProfile()`'s double-open branch. The status deliberately reports 
 figure: `freeClusterCount()` and friends walk the FAT and block for seconds on a real card, which
 is exactly the stall this module exists to avoid.
 
+#### 9g-WQ-005. BLG format v10 (fw v39, WQ-005 BLG Version 10)
+
+BLG format v10 supersedes the "current: v9" format note above. The record grows from 116 B to
+172 B (`LOG_FORMAT_VERSION` 10, `LOG_REC_SIZE` 172). The format is append-only: every v1-v9 field
+keeps its offset, and `spare` (offset 115) is still reserved and written 0. The header layout is
+unchanged; only `hdr[4]` (10) and `hdr[5]` (172) differ. The content follows D-118 BLG Version 10
+Content, D-128 BLG V10 Feedforward Fields and D-130 Loop Period Tracking. D-134 Interim BLG In
+Fw39 ships this record in fw v39 without the charger fields; the charger round (WQ-043) bumps the
+format again.
+
+Table 9g-10 lists the v10 tail. The class column uses the decoder contract of the v6-v9 fields:
+a LEVEL is read per record, a STAMP is a `micros()` value, a SEQUENCE is differenced modulo 256,
+and a WINDOWED MAXIMUM covers the interval since the previous stored record.
+
+| Offset | Type | Field | Source | Class |
+|--------|------|-------|--------|-------|
+| 116 | f32 | `ff_i_ff` | `driveFf_iFF` [A] | level |
+| 120 | f32 | `ff_v_err_ref` | `driveFf_vErrRef` [m/s] | level |
+| 124 | f32 | `ff_v_ref` | `driveFf_vRef` [m/s] | level |
+| 128 | f32 | `ff_a_ref` | `driveFf_aRef` [m/s^2] | level |
+| 132 | f32 | `ff_x_read` | `driveFf_x - driveFf_xInc` [frames], the position the B-spline read on the last drive tick (D-623) | level |
+| 136 | f32 | `ff_ph_err` | `driveFf_phErr` [frames] | level |
+| 140 | u32 | `ff_la_micros` | `driveFfLa_micros` | stamp |
+| 144 | u32 | `enc_last_edge_us` | `encLastEdgeUs`, the last accepted A-rise | stamp |
+| 148 | i32 | `enc_pos_at_last_edge` | `encPosAtLastEdge` | level |
+| 152 | u32 | `enc_period_last_us` | the last stored ring period, `encPeriodBuf[(encPeriodIdx + N - 1) % N]` | level |
+| 156 | u16 | `ff_la_frame` | `driveFfLa_frame` (0xFFFF at boot) | level |
+| 158 | u16 | `ff_frame` | `driveFf_frame` | level |
+| 160 | u16 | `loop_period_last_us` | `loopPeriodLast_us`, saturating | level |
+| 162 | u16 | `loop_period_max_us` | `loopStatsTakeMaxForRecord()`, saturating | windowed maximum |
+| 164 | u16 | `drive_tick_last_us` | `driveTickLast_us`, saturating; inherited on the first record | level |
+| 166 | u8 | `loop_seq` | `loopSeq` | sequence |
+| 167 | u8 | `drive_tick_seq` | low byte of `driveTickSeq` | sequence |
+| 168 | u8 | `switch_state` | `readSwitchState()` (telemetry offset 52, HIL output byte 3) | level |
+| 169 | u8 | `enc_last_pitches` | `encLastPitches`, saturating 255 | level |
+| 170 | u8 | `ff_bits` | bit0 `driveFfPathLast` (the feedforward path is in use: FFL-18 when bit5 is 0, the prototype shaper when bit5 is 1; CSV column `ff_path_ffl18`), bit1 `driveFfEnable`, bit2 `driveFfLa_seen`, bit3 `driveFfLa_laSeen`, bit4 build `USE_DRIVE_FEEDFORWARD`, bit5 build `DRIVE_FF_PROTOTYPE`, bits 6-7 reserved 0 | level |
+| 171 | u8 | `spare10` | reserved, 0 | - |
+
+The sampler stays a copy of globals. The one arithmetic operation is `ff_x_read`, because
+`driveFf_x` holds the position for the next drive tick after a shaper step. The four encoder fields
+describe one accepted edge, so the sampler reads them in one `noInterrupts()` snapshot, the same
+read that the State-98 `S` dump makes. The encoder ISRs are unchanged. Every `driveFf_*` state
+exists in every build, so no field is conditionally zero; bits 4 and 5 of `ff_bits` name the build.
+
+The drive-tick sequence counter answers the open question of the item. The drive law runs on about
+every second loop, so two equal consecutive `drive_tick_last_us` values cannot be told from "no new
+drive-law execution" without `drive_tick_seq`. The decoder therefore marks the inherited drive tick
+(docs/loop_period_tracking.md section 3) with the derived column `drive_tick_inherited`. The
+first drive-law execution after record 1 measures an interval that starts at an execution at or
+before record 1 (a pre-open tick, or the pause before the first in-log execution), so it is not a
+clean in-log tick either. The decoder counts the executions since record 1 as the running sum of
+the `drive_tick_seq` steps modulo 256: the column is 1 while that count is 0 or 1 (through the
+first record whose `drive_tick_seq` differs from record 1's, when the counter steps by 1) and 0
+once it reaches 2. A `drive_tick_last_us` of 0 (no interval measured since boot) is also flagged
+1, so the column alone selects the clean drive-tick samples.
+
+`loopStatsTakeMaxForRecord()` runs once per stored record, after the ring-full drop check, so a
+dropped sample leaves the window to the next stored record. `logOpenForProfile()` calls it once
+after the header write and discards the result, so record 1 does not carry the boot maximum or a
+maximum from a previous log. The iteration that runs the open is still in progress at that call;
+its period, which contains the open, appears in the first stored record after the next loop start.
+That period is a real control-loop stall and stays in the log.
+
+The ring grows to 172 x 1024 = 176128 B in DMAMEM (512 x 344, `static_assert`ed). The former
+512 B drain cap would floor to 2 records (344 B) and give a drain/fill ratio of 2.0x at one record
+per 1136 us loop. The drain chunk is therefore `LOG_CHUNK_RECORDS` 3 = 516 B, which is 52 B more
+than the v9 chunk (464 B). One SdFat `write()` of n bytes at file offset pos programs
+((pos mod 512) + n) / 512 card sectors (`FatFile::write()` and `ExFatFile::write()` in the Teensy
+1.62 core: the cached sector is synced when the write fills it, and a further whole sector is
+written directly). File offsets are 32 + 172k, so a 516 B chunk programs two sectors exactly when
+pos mod 512 = 508. `logDrainTick()` then writes one record fewer (344 B), so every drain write
+programs at most one sector, as every v9 write did (`logDrainChunkBytes()`,
+`logSectorProgramsForWrite()`). The mean catch-up drain is 2.98 records per non-busy loop
+(2.98x; v9 4.0x). In steady state the drain writes the one pending record per loop; the cap binds
+only while the ring catches up. A full ring drains in about 0.59 s, and the ring covers about
+1.16 s of card stall at the measured loop. The drain-tick duration of a 516 B write is not yet
+measured (TODO(measure): the first bench log, WQ-049). `LOG_PREALLOC_BYTES` stays 32 MB, about
+3.7 min at 151 KB/s (3.25 min at a 1000 us loop).
+
+`tools/decode_benchlog.py` decodes v10 and appends the v10 columns after `share_gov_ceiling`, so
+every v9 column index is unchanged (64 columns). It emits the raw `ff_bits` byte and six named 0/1
+columns (`ff_path_ffl18`, `ff_enable`, `ff_la_seen`, `ff_la_lookahead_seen`, `ff_build_ff`,
+`ff_build_prototype`), then `drive_tick_inherited`. `ff_la_frame` is emitted raw: 65535 is also a
+legal wrapped frame index. v1-v9 decoding is byte-identical. `tools/benchlog_analysis/common.py`
+accepts the 64-column CSV (`CSV_COLUMNS_V10`), and `make_test_blg.py --v10` writes a synthetic v10
+log.
+
 ### 9h. Combined drive-cycle + power-share profile (`Y`)
 
 **Why.** The `D` drive cycle sweeps velocity with the share setpoint static; the `R` profile

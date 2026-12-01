@@ -20161,6 +20161,31 @@ static void test_trap_vescwatch_suppressed() {
 #define REC_OFF_ENC_DIR_SIGN        113
 #define REC_OFF_ENC_DIR_FLIPS       114
 #define REC_OFF_SPARE               115
+// Format v10 (fw v39, WQ-005, BLG record 172 B): the FFL-18 internals, the encoder pitch-map
+// fields, the loop-period fields and the drive-path identity, appended after `spare` -- every
+// offset above is unchanged. Literal numbers on purpose: these are the DOCUMENTED offsets, and
+// the offsetof() checks below pin the struct to them independently.
+#define REC_OFF_FF_I_FF             116
+#define REC_OFF_FF_V_ERR_REF        120
+#define REC_OFF_FF_V_REF            124
+#define REC_OFF_FF_A_REF            128
+#define REC_OFF_FF_X_READ           132
+#define REC_OFF_FF_PH_ERR           136
+#define REC_OFF_FF_LA_MICROS        140
+#define REC_OFF_ENC_LAST_EDGE_US    144
+#define REC_OFF_ENC_POS_AT_EDGE     148
+#define REC_OFF_ENC_PERIOD_LAST_US  152
+#define REC_OFF_FF_LA_FRAME         156
+#define REC_OFF_FF_FRAME            158
+#define REC_OFF_LOOP_PERIOD_LAST    160
+#define REC_OFF_LOOP_PERIOD_MAX     162
+#define REC_OFF_DRIVE_TICK_LAST     164
+#define REC_OFF_LOOP_SEQ            166
+#define REC_OFF_DRIVE_TICK_SEQ      167
+#define REC_OFF_SWITCH_STATE        168
+#define REC_OFF_ENC_LAST_PITCHES    169
+#define REC_OFF_FF_BITS             170
+#define REC_OFF_SPARE10             171
 
 #define LOG_HDR_SIZE 32u
 
@@ -20285,12 +20310,12 @@ static void test_sdlog_lifecycle_natural_completion() {
     if (f != nullptr && f->size() >= LOG_HDR_SIZE + LOG_REC_SIZE) {
         check(f->compare(0, 4, "BLG1") == 0,
               "SD lifecycle: the header opens with the 'BLG1' magic");
-        check((uint8_t)(*f)[4] == 9,
-              "SD lifecycle: the header declares format version 9 (fw v28 rev 5; record grew to 116B "
-              "with the appended g-clamp count and live droop scale k_d — the profile-parameter block is "
+        check((uint8_t)(*f)[4] == 10,
+              "SD lifecycle: the header declares format version 10 (fw v39 WQ-005; record grew to 172B "
+              "with the FFL-18 / encoder pitch-map / loop-period tail — the profile-parameter block is "
               "unchanged from v4)");
         check((uint8_t)(*f)[5] == (uint8_t)LOG_REC_SIZE,
-              "SD lifecycle: the header declares a 116-byte record size (format v9)");
+              "SD lifecycle: the header declares a 172-byte record size (format v10)");
         check((uint8_t)(*f)[6] == LOG_TYPE_TP,
               "SD lifecycle: the header profile bitmask is LOG_TYPE_TP for a 'T' run");
         check(sd_le<uint16_t>(*f, 18) == (uint16_t)FW_VERSION_LOGGED,   // WQ-008: FW_VERSION, or 1039 on the FF-off build
@@ -20583,8 +20608,100 @@ static void test_sdlog_ceiling_clamp_flag_bit() {
     logDrainTick();
 }
 
+// ── WQ-005 (BLG v10) fixture: seed every source of the 116..171 tail with DISTINCT values, and build
+// the expected tail bytes independently (literal offsets, no struct). Two variants use disjoint
+// values so a transposed field cannot pass both. The build bits of ff_bits come from the same
+// compile-time macros the firmware reads.
+struct V10Seed {
+    float iFF, vErrRef, vRef, aRef, x, xInc, phErr;
+    uint32_t laMicros, lastEdgeUs, periodLast;
+    int32_t posAtEdge;
+    uint16_t laFrame, frame, loopLast, loopMax, driveLast;
+    uint8_t loopSeq; uint32_t driveSeq; uint8_t pitches;
+    bool pathLast, enable, laSeen, laLaSeen;
+    uint8_t pinsMask, switchExp;
+};
+static V10Seed v10_variant(int v) {
+    V10Seed s{};
+    if (v == 0) {
+        s = {1.25f, 2.5f, 3.75f, -0.625f, 10.5f, 0.25f, -0.125f,
+             0xC0DE0001u, 0x90000003u, 0xD0000009u, -777,
+             51234, 40321, 1136, 2272, 2001,
+             200, 0x123A5u, 3,
+             true, false, true, false, 0x29, 0x29};
+    } else {
+        s = {-4.5f, 5.5f, -6.5f, 7.25f, 99.0f, 0.5f, 0.0625f,
+             0x0A0B0C0Du, 0x80000FFFu, 0xE0000011u, 123456,
+             7, 65535, 65535, 4097, 1500,
+             3, 0x0000FFu, 255,
+             false, true, false, true, 0x06, 0x06};
+    }
+    return s;
+}
+static void v10_pins(uint8_t mask) {   // mask uses the SW_* bit order
+    g_pin_value[FC_BUS_ENABLE]      = (mask & SW_FC_BUS)    ? HIGH : LOW;
+    g_pin_value[BT_BUS_ENABLE]      = (mask & SW_BT_BUS)    ? HIGH : LOW;
+    g_pin_value[MOT_PWR_ENABLE]     = (mask & SW_MOT_PWR)   ? HIGH : LOW;
+    g_pin_value[REGEN_ENABLE]       = (mask & SW_REGEN)     ? HIGH : LOW;
+    g_pin_value[FC_CHARGE_ENABLE]   = (mask & SW_FC_CHARGE) ? HIGH : LOW;
+    g_pin_value[BT_SEQUENCE_ENABLE] = (mask & SW_BT_SEQ)    ? HIGH : LOW;
+}
+static void v10_seed(const V10Seed& s) {
+    driveFf_iFF = s.iFF; driveFf_vErrRef = s.vErrRef; driveFf_vRef = s.vRef; driveFf_aRef = s.aRef;
+    driveFf_x = s.x; driveFf_xInc = s.xInc; driveFf_phErr = s.phErr;
+    driveFfLa_micros = s.laMicros; driveFfLa_frame = s.laFrame; driveFf_frame = s.frame;
+    encLastEdgeUs = s.lastEdgeUs; encPosAtLastEdge = s.posAtEdge; encLastPitches = s.pitches;
+    // The last STORED period is buf[(idx + N - 1) % N]: poison every other slot so a wrong index
+    // reads a visibly different number.
+    for (uint32_t i = 0; i < ENC_PERIOD_AVG_N; i++) encPeriodBuf[i] = 111u + i;
+    encPeriodIdx = 1;
+    encPeriodBuf[(encPeriodIdx + ENC_PERIOD_AVG_N - 1) % ENC_PERIOD_AVG_N] = s.periodLast;
+    loopPeriodLast_us = s.loopLast; loopPeriodMaxSinceRecord_us = s.loopMax;
+    driveTickLast_us = s.driveLast; loopSeq = s.loopSeq; driveTickSeq = s.driveSeq;
+    driveFfPathLast = s.pathLast; driveFfEnable = s.enable;
+    driveFfLa_seen = s.laSeen; driveFfLa_laSeen = s.laLaSeen;
+    v10_pins(s.pinsMask);
+}
+static void v10_unseed() {   // back to the boot values so later tests see a clean fixture
+    V10Seed z{}; z.laFrame = 0xFFFF; z.pinsMask = 0;
+    v10_seed(z);
+    encPeriodIdx = 0; for (uint32_t i = 0; i < ENC_PERIOD_AVG_N; i++) encPeriodBuf[i] = 0;
+    driveFfEnable = (USE_DRIVE_FEEDFORWARD != 0);
+}
+static void v10_expect_tail(uint8_t* exp, const V10Seed& s) {
+    auto putf = [&](int off, float f)    { memcpy(exp + off, &f, 4); };
+    auto putu = [&](int off, uint32_t u) { memcpy(exp + off, &u, 4); };
+    auto putw = [&](int off, uint16_t u) { memcpy(exp + off, &u, 2); };
+    putf(REC_OFF_FF_I_FF, s.iFF); putf(REC_OFF_FF_V_ERR_REF, s.vErrRef);
+    putf(REC_OFF_FF_V_REF, s.vRef); putf(REC_OFF_FF_A_REF, s.aRef);
+    putf(REC_OFF_FF_X_READ, s.x - s.xInc);
+    putf(REC_OFF_FF_PH_ERR, s.phErr);
+    putu(REC_OFF_FF_LA_MICROS, s.laMicros); putu(REC_OFF_ENC_LAST_EDGE_US, s.lastEdgeUs);
+    putu(REC_OFF_ENC_POS_AT_EDGE, (uint32_t)s.posAtEdge); putu(REC_OFF_ENC_PERIOD_LAST_US, s.periodLast);
+    putw(REC_OFF_FF_LA_FRAME, s.laFrame); putw(REC_OFF_FF_FRAME, s.frame);
+    putw(REC_OFF_LOOP_PERIOD_LAST, s.loopLast); putw(REC_OFF_LOOP_PERIOD_MAX, s.loopMax);
+    putw(REC_OFF_DRIVE_TICK_LAST, s.driveLast);
+    exp[REC_OFF_LOOP_SEQ] = s.loopSeq;
+    exp[REC_OFF_DRIVE_TICK_SEQ] = (uint8_t)(s.driveSeq & 0xFFu);
+    exp[REC_OFF_SWITCH_STATE] = s.switchExp;
+    exp[REC_OFF_ENC_LAST_PITCHES] = s.pitches;
+    uint8_t b = 0;
+    if (s.pathLast) b |= 0x01;
+    if (s.enable)   b |= 0x02;
+    if (s.laSeen)   b |= 0x04;
+    if (s.laLaSeen) b |= 0x08;
+#if USE_DRIVE_FEEDFORWARD
+    b |= 0x10;
+#endif
+#if DRIVE_FF_PROTOTYPE
+    b |= 0x20;
+#endif
+    exp[REC_OFF_FF_BITS] = b;
+    exp[REC_OFF_SPARE10] = 0;
+}
+
 static void test_sdlog_record_schema() {
-    test_group("SD log: one record's 116 bytes match the documented v9 field layout exactly");
+    test_group("SD log: one record's 172 bytes match the documented v10 field layout exactly");
     reset_test_state();
 
     // Open directly (not via a profile key) so the sample below is taken from values this test
@@ -20645,22 +20762,25 @@ static void test_sdlog_record_schema() {
     encDirStorePending      = true;      // bit3
     encDirSign              = -1;
     encDirFlipCount         = 300u;      // clamps to 255 in the u8 field
+    // Format v10 (WQ-005): distinct values in every tail source (variant 0 of the shared fixture).
+    v10_seed(v10_variant(0));
 
     g_mock_micros = 123456;
     logSampleTick();
     check(logRecordCount == 1 && logRingCount == 1,
           "SD schema: exactly one record is committed to the ring");
     logDrainTick();
+    v10_unseed();   // the record is captured; restore the boot fixture before any early return
 
     const std::string* f = sd_file("PS0001.BLG");
     check(f != nullptr && f->size() == LOG_HDR_SIZE + LOG_REC_SIZE,
-          "SD schema: the card holds the 32-byte header followed by one 116-byte record");
+          "SD schema: the card holds the 32-byte header followed by one 172-byte record");
     if (f == nullptr || f->size() < LOG_HDR_SIZE + LOG_REC_SIZE) return;
 
     // ── Header ──────────────────────────────────────────────────────────────
-    check(f->compare(0, 4, "BLG1") == 0 && (uint8_t)(*f)[4] == 9 &&
-          (uint8_t)(*f)[5] == (uint8_t)LOG_REC_SIZE && (uint8_t)(*f)[6] == LOG_TYPE_PS,
-          "SD schema: the header carries magic, version 9, record size 116 and the PS type bit");
+    check(f->compare(0, 4, "BLG1") == 0 && (uint8_t)(*f)[4] == 10 &&
+          (uint8_t)(*f)[5] == (uint8_t)LOG_REC_SIZE && (uint8_t)(*f)[5] == 172 && (uint8_t)(*f)[6] == LOG_TYPE_PS,
+          "SD schema: the header carries magic, version 10, record size 172 and the PS type bit");
     check(sd_le<uint32_t>(*f, 8) == 5000u && sd_le<uint32_t>(*f, 12) == 50000u,
           "SD schema: the header timebase is the millis()/micros() pair at open");
     check(sd_le<uint16_t>(*f, 16) == (uint16_t)(K_DROOP * 1000.0f + 0.5f),
@@ -20677,7 +20797,7 @@ static void test_sdlog_record_schema() {
     check((uint8_t)(*f)[7] == 0x00,
           "SD schema: v4 header paramFlags is 0x00 for a PS run (no amp/b parameter)");
 
-    // ── Record: build the expected LOG_REC_SIZE (116, v9) bytes independently, then memcmp ──
+    // ── Record: build the expected LOG_REC_SIZE (172, v10) bytes independently, then memcmp ──
     uint8_t exp[LOG_REC_SIZE];
     memset(exp, 0, sizeof(exp));
     uint32_t t_us = 123456u;    memcpy(exp + REC_OFF_T_US,      &t_us, 4);
@@ -20737,9 +20857,11 @@ static void test_sdlog_record_schema() {
     exp[REC_OFF_ENC_DIR_FLIPS] = 255u;
     exp[REC_OFF_SPARE]         = 0u;
     fv = 0.7768f;          memcpy(exp + REC_OFF_K_D,           &fv,  4);
+    // Format v10 tail (WQ-005), offsets 116..171, built from literal offsets.
+    v10_expect_tail(exp, v10_variant(0));
 
     check(memcmp(f->data() + LOG_HDR_SIZE, exp, LOG_REC_SIZE) == 0,
-          "SD schema: the written record is byte-identical to the expected 116-byte v9 layout");
+          "SD schema: the written record is byte-identical to the expected 172-byte v10 layout");
 
     // Field-level checks so a failure above localises instead of just saying "bytes differ".
     check(sd_le<uint32_t>(*f, LOG_HDR_SIZE + REC_OFF_T_US) == 123456u,
@@ -20804,7 +20926,7 @@ static void test_sdlog_header_v4_profile_params() {
         const std::string* f = sd_file("WP0001.BLG");
         check(f != nullptr && f->size() >= LOG_HDR_SIZE, "v4 hdr/W: the header was written");
         if (f) {
-            check((uint8_t)(*f)[4] == 9, "v4 hdr/W: format version 9 (fw v28 rev 5 BLG bump)");
+            check((uint8_t)(*f)[4] == 10, "v4 hdr/W: format version 10 (fw v39 WQ-005 BLG bump)");
             check((uint8_t)(*f)[7] == 0x03, "v4 hdr/W: paramFlags == 0x03 (amp AND b valid)");
             check(fabsf(sd_le<float>(*f, 20) - 7.5f) < 1e-6f,
                   "v4 hdr/W: amp field == the committed wProfileImax (7.5 A)");
@@ -20822,7 +20944,7 @@ static void test_sdlog_header_v4_profile_params() {
         const std::string* f = sd_file("YP0001.BLG");
         check(f != nullptr && f->size() >= LOG_HDR_SIZE, "v4 hdr/Y: the header was written");
         if (f) {
-            check((uint8_t)(*f)[4] == 9, "v4 hdr/Y: format version 9 (fw v28 rev 5 BLG bump)");
+            check((uint8_t)(*f)[4] == 10, "v4 hdr/Y: format version 10 (fw v39 WQ-005 BLG bump)");
             check((uint8_t)(*f)[7] == 0x03, "v4 hdr/Y: paramFlags == 0x03 (amp AND b valid)");
             check(fabsf(sd_le<float>(*f, 20) - 3.25f) < 1e-6f,
                   "v4 hdr/Y: amp field == the committed yProfileVmax (3.25 m/s)");
@@ -20839,7 +20961,7 @@ static void test_sdlog_header_v4_profile_params() {
         const std::string* f = sd_file("TP0001.BLG");
         check(f != nullptr && f->size() >= LOG_HDR_SIZE, "v4 hdr/T: the header was written");
         if (f) {
-            check((uint8_t)(*f)[4] == 9, "v4 hdr/T: format version 9 (fw v28 rev 5 BLG bump)");
+            check((uint8_t)(*f)[4] == 10, "v4 hdr/T: format version 10 (fw v39 WQ-005 BLG bump)");
             check((uint8_t)(*f)[7] == 0x01, "v4 hdr/T: paramFlags == 0x01 (amp only)");
             check(fabsf(sd_le<float>(*f, 20) - 4.4f) < 1e-6f,
                   "v4 hdr/T: amp field == the committed trapImax (4.4 A)");
@@ -20854,7 +20976,7 @@ static void test_sdlog_header_v4_profile_params() {
         const std::string* f = sd_file("PS0001.BLG");
         check(f != nullptr && f->size() >= LOG_HDR_SIZE, "v4 hdr/R: the header was written");
         if (f) {
-            check((uint8_t)(*f)[4] == 9, "v4 hdr/R: format version 9 (fw v28 rev 5 BLG bump)");
+            check((uint8_t)(*f)[4] == 10, "v4 hdr/R: format version 10 (fw v39 WQ-005 BLG bump)");
             check((uint8_t)(*f)[7] == 0x00, "v4 hdr/R: paramFlags == 0x00 (no profile parameter)");
             check(sd_le<float>(*f, 20) == 0.0f && sd_le<float>(*f, 24) == 0.0f,
                   "v4 hdr/R: both amp and b fields stay 0.0");
@@ -20868,7 +20990,7 @@ static void test_sdlog_header_v4_profile_params() {
         const std::string* f = sd_file("DC0001.BLG");
         check(f != nullptr && f->size() >= LOG_HDR_SIZE, "v4 hdr/D: the header was written");
         if (f) {
-            check((uint8_t)(*f)[4] == 9, "v4 hdr/D: format version 9 (fw v28 rev 5 BLG bump)");
+            check((uint8_t)(*f)[4] == 10, "v4 hdr/D: format version 10 (fw v39 WQ-005 BLG bump)");
             check((uint8_t)(*f)[7] == 0x00, "v4 hdr/D: paramFlags == 0x00 (no profile parameter)");
             check(sd_le<float>(*f, 20) == 0.0f && sd_le<float>(*f, 24) == 0.0f,
                   "v4 hdr/D: both amp and b fields stay 0.0");
@@ -20886,16 +21008,16 @@ static void test_sdlog_header_v4_profile_params() {
         }
     }
 
-    // ── Record size byte reflects the current v9 record (116B), regardless of run type. The v4
+    // ── Record size byte reflects the current v10 record (172B), regardless of run type. The v4
     // header PARAMETER BLOCK (byte 7, bytes 20-27) is unchanged by the fw v27 rev 2 bump -- only
     // hdr[4] (version) and hdr[5] (record size) moved when the record grew.
     reset_test_state();
     logOpenForProfile(LOG_TYPE_PS);
     {
         const std::string* f = sd_file("PS0001.BLG");
-        check(f != nullptr && (uint8_t)(*f)[5] == (uint8_t)LOG_REC_SIZE && LOG_REC_SIZE == 116u,
-              "v4/v9 hdr: the record-size byte is 116 -- the v4 parameter block is unchanged, "
-              "only hdr[4]/hdr[5] moved with the fw v28 rev 5 record-size bump");
+        check(f != nullptr && (uint8_t)(*f)[5] == (uint8_t)LOG_REC_SIZE && LOG_REC_SIZE == 172u,
+              "v4/v10 hdr: the record-size byte is 172 -- the v4 parameter block is unchanged, "
+              "only hdr[4]/hdr[5] moved with the fw v39 WQ-005 record-size bump");
     }
 }
 
@@ -20906,8 +21028,8 @@ static void test_sdlog_header_v4_profile_params() {
 static void test_benchlogrecord_v3_layout() {
     test_group("BenchLogRecord (format v8, fw v27 rev 2): sizeof and field offsets");
 
-    check(sizeof(BenchLogRecord) == 116, "BenchLogRecord: sizeof == 116 bytes (format v9)");
-    check(LOG_REC_SIZE == 116u, "LOG_REC_SIZE == 116 (format v9)");
+    check(sizeof(BenchLogRecord) == 172, "BenchLogRecord: sizeof == 172 bytes (format v10)");
+    check(LOG_REC_SIZE == 172u, "LOG_REC_SIZE == 172 (format v10)");
 
     check(offsetof(BenchLogRecord, V_fc)        == 44, "offsetof(V_fc) == 44");
     check(offsetof(BenchLogRecord, V_batt)      == 48, "offsetof(V_batt) == 48");
@@ -20960,6 +21082,28 @@ static void test_benchlogrecord_v3_layout() {
     check(offsetof(BenchLogRecord, enc_dir_sign)  == REC_OFF_ENC_DIR_SIGN,  "offsetof(enc_dir_sign) == REC_OFF_ENC_DIR_SIGN");
     check(offsetof(BenchLogRecord, enc_dir_flips) == REC_OFF_ENC_DIR_FLIPS, "offsetof(enc_dir_flips) == REC_OFF_ENC_DIR_FLIPS");
     check(offsetof(BenchLogRecord, spare)         == REC_OFF_SPARE,         "offsetof(spare) == REC_OFF_SPARE");
+    // Format v10 (WQ-005): APPENDED after `spare`, so every v1-v9 offset above is unchanged.
+    check(offsetof(BenchLogRecord, ff_i_ff)              == 116 && REC_OFF_FF_I_FF == 116,             "offsetof(ff_i_ff) == 116 (format v10, appended)");
+    check(offsetof(BenchLogRecord, ff_v_err_ref)         == 120 && REC_OFF_FF_V_ERR_REF == 120,       "offsetof(ff_v_err_ref) == 120 (format v10)");
+    check(offsetof(BenchLogRecord, ff_v_ref)             == 124 && REC_OFF_FF_V_REF == 124,            "offsetof(ff_v_ref) == 124 (format v10)");
+    check(offsetof(BenchLogRecord, ff_a_ref)             == 128 && REC_OFF_FF_A_REF == 128,            "offsetof(ff_a_ref) == 128 (format v10)");
+    check(offsetof(BenchLogRecord, ff_x_read)            == 132 && REC_OFF_FF_X_READ == 132,           "offsetof(ff_x_read) == 132 (format v10)");
+    check(offsetof(BenchLogRecord, ff_ph_err)            == 136 && REC_OFF_FF_PH_ERR == 136,           "offsetof(ff_ph_err) == 136 (format v10)");
+    check(offsetof(BenchLogRecord, ff_la_micros)         == 140 && REC_OFF_FF_LA_MICROS == 140,        "offsetof(ff_la_micros) == 140 (format v10)");
+    check(offsetof(BenchLogRecord, enc_last_edge_us)     == 144 && REC_OFF_ENC_LAST_EDGE_US == 144,    "offsetof(enc_last_edge_us) == 144 (format v10)");
+    check(offsetof(BenchLogRecord, enc_pos_at_last_edge) == 148 && REC_OFF_ENC_POS_AT_EDGE == 148,     "offsetof(enc_pos_at_last_edge) == 148 (format v10)");
+    check(offsetof(BenchLogRecord, enc_period_last_us)   == 152 && REC_OFF_ENC_PERIOD_LAST_US == 152,  "offsetof(enc_period_last_us) == 152 (format v10)");
+    check(offsetof(BenchLogRecord, ff_la_frame)          == 156 && REC_OFF_FF_LA_FRAME == 156,         "offsetof(ff_la_frame) == 156 (format v10)");
+    check(offsetof(BenchLogRecord, ff_frame)             == 158 && REC_OFF_FF_FRAME == 158,            "offsetof(ff_frame) == 158 (format v10)");
+    check(offsetof(BenchLogRecord, loop_period_last_us)  == 160 && REC_OFF_LOOP_PERIOD_LAST == 160,    "offsetof(loop_period_last_us) == 160 (format v10)");
+    check(offsetof(BenchLogRecord, loop_period_max_us)   == 162 && REC_OFF_LOOP_PERIOD_MAX == 162,     "offsetof(loop_period_max_us) == 162 (format v10)");
+    check(offsetof(BenchLogRecord, drive_tick_last_us)   == 164 && REC_OFF_DRIVE_TICK_LAST == 164,    "offsetof(drive_tick_last_us) == 164 (format v10)");
+    check(offsetof(BenchLogRecord, loop_seq)             == 166 && REC_OFF_LOOP_SEQ == 166,            "offsetof(loop_seq) == 166 (format v10)");
+    check(offsetof(BenchLogRecord, drive_tick_seq)       == 167 && REC_OFF_DRIVE_TICK_SEQ == 167,      "offsetof(drive_tick_seq) == 167 (format v10)");
+    check(offsetof(BenchLogRecord, switch_state)         == 168 && REC_OFF_SWITCH_STATE == 168,        "offsetof(switch_state) == 168 (format v10)");
+    check(offsetof(BenchLogRecord, enc_last_pitches)     == 169 && REC_OFF_ENC_LAST_PITCHES == 169,    "offsetof(enc_last_pitches) == 169 (format v10)");
+    check(offsetof(BenchLogRecord, ff_bits)              == 170 && REC_OFF_FF_BITS == 170,             "offsetof(ff_bits) == 170 (format v10)");
+    check(offsetof(BenchLogRecord, spare10)              == 171 && REC_OFF_SPARE10 == 171,             "offsetof(spare10) == 171 (format v10)");
     check(sizeof(((BenchLogRecord*)nullptr)->enc_dir_sign) == 1 &&
           (int8_t)-1 == (int8_t)(-1),
           "v9: enc_dir_sign is one SIGNED byte -- a -1 sign must decode as -1, not as 255");
@@ -20994,49 +21138,51 @@ static void test_benchlogrecord_v3_layout() {
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
-// fw v28 rev 5 — BENCH-LOG FORMAT v9: the sizing consequences of a 116-byte record
+// WQ-005 — BENCH-LOG FORMAT v10: the sizing consequences of a 172-byte record
 // ═════════════════════════════════════════════════════════════════════════════
-// The record grew 112 -> 116, and 116 does NOT divide 512. Every sizing property the v8 bump
-// derived is re-derived here from the SYMBOLS, so the design record's arithmetic and the firmware
-// cannot drift apart: the ring stays block-aligned, the drain stays byte-based and record-aligned,
-// and the drain-to-fill ratio is unchanged at 4.0x.
+// The record grew 116 -> 172, and 172 does NOT divide 512. Every sizing property the v9 bump
+// derived is re-derived here from the SYMBOLS: the ring stays block-aligned (172 * 1024 = 176128 =
+// 512 * 344), the drain stays byte-based and record-aligned, and the chunk is now THREE whole
+// records (516 B) because 512 floored to whole records would be two (2.0x drain/fill).
 static void test_fw28r5_blg_v9_sizing_and_chunk_packing() {
-    test_group("fw v28 rev 5 (BLG v9): record size, ring alignment, chunk packing, prealloc");
+    test_group("WQ-005 (BLG v10): record size, ring alignment, chunk packing, prealloc");
 
-    check(LOG_FORMAT_VERSION == 9u,
-          "BLG v9: LOG_FORMAT_VERSION is 9 -- one symbol, so the header writer, the 'K' line and "
+    check(LOG_FORMAT_VERSION == 10u,
+          "BLG v10: LOG_FORMAT_VERSION is 10 -- one symbol, so the header writer, the 'K' line and "
           "these tests cannot disagree about the version");
-    check(LOG_REC_SIZE == 116u && sizeof(BenchLogRecord) == LOG_REC_SIZE,
-          "BLG v9: the record is 116 bytes and the struct matches it exactly (packed, no padding)");
+    check(LOG_REC_SIZE == 172u && sizeof(BenchLogRecord) == LOG_REC_SIZE,
+          "BLG v10: the record is 172 bytes and the struct matches it exactly (packed, no padding)");
     check(LOG_REC_SIZE <= 255u,
-          "BLG v9: the record size still fits the one-byte hdr[5] field a decoder reads it from");
+          "BLG v10: the record size still fits the one-byte hdr[5] field a decoder reads it from");
 
-    // The RING must stay a whole multiple of the 512 B SD block: 116 * 1024 = 118784 = 512 * 232.
-    check(LOG_RING_BYTES == 118784u,
-          "BLG v9: the ring is 116 * 1024 = 118784 B (up from v8's 114688)");
-    check(LOG_RING_BYTES % 512u == 0u && LOG_RING_BYTES / 512u == 232u,
-          "BLG v9: the ring is a whole multiple of the 512 B SD block (232 blocks), so the wrap "
-          "never splits a block -- the property v8 had and this bump had to re-derive");
+    // The RING must stay a whole multiple of the 512 B SD block: 172 * 1024 = 176128 = 512 * 344.
+    check(LOG_RING_BYTES == 176128u,
+          "BLG v10: the ring is 172 * 1024 = 176128 B (up from v9's 118784)");
+    check(LOG_RING_BYTES % 512u == 0u && LOG_RING_BYTES / 512u == 344u,
+          "BLG v10: the ring is a whole multiple of the 512 B SD block (344 blocks), so the wrap "
+          "never splits a block -- the property v8/v9 had and this bump had to re-derive");
 
-    // CHUNK PACKING: 512 / 116 = 4 remainder 48, so logDrainTick()'s record-alignment line trims
-    // each chunk to 4 records = 464 B. The drain write is therefore NO LONGER SD-block-sized --
-    // which costs nothing, because the file is a byte stream and the drain is byte-based.
-    check(512u / LOG_REC_SIZE == 4u && 512u % LOG_REC_SIZE == 48u,
-          "BLG v9: 116 does NOT divide 512 -- four records fit a chunk with 48 bytes over");
+    // CHUNK PACKING: 512 / 172 = 2 remainder 168, so a 512 B cap would floor to 2 records = 344 B
+    // (2.0x the one-record-per-loop fill). The v10 chunk rule is explicit: 3 whole records = 516 B.
+    check(512u / LOG_REC_SIZE == 2u && 512u % LOG_REC_SIZE == 168u,
+          "BLG v10: 172 does NOT divide 512 -- only two records fit a 512 B chunk, 168 bytes over");
+    check(LOG_CHUNK_RECORDS == 3u && LOG_CHUNK_MAX == 516u && LOG_CHUNK_MAX == 3u * LOG_REC_SIZE,
+          "BLG v10: the drain chunk is three whole records, 516 B (not the 344 B a 512 B cap floors to)");
     const uint32_t drainPerTick = (LOG_CHUNK_MAX / LOG_REC_SIZE) * LOG_REC_SIZE;
-    check(drainPerTick == 464u,
-          "BLG v9: a drain tick therefore writes 464 B, not 512 -- the chunk is floored to whole "
-          "records by the existing alignment line, which is unchanged");
-    check(drainPerTick >= 4u * LOG_REC_SIZE,
-          "BLG v9: the drain-to-fill ratio is 464/116 = 4.0x, the same margin as v8's 448/112 -- "
-          "a full ring still drains in about a third of a second");
+    check(drainPerTick == 516u && drainPerTick % LOG_REC_SIZE == 0u,
+          "BLG v10: a drain tick writes 516 B -- the record-alignment floor in logDrainTick() is a no-op "
+          "at the cap");
+    check(drainPerTick / LOG_REC_SIZE == 3u,
+          "BLG v10: the drain-to-fill ratio is 3 records per tick against one record per loop = 3.0x "
+          "(v9 was 4.0x)");
+    check(drainPerTick > 2u * LOG_REC_SIZE,
+          "BLG v10: the drain out-runs the fill by more than the 2.0x a 512 B cap would give");
 
-    // Preallocation: unchanged at 32 MB, which is now ~289 s of 1 kHz logging.
+    // Preallocation: unchanged at 32 MB, which is now ~195 s of 1 kHz logging.
     check(LOG_PREALLOC_BYTES == 32u * 1024u * 1024u,
-          "BLG v9: LOG_PREALLOC_BYTES is unchanged -- it is a contiguity reservation, and no "
-          "profile approaches the ~4.8 min it now covers at 116 KB/s");
-    check(LOG_PREALLOC_BYTES / (LOG_REC_SIZE * 1000u) == 289u,
-          "BLG v9: 33554432 / 116000 = 289 s of coverage (was 300 s at v8's 112 B)");
+          "BLG v10: LOG_PREALLOC_BYTES is unchanged -- it is a contiguity reservation");
+    check(LOG_PREALLOC_BYTES / (LOG_REC_SIZE * 1000u) == 195u,
+          "BLG v10: 33554432 / 172000 = 195 s of coverage at 1 kHz (was 289 s at v9's 116 B)");
 }
 
 // The four appended fields, end to end: the firmware sources are copied verbatim (except the flip
@@ -21116,8 +21262,10 @@ static void test_fw28r5_blg_v9_selector_and_encoder_fields() {
         check(spare == 0u,
               "BLG v9 (rev 6): the spare byte is still never written non-zero, and the record "
               "size is unchanged - bit4 came out of the reserved bits, not out of a new byte");
-        check(LOG_REC_SIZE == 116 && LOG_FORMAT_VERSION == 9,
-              "BLG v9 (rev 6): rev 6 adds NO format bump - the record stays v9 at 116 bytes");
+        check(LOG_REC_SIZE == 172 && LOG_FORMAT_VERSION == 10 && REC_OFF_SELECTOR_BITS == 112 &&
+              offsetof(BenchLogRecord, selector_bits) == 112,
+              "BLG v9 (rev 6): rev 6 added NO format bump of its own - bit4 still sits in the v9 byte at "
+              "offset 112, and the record is now the v10 172-byte layout (v1-v9 offsets unchanged)");
         shareSelectorReArmInhibit = false;
     }
 
@@ -21137,6 +21285,515 @@ static void test_fw28r5_blg_v9_selector_and_encoder_fields() {
     sample_tail(false, false, false, false, 1, 60000u, tail);
     check(tail[2] == 255u && tail[3] == 0u,
           "BLG v9: a far-past-saturation count still clamps, and never bleeds into the spare byte");
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// WQ-005 — BLG v10 tail: field-by-field decode, ff_bits, the loop-period window discipline,
+// the sequence counters, switch_state and the 3-record drain chunk
+// ═════════════════════════════════════════════════════════════════════════════
+// Open one PS log, return nothing; the caller samples. Every test below builds on this so the
+// fixture (mock clock, card, rate limiter) is identical.
+static void wq005_open() {
+    reset_test_state();
+    g_mock_millis = 5000;
+    g_mock_micros = 50000;
+    logOpenForProfile(LOG_TYPE_PS);
+}
+// One sampler tick: advance the mock clock one sample period so rateLimitDue() fires.
+static void wq005_tick() {
+    g_mock_micros += POWER_BAL_PERIOD_US;
+    logSampleTick();
+}
+// Close the log, drain it to the trailer, and return the file.
+static const std::string* wq005_finish() {
+    logRequestClose(LOG_CLOSE_STOP);
+    sd_drain_until_closed();
+    return sd_file("PS0001.BLG");
+}
+static size_t wq005_rec(uint32_t k) { return LOG_HDR_SIZE + (size_t)LOG_REC_SIZE * k; }
+
+static void test_wq005_blg_v10_fields_roundtrip() {
+    test_group("WQ-005 (BLG v10): every tail field decodes to its own seeded value at its own offset");
+
+    for (int variant = 0; variant < 2; variant++) {
+        const V10Seed s = v10_variant(variant);
+        wq005_open();
+        v10_seed(s);
+        wq005_tick();
+        v10_unseed();
+        const std::string* f = wq005_finish();
+        char tag[48];
+        snprintf(tag, sizeof(tag), "BLG v10 variant %d", variant);
+        check(f != nullptr && f->size() == wq005_rec(2),
+              (std::string(tag) + ": header + one record + one trailer record on the card").c_str());
+        if (f == nullptr || f->size() < wq005_rec(1)) return;
+        const size_t b = wq005_rec(0);
+
+        check(sd_le<float>(*f, b + 116) == s.iFF,                    (std::string(tag) + ": ff_i_ff @116").c_str());
+        check(sd_le<float>(*f, b + 120) == s.vErrRef,                (std::string(tag) + ": ff_v_err_ref @120").c_str());
+        check(sd_le<float>(*f, b + 124) == s.vRef,                   (std::string(tag) + ": ff_v_ref @124").c_str());
+        check(sd_le<float>(*f, b + 128) == s.aRef,                   (std::string(tag) + ": ff_a_ref @128").c_str());
+        check(sd_le<float>(*f, b + 132) == s.x - s.xInc,             (std::string(tag) + ": ff_x_read @132 is driveFf_x - driveFf_xInc").c_str());
+        check(sd_le<float>(*f, b + 132) != s.x,                      (std::string(tag) + ": ff_x_read is NOT the raw driveFf_x (the post-increment is undone)").c_str());
+        check(sd_le<float>(*f, b + 136) == s.phErr,                  (std::string(tag) + ": ff_ph_err @136").c_str());
+        check(sd_le<uint32_t>(*f, b + 140) == s.laMicros,            (std::string(tag) + ": ff_la_micros @140").c_str());
+        check(sd_le<uint32_t>(*f, b + 144) == s.lastEdgeUs,          (std::string(tag) + ": enc_last_edge_us @144").c_str());
+        check(sd_le<int32_t>(*f, b + 148) == s.posAtEdge,            (std::string(tag) + ": enc_pos_at_last_edge @148 (signed)").c_str());
+        check(sd_le<uint32_t>(*f, b + 152) == s.periodLast,          (std::string(tag) + ": enc_period_last_us @152 is the LAST STORED ring slot, not slot 0/1 by accident").c_str());
+        check(sd_le<uint16_t>(*f, b + 156) == s.laFrame,             (std::string(tag) + ": ff_la_frame @156").c_str());
+        check(sd_le<uint16_t>(*f, b + 158) == s.frame,               (std::string(tag) + ": ff_frame @158").c_str());
+        check(sd_le<uint16_t>(*f, b + 160) == s.loopLast,            (std::string(tag) + ": loop_period_last_us @160").c_str());
+        check(sd_le<uint16_t>(*f, b + 162) == s.loopMax,             (std::string(tag) + ": loop_period_max_us @162 (the taken window maximum)").c_str());
+        check(sd_le<uint16_t>(*f, b + 164) == s.driveLast,           (std::string(tag) + ": drive_tick_last_us @164").c_str());
+        check((uint8_t)(*f)[b + 166] == s.loopSeq,                   (std::string(tag) + ": loop_seq @166").c_str());
+        check((uint8_t)(*f)[b + 167] == (uint8_t)(s.driveSeq & 0xFFu), (std::string(tag) + ": drive_tick_seq @167 is the LOW BYTE of the u32 counter").c_str());
+        check((uint8_t)(*f)[b + 168] == s.switchExp,                 (std::string(tag) + ": switch_state @168").c_str());
+        check((uint8_t)(*f)[b + 169] == s.pitches,                   (std::string(tag) + ": enc_last_pitches @169").c_str());
+        check((uint8_t)(*f)[b + 171] == 0u,                          (std::string(tag) + ": spare10 @171 is 0").c_str());
+        check((uint8_t)(*f)[b + 115] == 0u,                          (std::string(tag) + ": the v9 spare @115 is still 0").c_str());
+        uint8_t exp[LOG_REC_SIZE];
+        memset(exp, 0, sizeof(exp));
+        v10_expect_tail(exp, s);
+        check(memcmp(f->data() + b + 116, exp + 116, LOG_REC_SIZE - 116) == 0,
+              (std::string(tag) + ": the whole 56-byte tail is byte-identical to the independently built one").c_str());
+    }
+
+    // The two variants share no field value, so a transposition between any two fields is caught
+    // by at least one of them (a wrong-offset read would return the OTHER field's value).
+    const V10Seed a = v10_variant(0), c = v10_variant(1);
+    check(a.iFF != c.iFF && a.vErrRef != c.vErrRef && a.vRef != c.vRef && a.aRef != c.aRef &&
+          a.laMicros != c.laMicros && a.lastEdgeUs != c.lastEdgeUs && a.periodLast != c.periodLast &&
+          a.laFrame != c.laFrame && a.frame != c.frame && a.loopLast != c.loopLast &&
+          a.loopMax != c.loopMax && a.driveLast != c.driveLast && a.loopSeq != c.loopSeq &&
+          (uint8_t)a.driveSeq != (uint8_t)c.driveSeq && a.pitches != c.pitches,
+          "BLG v10 fixture: the two seed variants differ in every field");
+}
+
+static void test_wq005_blg_v10_ff_bits() {
+    test_group("WQ-005 (BLG v10): ff_bits, one bit per source, plus the two build bits");
+
+    const uint8_t build = (uint8_t)((USE_DRIVE_FEEDFORWARD ? 0x10 : 0) | (DRIVE_FF_PROTOTYPE ? 0x20 : 0));
+    auto sample_bits = [](bool path, bool enable, bool seen, bool laSeen) {
+        wq005_open();
+        driveFfPathLast = path; driveFfEnable = enable; driveFfLa_seen = seen; driveFfLa_laSeen = laSeen;
+        wq005_tick();
+        driveFfPathLast = false; driveFfLa_seen = false; driveFfLa_laSeen = false;
+        driveFfEnable = (USE_DRIVE_FEEDFORWARD != 0);
+        const std::string* f = wq005_finish();
+        return (f != nullptr && f->size() >= wq005_rec(1)) ? (uint8_t)(*f)[wq005_rec(0) + REC_OFF_FF_BITS]
+                                                           : (uint8_t)0xAA;
+    };
+    check(sample_bits(false, false, false, false) == build,
+          "BLG v10 ff_bits: all four runtime flags clear leaves exactly the build bits");
+    check(sample_bits(true,  false, false, false) == (0x01 | build), "BLG v10 ff_bits: bit0 is driveFfPathLast alone");
+    check(sample_bits(false, true,  false, false) == (0x02 | build), "BLG v10 ff_bits: bit1 is driveFfEnable alone");
+    check(sample_bits(false, false, true,  false) == (0x04 | build), "BLG v10 ff_bits: bit2 is driveFfLa_seen alone");
+    check(sample_bits(false, false, false, true ) == (0x08 | build), "BLG v10 ff_bits: bit3 is driveFfLa_laSeen alone");
+    check(sample_bits(true,  true,  true,  true ) == (0x0F | build), "BLG v10 ff_bits: the four runtime bits compose");
+    check((build & 0xC0) == 0 && (sample_bits(true, true, true, true) & 0xC0) == 0,
+          "BLG v10 ff_bits: bits 6-7 stay reserved 0");
+    // Build bits. The suite compiles ONE configuration per target; the default build has
+    // USE_DRIVE_FEEDFORWARD 1 and DRIVE_FF_PROTOTYPE 0. The FF-off configuration is exercised by
+    // the same assertions under -DUSE_DRIVE_FEEDFORWARD=0 (no committed target does that).
+#if USE_DRIVE_FEEDFORWARD
+    check((sample_bits(false, false, false, false) & 0x10) == 0x10, "BLG v10 ff_bits: bit4 set in a USE_DRIVE_FEEDFORWARD 1 build");
+#else
+    check((sample_bits(false, false, false, false) & 0x10) == 0x00, "BLG v10 ff_bits: bit4 clear in a USE_DRIVE_FEEDFORWARD 0 build");
+#endif
+#if DRIVE_FF_PROTOTYPE
+    check((sample_bits(false, false, false, false) & 0x20) == 0x20, "BLG v10 ff_bits: bit5 set in a DRIVE_FF_PROTOTYPE 1 build");
+#else
+    check((sample_bits(false, false, false, false) & 0x20) == 0x00, "BLG v10 ff_bits: bit5 clear in a DRIVE_FF_PROTOTYPE 0 build");
+#endif
+}
+
+static void test_wq005_loop_window_discipline() {
+    test_group("WQ-005 (BLG v10): loopStatsTakeMaxForRecord() is taken once per STORED record, never on a drop, and at open");
+
+    // (1) A stored record consumes the window: the next record shows only later maxima.
+    {
+        wq005_open();
+        loopPeriodMaxSinceRecord_us = 5000;
+        wq005_tick();
+        check(loopPeriodMaxSinceRecord_us == 0,
+              "window: a STORED record consumes the maximum (the live window is restarted)");
+        wq005_tick();                                  // nothing happened in between
+        loopPeriodMaxSinceRecord_us = 300;
+        wq005_tick();
+        check(loopPeriodMaxSinceRecord_us == 0, "window: the third stored record consumed it again");
+        const std::string* f = wq005_finish();
+        check(f != nullptr && f->size() >= wq005_rec(3), "window: three records on the card");
+        if (f != nullptr && f->size() >= wq005_rec(3)) {
+            check(sd_le<uint16_t>(*f, wq005_rec(0) + REC_OFF_LOOP_PERIOD_MAX) == 5000u,
+                  "window: record 1 carries the 5000 us maximum");
+            check(sd_le<uint16_t>(*f, wq005_rec(1) + REC_OFF_LOOP_PERIOD_MAX) == 0u,
+                  "window: record 2 does NOT repeat it (the take reset the window)");
+            check(sd_le<uint16_t>(*f, wq005_rec(2) + REC_OFF_LOOP_PERIOD_MAX) == 300u,
+                  "window: record 3 carries only the later 300 us maximum");
+        }
+    }
+
+    // (2) A sample DROPPED on a full ring does not take the window: the next STORED record carries
+    // the maximum that occurred during the dropped interval.
+    {
+        wq005_open();
+        for (uint32_t i = 0; i < LOG_RING_RECORDS; i++) {
+            loopPeriodMaxSinceRecord_us = (uint16_t)(10u + (i % 50u));   // 10..59, distinct from 7777
+            wq005_tick();
+        }
+        check(logRingCount == LOG_RING_RECORDS && logDroppedCount == 0,
+              "window drop: the ring is exactly full with nothing dropped yet");
+        loopPeriodMaxSinceRecord_us = 7777;            // a stall that happens while the ring is full
+        wq005_tick();                                  // DROPPED
+        check(logDroppedCount == 1 && logRingCount == LOG_RING_RECORDS,
+              "window drop: the sample on a full ring is dropped and counted");
+        check(loopPeriodMaxSinceRecord_us == 7777,
+              "window drop: the DROPPED sample did NOT consume the window (mechanism: it is still 7777)");
+        wq005_tick();                                  // still full, dropped again
+        check(logDroppedCount == 2 && loopPeriodMaxSinceRecord_us == 7777,
+              "window drop: a second drop still leaves the window untouched");
+        logDrainTick();                                // frees one chunk (3 records)
+        wq005_tick();                                  // STORED
+        check(loopPeriodMaxSinceRecord_us == 0 && logRingCount == LOG_RING_RECORDS - 3u + 1u,
+              "window drop: the first sample that is stored takes the window");
+        const std::string* f = wq005_finish();
+        const uint32_t total = LOG_RING_RECORDS + 1u;
+        check(f != nullptr && f->size() == wq005_rec(total + 1u),
+              "window drop: 1025 stored records plus the trailer reached the card");
+        if (f != nullptr && f->size() >= wq005_rec(total)) {
+            check(sd_le<uint16_t>(*f, wq005_rec(total - 1u) + REC_OFF_LOOP_PERIOD_MAX) == 7777u,
+                  "window drop: the stored record after the drops carries the 7777 us maximum that occurred during them");
+            check(sd_le<uint16_t>(*f, wq005_rec(LOG_RING_RECORDS - 1u) + REC_OFF_LOOP_PERIOD_MAX) ==
+                      (uint16_t)(10u + ((LOG_RING_RECORDS - 1u) % 50u)),
+                  "window drop: the last record before the drops carries its own value, not 7777");
+        }
+    }
+
+    // (3) Log open discards the pre-open maximum, and the mechanism is the take at open: record 1
+    // does not carry a boot or previous-log maximum.
+    {
+        reset_test_state();
+        g_mock_millis = 5000;
+        g_mock_micros = 50000;
+        loopPeriodMaxSinceRecord_us = 9999;            // a boot / previous-log maximum
+        logOpenForProfile(LOG_TYPE_PS);
+        check(logActive && loopPeriodMaxSinceRecord_us == 0,
+              "window open: logOpenForProfile() consumed the pre-open maximum (the live window reads 0)");
+        wq005_tick();
+        loopPeriodMaxSinceRecord_us = 123;             // a maximum that happens AFTER the open
+        wq005_tick();
+        const std::string* f = wq005_finish();
+        check(f != nullptr && f->size() >= wq005_rec(2), "window open: two records on the card");
+        if (f != nullptr && f->size() >= wq005_rec(2)) {
+            check(sd_le<uint16_t>(*f, wq005_rec(0) + REC_OFF_LOOP_PERIOD_MAX) == 0u,
+                  "window open: record 1 does NOT carry the 9999 us pre-open maximum");
+            check(sd_le<uint16_t>(*f, wq005_rec(1) + REC_OFF_LOOP_PERIOD_MAX) == 123u,
+                  "window open: a maximum after the open still reaches the next record");
+        }
+        // A second log in the same boot starts clean again (the previous log left a maximum behind).
+        reset_test_state();
+        g_mock_millis = 6000;
+        g_mock_micros = 70000;
+        loopPeriodMaxSinceRecord_us = 4242;
+        logOpenForProfile(LOG_TYPE_PS);
+        check(loopPeriodMaxSinceRecord_us == 0, "window open: a later log open restarts the window too");
+    }
+}
+
+static void test_wq005_sequence_counters_follow_sources() {
+    test_group("WQ-005 (BLG v10): loop_seq, drive_tick_seq and the period fields advance as their sources do");
+
+    wq005_open();
+    // Real source functions drive the counters; the logger only copies them.
+    loopSeq = 253u;
+    driveTickSeq = 0x000000FDu;
+    uint32_t now = 1000000u;
+    loopStatsOnLoopStart(now);                         // first call: no period yet
+    for (int i = 0; i < 6; i++) {
+        now += 1136u;
+        loopStatsOnLoopStart(now);                     // +1 loopSeq, period 1136
+        driveTickSeq++;                                // the drive-tick token (u32, runs past 255)
+        if (i % 2 == 0) driveTickOnExecute(now);       // drive law about every second loop
+        wq005_tick();
+    }
+    // One huge stall: the u16 period fields SATURATE at 65535, they never wrap.
+    now += 70000u;
+    loopStatsOnLoopStart(now);
+    driveTickSeq++;
+    wq005_tick();
+    const std::string* f = wq005_finish();
+    check(f != nullptr && f->size() >= wq005_rec(7), "sequence: seven records on the card");
+    if (f == nullptr || f->size() < wq005_rec(7)) return;
+    bool loopSeqOk = true, driveSeqOk = true;
+    for (uint32_t k = 0; k < 7; k++) {
+        uint8_t ls = (uint8_t)(*f)[wq005_rec(k) + REC_OFF_LOOP_SEQ];
+        uint8_t ds = (uint8_t)(*f)[wq005_rec(k) + REC_OFF_DRIVE_TICK_SEQ];
+        loopSeqOk  = loopSeqOk  && (ls == (uint8_t)(253u + 1u + 1u + k));      // loopSeq is bumped by the first call too
+        driveSeqOk = driveSeqOk && (ds == (uint8_t)(0xFDu + 1u + k));
+    }
+    check(loopSeqOk,  "sequence: loop_seq steps +1 per loop() start and wraps 255 -> 0 (253,254,255,0,1,...)");
+    check(driveSeqOk, "sequence: drive_tick_seq steps +1 per drive-tick token and wraps its low byte (0xFE,0xFF,0x00,...)");
+    check((uint8_t)(*f)[wq005_rec(1) + REC_OFF_LOOP_SEQ] == 0u,
+          "sequence: the wrap 255 -> 0 is visible in the record stream");
+    check(sd_le<uint16_t>(*f, wq005_rec(0) + REC_OFF_LOOP_PERIOD_LAST) == 1136u,
+          "sequence: loop_period_last_us is the period loopStatsOnLoopStart() published");
+    check(sd_le<uint16_t>(*f, wq005_rec(0) + REC_OFF_LOOP_PERIOD_MAX) == 1136u,
+          "sequence: the window maximum over a steady 1136 us loop is 1136 us");
+    check(sd_le<uint16_t>(*f, wq005_rec(6) + REC_OFF_LOOP_PERIOD_LAST) == 65535u &&
+          sd_le<uint16_t>(*f, wq005_rec(6) + REC_OFF_LOOP_PERIOD_MAX) == 65535u,
+          "sequence: a 70000 us stall SATURATES loop_period_last_us and loop_period_max_us at 65535");
+    check(sd_le<uint16_t>(*f, wq005_rec(2) + REC_OFF_DRIVE_TICK_LAST) == 2272u,
+          "sequence: drive_tick_last_us is the interval driveTickOnExecute() measured (two loops)");
+    driveTickSeq = 0;
+}
+
+static void test_wq005_switch_state_matches_helper() {
+    test_group("WQ-005 (BLG v10): switch_state is readSwitchState() for several pin patterns");
+
+    const uint8_t patterns[] = {0x00, 0x3F, 0x15, 0x2A, SW_FC_BUS, SW_BT_SEQ};
+    wq005_open();
+    uint8_t helper[sizeof(patterns)];
+    for (size_t i = 0; i < sizeof(patterns); i++) {
+        v10_pins(patterns[i]);
+        helper[i] = readSwitchState();
+        wq005_tick();
+    }
+    v10_pins(0);
+    const std::string* f = wq005_finish();
+    check(f != nullptr && f->size() >= wq005_rec((uint32_t)sizeof(patterns)),
+          "switch_state: one record per pin pattern on the card");
+    if (f == nullptr || f->size() < wq005_rec((uint32_t)sizeof(patterns))) return;
+    bool ok = true, litOk = true;
+    for (size_t i = 0; i < sizeof(patterns); i++) {
+        uint8_t got = (uint8_t)(*f)[wq005_rec((uint32_t)i) + REC_OFF_SWITCH_STATE];
+        ok    = ok    && (got == helper[i]);
+        litOk = litOk && (got == patterns[i]);
+    }
+    check(ok,    "switch_state: every record equals readSwitchState() at the same instant");
+    check(litOk, "switch_state: and equals the commanded six-switch bitmask (the single packer, not a second one)");
+    check((uint8_t)(*f)[wq005_rec(1) + REC_OFF_SWITCH_STATE] == 0x3Fu &&
+          (uint8_t)(*f)[wq005_rec(0) + REC_OFF_SWITCH_STATE] == 0x00u,
+          "switch_state: all-low reads 0x00 and all-high reads 0x3F (six bits, top two clear)");
+}
+
+static void test_wq005_drain_three_record_chunks() {
+    test_group("WQ-005 (BLG v10): the drain writes 3-record (516 B) chunks; a full ring drains and the trailer still closes");
+
+    // Small case: seven records drain as 3 + 3 + 1.
+    wq005_open();
+    for (int i = 0; i < 7; i++) {
+        power_share_setpoint = (float)(i + 1);
+        wq005_tick();
+    }
+    const std::string* f = sd_file("PS0001.BLG");
+    size_t before = f ? f->size() : 0;
+    size_t deltas[4] = {0, 0, 0, 0};
+    for (int t = 0; t < 4; t++) {
+        logDrainTick();
+        f = sd_file("PS0001.BLG");
+        size_t now = f ? f->size() : 0;
+        deltas[t] = now - before;
+        before = now;
+    }
+    check(deltas[0] == 516u && deltas[1] == 516u && deltas[2] == 172u && deltas[3] == 0u,
+          "drain: seven records leave the ring as 516 B, 516 B, 172 B, then nothing");
+    check(logRingCount == 0 && logRecordsWritten == 7,
+          "drain: after three ticks the ring is empty and seven records are written");
+    f = wq005_finish();
+    check(f != nullptr && f->size() == wq005_rec(7 + 1),
+          "drain: the close path appends the trailer (header + 7 records + one trailer record)");
+    if (f != nullptr && f->size() >= wq005_rec(8)) {
+        check(sd_le<uint32_t>(*f, wq005_rec(7) + 4) == 7u,
+              "drain: the trailer reports all seven records written");
+        bool ordered = true;
+        for (uint32_t k = 0; k < 7; k++)
+            ordered = ordered && (sd_le<float>(*f, wq005_rec(k) + REC_OFF_SHARE_SP) == (float)(k + 1));
+        check(ordered, "drain: the records are in order across the chunk boundaries");
+    }
+
+    // Full ring: 1024 records drain in ceil(1024 / 3) = 342 ticks (the last chunk is one record,
+    // and the chunk never spans the ring end).
+    wq005_open();
+    for (uint32_t i = 0; i < LOG_RING_RECORDS; i++) {
+        power_share_setpoint = (float)i;
+        wq005_tick();
+    }
+    check(logRingCount == LOG_RING_RECORDS, "drain full: the ring holds 1024 records");
+    uint32_t ticks = 0;
+    while (logRingCount > 0 && ticks < 1000u) { logDrainTick(); ticks++; }
+    check(logRingCount == 0 && logRecordsWritten == LOG_RING_RECORDS,
+          "drain full: a full ring drains completely");
+    // 342 ticks at 3 records per tick, plus 2 more because the six writes that start at file offset
+    // 508 (mod 512) carry 2 records instead of 3 (review INT-MED-1): 1024 = 3 * 337 + 2 * 6 + 1 -> 337 + 6 + 1
+    // = 344 writes (the last carries one record). Pinned from the sector rule, not from the firmware's own tick count.
+    check(ticks == 344u,
+          "drain full: it takes 344 ticks (3 records per tick, six 2-record writes at sector boundaries)");
+    f = wq005_finish();
+    check(f != nullptr && f->size() == wq005_rec(LOG_RING_RECORDS + 1u),
+          "drain full: header + 1024 records + trailer");
+    if (f != nullptr && f->size() >= wq005_rec(LOG_RING_RECORDS + 1u)) {
+        bool ordered = true;
+        for (uint32_t k = 0; k < LOG_RING_RECORDS; k++)
+            ordered = ordered && (sd_le<float>(*f, wq005_rec(k) + REC_OFF_SHARE_SP) == (float)k);
+        check(ordered, "drain full: all 1024 records are in order, no gap, no duplicate");
+        check(sd_le<uint32_t>(*f, wq005_rec(LOG_RING_RECORDS) + 4) == LOG_RING_RECORDS,
+              "drain full: the trailer reports 1024 written");
+    }
+    power_share_setpoint = 0.0f;
+}
+
+// ── Review INT-MED-1: a drain write must program at most ONE card sector.
+static void test_wq005_drain_chunk_bytes_unit() {
+    test_group("WQ-005 (BLG v10): logDrainChunkBytes() / logSectorProgramsForWrite() sector rule");
+
+    const uint32_t R = LOG_REC_SIZE;   // 172
+    check(logSectorProgramsForWrite(0, 512) == 1 && logSectorProgramsForWrite(0, 511) == 0 &&
+          logSectorProgramsForWrite(511, 1) == 1 && logSectorProgramsForWrite(508, 516) == 2 &&
+          logSectorProgramsForWrite(1020, 4) == 1 && logSectorProgramsForWrite(32, 516) == 1,
+          "sector rule: ((pos % 512) + n) / 512 at the boundary cases");
+    check(logSectorProgramsForWrite(512u * 7u + 508u, 516) == logSectorProgramsForWrite(508, 516),
+          "sector rule: depends on pos % 512 only");
+
+    const uint32_t big = 100u * R;
+    check(logDrainChunkBytes(big, big, 0)   == 3 * R, "chunk: pos%512 = 0 writes the full 516 B");
+    check(logDrainChunkBytes(big, big, 340) == 3 * R, "chunk: pos%512 = 340 writes the full 516 B (856 -> 1 sector)");
+    check(logDrainChunkBytes(big, big, 504) == 3 * R, "chunk: pos%512 = 504 writes the full 516 B (1020 -> 1 sector)");
+    check(logDrainChunkBytes(big, big, 507) == 3 * R, "chunk: pos%512 = 507 still writes 516 B (1023 -> 1 sector)");
+    check(logDrainChunkBytes(big, big, 508) == 2 * R, "chunk: pos%512 = 508 DROPS one record -> 344 B (516 would program 2 sectors)");
+    check(logDrainChunkBytes(big, big, 508 + 512u * 9u) == 2 * R, "chunk: the same at a later sector");
+    check(logDrainChunkBytes(big, big, 511) == 2 * R, "chunk: pos%512 = 511 drops to 344 B as well");
+    check(logSectorProgramsForWrite(508, logDrainChunkBytes(big, big, 508)) == 1,
+          "chunk: the reduced write programs exactly one sector");
+    // Fewer than three records pending, or the ring end closer than three records.
+    check(logDrainChunkBytes(R, big, 508) == R, "chunk: one pending record is written whole even at pos%512 = 508");
+    check(logDrainChunkBytes(2 * R, big, 508) == 2 * R, "chunk: two pending records at 508 stay 344 B (one sector)");
+    check(logDrainChunkBytes(2 * R, big, 400) == 2 * R, "chunk: two pending records at 400 stay 344 B");
+    check(logDrainChunkBytes(big, R, 0) == R && logDrainChunkBytes(big, 2 * R, 0) == 2 * R,
+          "chunk: the ring end limits the chunk to whole records");
+    check(logDrainChunkBytes(R + 5u, big, 0) == R, "chunk: a non-multiple pending value floors to whole records");
+    check(logDrainChunkBytes(3 * R, 3 * R, 508) == 2 * R && logDrainChunkBytes(3 * R, 3 * R, 340) == 3 * R,
+          "chunk: exactly three pending behave like the large case");
+    // The file position the drain uses.
+    reset_test_state();
+    g_mock_millis = 5000; g_mock_micros = 50000;
+    logOpenForProfile(LOG_TYPE_PS);
+    check(logFileWritePos() == LOG_HEADER_BYTES && LOG_HEADER_BYTES == 32u,
+          "file pos: a fresh file is at the 32 B header");
+    for (int i = 0; i < 4; i++) wq005_tick();
+    logDrainTick(); logDrainTick();
+    const std::string* f = sd_file("PS0001.BLG");
+    check(f != nullptr && logFileWritePos() == f->size(),
+          "file pos: logFileWritePos() equals the bytes the card holds after drain writes");
+    logRequestClose(LOG_CLOSE_STOP);
+    sd_drain_until_closed();
+}
+
+static void test_wq005_drain_one_sector_per_write() {
+    test_group("WQ-005 (BLG v10): every drain write through logDrainTick() programs at most one card sector");
+
+    wq005_open();
+    // A long catch-up: a full ring of distinguishable records.
+    for (uint32_t i = 0; i < LOG_RING_RECORDS; i++) {
+        power_share_setpoint = (float)i;
+        wq005_tick();
+    }
+    check(logRingCount == LOG_RING_RECORDS, "sector: the ring holds 1024 pending records");
+
+    uint32_t ticks = 0, writes = 0, reduced = 0, full = 0, atBoundary = 0, violations = 0;
+    uint32_t reducedAt508 = 0;
+    bool sawMismatchPos = false;
+    uint32_t drained = 0;
+    while (logRingCount > 0 && ticks < 2000u) {
+        const std::string* f = sd_file("PS0001.BLG");
+        const uint32_t posBefore = (uint32_t)(f ? f->size() : 0);        // independent: the card's own length
+        if (logFileWritePos() != posBefore) sawMismatchPos = true;
+        const uint32_t ringBefore = logRingCount;
+        logDrainTick();
+        ticks++;
+        f = sd_file("PS0001.BLG");
+        const uint32_t posAfter = (uint32_t)(f ? f->size() : 0);
+        const uint32_t written = posAfter - posBefore;
+        if (written == 0) continue;
+        writes++;
+        drained += written / LOG_REC_SIZE;
+        if (written % LOG_REC_SIZE != 0 || ringBefore - logRingCount != written / LOG_REC_SIZE) violations += 1000;
+        // independent restatement of the sector rule
+        if (((posBefore % 512u) + written) / 512u > 1u) violations++;
+        if (written == 3u * LOG_REC_SIZE) full++;
+        if (written == 2u * LOG_REC_SIZE) {
+            reduced++;
+            if (posBefore % 512u == 508u) reducedAt508++;
+        }
+        if (posBefore % 512u == 508u) {
+            atBoundary++;
+            if (written != 2u * LOG_REC_SIZE) violations += 100;
+        }
+    }
+    check(logRingCount == 0 && drained == LOG_RING_RECORDS, "sector: the catch-up drained all 1024 records");
+    check(!sawMismatchPos, "sector: logFileWritePos() equalled the card's length before every write");
+    check(violations == 0, "sector: no drain write programmed two sectors, and every write was whole records");
+    check(full > 0 && reduced > 0, "sector: both the full 516 B and the reduced 344 B writes occurred");
+    check(atBoundary >= 1 && reducedAt508 >= 1,
+          "sector: the mechanism FIRED -- a write at file offset 508 (mod 512) was 344 B, not 516");
+    check(logRecordsWritten == LOG_RING_RECORDS, "sector: logRecordsWritten counts every record");
+
+    const std::string* f = wq005_finish();
+    check(f != nullptr && f->size() == wq005_rec(LOG_RING_RECORDS + 1u), "sector: header + 1024 records + trailer");
+    if (f != nullptr && f->size() >= wq005_rec(LOG_RING_RECORDS + 1u)) {
+        bool ordered = true;
+        for (uint32_t k = 0; k < LOG_RING_RECORDS; k++)
+            ordered = ordered && (sd_le<float>(*f, wq005_rec(k) + REC_OFF_SHARE_SP) == (float)k);
+        check(ordered, "sector: records stay in order across the reduced chunks, no gap or duplicate");
+        check(sd_le<uint32_t>(*f, wq005_rec(LOG_RING_RECORDS) + 4) == LOG_RING_RECORDS,
+              "sector: the trailer reports all 1024 written");
+    }
+    power_share_setpoint = 0.0f;
+}
+
+// ── Coverage gaps from the correctness review.
+static void test_wq005_boot_values_and_interrupt_balance() {
+    test_group("WQ-005 (BLG v10): boot-valued ff_la_frame, encPeriodIdx wrap, noInterrupts()/interrupts() balance");
+
+    // (1) A real record with driveFfLa_frame at its BOOT value 0xFFFF (reset_test_state() restores it;
+    // nothing in this test seeds it).
+    wq005_open();
+    check(driveFfLa_frame == 0xFFFF, "boot: driveFfLa_frame is at its boot value 0xFFFF before the record");
+    const long m0 = g_mask_calls, u0 = g_unmask_calls;
+    wq005_tick();
+    const long dm = g_mask_calls - m0, du = g_unmask_calls - u0;
+    check(dm == du && dm >= 1,
+          "interrupts: logSampleTick() unmasks exactly as often as it masks (and masks at least once)");
+    check(dm == 1 && du == 1, "interrupts: the encoder snapshot is ONE noInterrupts()/interrupts() pair");
+    const std::string* f = wq005_finish();
+    check(f != nullptr && f->size() >= wq005_rec(1), "boot: one record on the card");
+    if (f != nullptr && f->size() >= wq005_rec(1)) {
+        check(sd_le<uint16_t>(*f, wq005_rec(0) + REC_OFF_FF_LA_FRAME) == 0xFFFFu,
+              "boot: ff_la_frame reads 0xFFFF (no Pi packet yet) in a real firmware record");
+        check(sd_le<uint32_t>(*f, wq005_rec(0) + REC_OFF_FF_LA_MICROS) == 0u,
+              "boot: ff_la_micros reads 0 beside it");
+        const uint8_t bits = (uint8_t)(*f)[wq005_rec(0) + REC_OFF_FF_BITS];
+        check((bits & 0x0C) == 0, "boot: ff_bits bits 2-3 (la_seen / la_laSeen) are clear at boot");
+    }
+
+    // (2) encPeriodIdx == 0: the last stored slot is buf[N-1], not buf[0].
+    for (uint32_t idx = 0; idx < ENC_PERIOD_AVG_N; idx++) {
+        wq005_open();
+        for (uint32_t i = 0; i < ENC_PERIOD_AVG_N; i++) encPeriodBuf[i] = 5000u + i;
+        encPeriodIdx = (uint8_t)idx;
+        const uint32_t lastSlot = (idx + ENC_PERIOD_AVG_N - 1) % ENC_PERIOD_AVG_N;
+        encPeriodBuf[lastSlot] = 0xABCD0000u + idx;
+        wq005_tick();
+        encPeriodIdx = 0;
+        for (uint32_t i = 0; i < ENC_PERIOD_AVG_N; i++) encPeriodBuf[i] = 0;
+        f = wq005_finish();
+        char msg[96];
+        snprintf(msg, sizeof(msg), "encPeriodIdx = %u: enc_period_last_us is buf[%u]", (unsigned)idx, (unsigned)lastSlot);
+        check(f != nullptr && f->size() >= wq005_rec(1) &&
+              sd_le<uint32_t>(*f, wq005_rec(0) + REC_OFF_ENC_PERIOD_LAST_US) == 0xABCD0000u + idx, msg);
+        if (idx == 0)
+            check(lastSlot == ENC_PERIOD_AVG_N - 1,
+                  "encPeriodIdx = 0: the last stored slot wraps to buf[N-1]");
+    }
 }
 
 // ─── T2: log record flags bit2 (shareClosedLoopMode) / bit3 (shareClosedLoopRun) ─────────────
@@ -24157,17 +24814,18 @@ static void test_sdlog_ring_wrap_drain() {
     check(logRingCount == 900 && logDroppedCount == 0,
           "SD wrap: 900 records buffer without dropping (under the 1024 capacity)");
 
-    // format v9 (fw v28 rev 5): LOG_REC_SIZE=116 -> floor(512/116)=4 records per LOG_CHUNK_MAX chunk
-    // (unchanged from v7's 106 B, which also gave 4). 105 ticks * 4 = 420 drained -- same 420 target as
-    // before, reached with more ticks now that each chunk carries fewer records.
-    for (int i = 0; i < 105; i++) logDrainTick();   // 4 records per tick → 420 drained
-    check(logRecordsWritten == 420 && logRingTail == 420u * LOG_REC_SIZE,
-          "SD wrap: a partial drain advances the tail off zero, leaving 480 records pending");
+    // format v10 (WQ-005, review INT-MED-1): chunks are 3 records (516 B) except the one write whose
+    // file offset is 508 (mod 512), which drops to 2 records so it programs one card sector. From file
+    // offset 32 that happens once in the first 141 ticks (at the 119th write), so 141 ticks drain
+    // 141 * 3 - 1 = 422 records (140 ticks give 419: the drained count no longer lands on 420).
+    for (int i = 0; i < 141; i++) logDrainTick();
+    check(logRecordsWritten == 422 && logRingTail == 422u * LOG_REC_SIZE,
+          "SD wrap: a partial drain advances the tail off zero, leaving 478 records pending");
 
     fill(500);                                  // head passes the physical end of logRing
     check(logRingHead < logRingTail,
           "SD wrap: the head has wrapped past the end of the ring, so pending data spans the wrap");
-    check(logRingCount == 980 && logDroppedCount == 0,
+    check(logRingCount == 978 && logDroppedCount == 0,
           "SD wrap: the refill stays inside capacity, so no sample is dropped");
 
     int guard = 0;
@@ -30830,6 +31488,15 @@ int main() {
     test_benchlogrecord_v3_layout();
     // fw v28 rev 5 -- bench-log format v9
     test_fw28r5_blg_v9_sizing_and_chunk_packing();
+    test_wq005_blg_v10_fields_roundtrip();
+    test_wq005_blg_v10_ff_bits();
+    test_wq005_loop_window_discipline();
+    test_wq005_sequence_counters_follow_sources();
+    test_wq005_switch_state_matches_helper();
+    test_wq005_drain_three_record_chunks();
+    test_wq005_drain_chunk_bytes_unit();
+    test_wq005_drain_one_sector_per_write();
+    test_wq005_boot_values_and_interrupt_balance();
     test_fw28r5_blg_v9_selector_and_encoder_fields();
     test_sdlog_flags_share_loop_mode_bits();
     test_sdlog_flags_youla_build_bits();

@@ -17,6 +17,7 @@ Usage:
   python make_test_blg.py --v7 [-o logs/TEST0006.BLG] [--seed 0]
   python make_test_blg.py --v8 [-o logs/TEST0007.BLG] [--seed 0]
   python make_test_blg.py --v9 [-o logs/TEST0008.BLG] [--seed 0]
+  python make_test_blg.py --v10 [-o logs/TEST0009.BLG] [--seed 0]
 
 --v3 writes the format-v3 header/record layout (adds V_fc, V_batt, V_chg,
 V_rgn); default is the v1/v2 layout, selected as usual via --header-v1 /
@@ -87,6 +88,19 @@ twice over the run (0 -> 1 -> 2), so a consumer that diffs it sees both a
 quiet stretch and an increment. Mutually exclusive with the other layout
 flags -- pass --v8 alone.
 
+--v10 writes the format-v10 header/record layout (fw v39, WQ-005; header
+identical to v4-v9; record is the v9 116 B record with the 56 B v10 tail
+appended, 172 B total). Implies the v4 header and the same flag-bit
+defaults as --v9. The v10 tail is a DETERMINISTIC function of the v9
+signals (no random draws), so the v1-v9 outputs of this tool are unchanged
+for every seed. The tail walks the states a decoder must handle: ff_la_frame
+reads 0xFFFF (no Pi packet yet) for the first 100 records, drive_tick_seq
+holds for the first 50 records (the inherited drive-tick window), the
+ff_bits look-ahead latches set at record 100 and the FFL-18 path bit at
+record 150, and the loop and drive-tick periods carry the fw v39
+1136 / 2272 us pattern. Mutually exclusive with the other layout flags --
+pass --v10 alone.
+
 --truncate drops the trailer and cuts off the last ~30% of records (plus a
 partial trailing record), to exercise the truncated-file / no-trailer path
 in the decoder.
@@ -114,6 +128,10 @@ RECORD_FMT_V8 = "<I14fHBBBB2xffiIIIIIHHHHf"
 RECORD_SIZE_V8 = 112
 RECORD_FMT_V9 = "<I14fHBBBB2xffiIIIIIHHHHfBbBB"
 RECORD_SIZE_V9 = 116
+# v10 (fw v39, WQ-005): the v9 record plus a 56 B tail, see
+# tools/decode_benchlog.py RECORD_FMT_V10.
+RECORD_FMT_V10_TAIL = "<ffffffIIiIHHHHHBBBBBB"
+RECORD_SIZE_V10 = 172
 TRAILER_FMT = "<IIIBBI"
 
 DURATION_S = 40.0
@@ -382,10 +400,63 @@ def build_signals(seed, wrap=False, fw_version=1):
                 dc_phase=dc_phase, trap_phase=trap_phase, flags=flags)
 
 
+def build_v10_signals(sig):
+    """The format-v10 tail signals, derived DETERMINISTICALLY from the v9
+    signals (no random draws, so the v1-v9 outputs stay byte-identical for
+    every seed). Returns a new dict: sig plus the v10 keys."""
+    n = len(sig["t_us"])
+    idx = np.arange(n)
+    v_ref = sig["v_sp"].astype(np.float64)
+    a_ref = np.gradient(v_ref, 1.0e-3)
+    lag = 20                                     # ~Td_est in records
+    v_err_ref = np.concatenate((np.full(lag, v_ref[0]), v_ref[:-lag]))
+    i_ff = 3.4 * v_ref + 3.548 * a_ref / 0.754   # drag + inertia [A], plausible
+    frame = idx // 20                            # 20 ms Pi frames
+    no_pi = idx < 100                            # no Pi packet yet
+    la_frame = np.where(no_pi, 0xFFFF, frame & 0xFFFF)
+    t64 = sig["t_us"].astype(np.int64)
+    la_micros = np.where(no_pi, 0, t64[(frame * 20).clip(0, n - 1)])
+    x_read = (idx % 20) / 20.0 - 1.0 / 40.0      # phase-clock read position
+    ph_err = np.where(idx % 20 == 0, 0.02, 0.0) * np.sign(np.sin(idx / 500.0))
+    pos = sig["encoder_pos"].astype(np.int64)
+    pos_edge = pos - (pos % 2)                   # last A-rise: an even count
+    edge_us = (t64 - 150) & 0xFFFFFFFF
+    loop_last = np.where(idx % 7 == 0, 1180, 1136)
+    loop_max = loop_last + np.where(idx % 97 == 0, 400, 0)
+    drive_tick_seq = np.where(idx < 50, 7, (idx * 1000) // 2000) & 0xFF
+    drive_last = np.where(idx % 3 == 0, 2272, 1136)
+    ff_bits = np.full(n, 0x02 | 0x10)            # enable + build FF
+    ff_bits = ff_bits | np.where(idx >= 100, 0x04 | 0x08, 0)
+    ff_bits = ff_bits | np.where(idx >= 150, 0x01, 0)
+    out = dict(sig)
+    out.update(
+        ff_i_ff=i_ff.astype(np.float32),
+        ff_v_err_ref=v_err_ref.astype(np.float32),
+        ff_v_ref=v_ref.astype(np.float32),
+        ff_a_ref=a_ref.astype(np.float32),
+        ff_x_read=x_read.astype(np.float32),
+        ff_ph_err=ph_err.astype(np.float32),
+        ff_la_micros=la_micros.astype(np.uint32),
+        enc_last_edge_us=edge_us.astype(np.uint32),
+        enc_pos_at_last_edge=pos_edge.astype(np.int32),
+        enc_period_last_us=sig["enc_period_ref_us"].astype(np.uint32),
+        ff_la_frame=la_frame.astype(np.uint16),
+        ff_frame=(frame & 0xFFFF).astype(np.uint16),
+        loop_period_last_us=loop_last.astype(np.uint16),
+        loop_period_max_us=loop_max.astype(np.uint16),
+        drive_tick_last_us=drive_last.astype(np.uint16),
+        loop_seq=(idx & 0xFF).astype(np.uint8),
+        drive_tick_seq=drive_tick_seq.astype(np.uint8),
+        switch_state=np.full(n, 0x20 | 0x01 | 0x04, dtype=np.uint8),
+        enc_last_pitches=np.ones(n, dtype=np.uint8),
+        ff_bits=ff_bits.astype(np.uint8))
+    return out
+
+
 def pack_header(fw_version=1, header_v1=False, v3=False, v4=False, v5=False,
                  v6=False, v7=False, v8=False, v9=False,
                  profile_amp=6.0, profile_b=0.15,
-                 profile_amp_valid=True, profile_b_valid=True):
+                 profile_amp_valid=True, profile_b_valid=True, v10=False):
     """Format-v2 header (u16 fw_version at offset 18) by default; header_v1
     writes the legacy v1 layout (no fw_version) for decoder back-compat
     testing; v3 writes the format-v3 header (record_size=68), which also
@@ -405,9 +476,20 @@ def pack_header(fw_version=1, header_v1=False, v3=False, v4=False, v5=False,
     their valid bits (set False to exercise the decoder's None-when-invalid
     path with non-zero float bytes still present, mirroring
     test_decode_benchlog.py's amp-only/neither-valid cases)."""
-    if sum([header_v1, v3, v4, v5, v6, v7, v8, v9]) > 1:
+    if sum([header_v1, v3, v4, v5, v6, v7, v8, v9, v10]) > 1:
         raise ValueError(
-            "header_v1, v3, v4, v5, v6, v7, v8 and v9 are mutually exclusive")
+            "header_v1, v3, v4, v5, v6, v7, v8, v9 and v10 are mutually "
+            "exclusive")
+    if v10:
+        # The v10 header is the v9 header with hdr[4] = 10 and hdr[5] = 172.
+        hdr = bytearray(pack_header(fw_version=fw_version, v9=True,
+                                    profile_amp=profile_amp,
+                                    profile_b=profile_b,
+                                    profile_amp_valid=profile_amp_valid,
+                                    profile_b_valid=profile_b_valid))
+        hdr[4] = 10
+        hdr[5] = RECORD_SIZE_V10
+        return bytes(hdr)
     version = 1 if header_v1 else (
         3 if v3 else (9 if v9 else (8 if v8 else (7 if v7 else (
             6 if v6 else (5 if v5 else (4 if v4 else 2)))))))
@@ -435,7 +517,7 @@ def pack_header(fw_version=1, header_v1=False, v3=False, v4=False, v5=False,
 
 
 def pack_record(sig, i, v3=False, v4=False, v5=False, v6=False, v7=False,
-                v8=False, v9=False):
+                v8=False, v9=False, v10=False):
     """Record layout is identical for v3 and v4 -- v4 only changes the
     header (see pack_header) -- so v4 is accepted here purely for call-site
     symmetry with build_blg() and packs the same RECORD_FMT_V3 as v3. v5
@@ -443,7 +525,26 @@ def pack_record(sig, i, v3=False, v4=False, v5=False, v6=False, v7=False,
     packs RECORD_FMT_V6: the v5 fields plus encoder_pos, enc_period_ref_us,
     enc_multi_pitch_count, enc_spurious_drop_count appended. v7 packs
     RECORD_FMT_V7: the v6 fields plus enc_edge_count_a, enc_edge_count_b,
-    enc_phase_ewma, enc_duty_a_ewma, enc_duty_b_ewma appended."""
+    enc_phase_ewma, enc_duty_a_ewma, enc_duty_b_ewma appended. v10 packs
+    the v9 record plus the RECORD_FMT_V10_TAIL fields (sig must come from
+    build_v10_signals())."""
+    if v10:
+        rec = pack_record(sig, i, v9=True) + struct.pack(
+            RECORD_FMT_V10_TAIL,
+            float(sig["ff_i_ff"][i]), float(sig["ff_v_err_ref"][i]),
+            float(sig["ff_v_ref"][i]), float(sig["ff_a_ref"][i]),
+            float(sig["ff_x_read"][i]), float(sig["ff_ph_err"][i]),
+            int(sig["ff_la_micros"][i]), int(sig["enc_last_edge_us"][i]),
+            int(sig["enc_pos_at_last_edge"][i]),
+            int(sig["enc_period_last_us"][i]),
+            int(sig["ff_la_frame"][i]), int(sig["ff_frame"][i]),
+            int(sig["loop_period_last_us"][i]),
+            int(sig["loop_period_max_us"][i]),
+            int(sig["drive_tick_last_us"][i]), int(sig["loop_seq"][i]),
+            int(sig["drive_tick_seq"][i]), int(sig["switch_state"][i]),
+            int(sig["enc_last_pitches"][i]), int(sig["ff_bits"][i]), 0)
+        assert len(rec) == RECORD_SIZE_V10
+        return rec
     if v8 or v9:
         fmt = RECORD_FMT_V9 if v9 else RECORD_FMT_V8
         tail = ((int(sig["selector_bits"][i]), int(sig["enc_dir_sign"][i]),
@@ -557,8 +658,8 @@ def pack_record(sig, i, v3=False, v4=False, v5=False, v6=False, v7=False,
 
 def pack_trailer(records_written, dropped=0, close_reason=1, error_code=0,
                   abandoned=0, v3=False, v4=False, v5=False, v6=False,
-                  v7=False, v8=False, v9=False):
-    record_size = RECORD_SIZE_V9 if v9 else (
+                  v7=False, v8=False, v9=False, v10=False):
+    record_size = RECORD_SIZE_V10 if v10 else RECORD_SIZE_V9 if v9 else (
         RECORD_SIZE_V8 if v8 else (RECORD_SIZE_V7 if v7 else (
             RECORD_SIZE_V6 if v6 else (
                 RECORD_SIZE_V5 if v5 else (
@@ -575,7 +676,8 @@ def build_blg(seed, truncate, wrap=False, dropped=0, fw_version=1,
               v7=False, v8=False, v9=False,
               profile_amp=6.0, profile_b=0.15,
               profile_amp_valid=True, profile_b_valid=True,
-              flags_bit4=None, flags_bit5=None, flags_bit6=None):
+              flags_bit4=None, flags_bit5=None, flags_bit6=None,
+              v10=False):
     """flags_bit4/flags_bit5 (v5/v6/v7 only): True/False forces that flags
     bit on or off on every record; None (default) defaults to ON for
     --v5/--v6/--v7 (Youla drive/share controllers active, matching the real
@@ -588,16 +690,18 @@ def build_blg(seed, truncate, wrap=False, dropped=0, fw_version=1,
     bit4/bit5, a synthetic test log should NOT claim to be a HIL log
     unless a test explicitly asks for one."""
     sig = build_signals(seed, wrap=wrap, fw_version=fw_version)
+    if v10:
+        sig = build_v10_signals(sig)
     n = N_SAMPLES
     if truncate:
         n = int(N_SAMPLES * 0.70)
-    record_size = RECORD_SIZE_V9 if v9 else (
+    record_size = RECORD_SIZE_V10 if v10 else RECORD_SIZE_V9 if v9 else (
         RECORD_SIZE_V8 if v8 else (RECORD_SIZE_V7 if v7 else (
             RECORD_SIZE_V6 if v6 else (
                 RECORD_SIZE_V5 if v5 else (
                     RECORD_SIZE_V3 if (v3 or v4) else RECORD_SIZE)))))
 
-    if v5 or v6 or v7 or v8 or v9:
+    if v5 or v6 or v7 or v8 or v9 or v10:
         # None defaults to ON for --v5/--v6/--v7/--v8 (bit4/bit5); bit6 defaults
         # to OFF -- see the flags_bit6 docstring above.
         bit4 = True if flags_bit4 is None else flags_bit4
@@ -625,10 +729,10 @@ def build_blg(seed, truncate, wrap=False, dropped=0, fw_version=1,
                         profile_amp=profile_amp,
                         profile_b=profile_b,
                         profile_amp_valid=profile_amp_valid,
-                        profile_b_valid=profile_b_valid)
+                        profile_b_valid=profile_b_valid, v10=v10)
     for i in range(n):
         out += pack_record(sig, i, v3=v3, v4=v4, v5=v5, v6=v6, v7=v7, v8=v8,
-                           v9=v9)
+                           v9=v9, v10=v10)
 
     if truncate:
         # Cut off mid-record: a partial trailing record's worth of garbage
@@ -636,7 +740,8 @@ def build_blg(seed, truncate, wrap=False, dropped=0, fw_version=1,
         out += b"\xA5" * (record_size // 2)
     else:
         out += pack_trailer(records_written=n, dropped=dropped, v3=v3, v4=v4,
-                             v5=v5, v6=v6, v7=v7, v8=v8, v9=v9)
+                             v5=v5, v6=v6, v7=v7, v8=v8, v9=v9,
+                             v10=v10)
 
     return bytes(out)
 
@@ -706,6 +811,13 @@ def main():
                           "record -- 116 B total, which is NOT a divisor of "
                           "512); mutually exclusive with the other layout "
                           "flags")
+    ap.add_argument("--v10", action="store_true",
+                     help="write the format-v10 header/record layout (fw "
+                          "v39, WQ-005; header identical to v4-v9; record "
+                          "appends the feedforward, encoder pitch-map, "
+                          "loop-period, switch-state and ff_bits tail to the "
+                          "v9 record -- 172 B total); mutually exclusive "
+                          "with the other layout flags")
     ap.add_argument("--profile-amp", type=float, default=6.0,
                      help="v4/v5/v6 only: profileAmp value to write "
                           "(default 6.0)")
@@ -747,10 +859,10 @@ def main():
     args = ap.parse_args()
 
     if sum([args.header_v1, args.v3, args.v4, args.v5, args.v6,
-            args.v7, args.v8, args.v9]) > 1:
+            args.v7, args.v8, args.v9, args.v10]) > 1:
         raise SystemExit(
-            "--header-v1, --v3, --v4, --v5, --v6, --v7, --v8 and --v9 are "
-            "mutually exclusive")
+            "--header-v1, --v3, --v4, --v5, --v6, --v7, --v8, --v9 and --v10 "
+            "are mutually exclusive")
     if args.flags_bit4_off and args.flags_bit4_on:
         raise SystemExit(
             "--flags-bit4-off and --flags-bit4-on are mutually exclusive")
@@ -777,7 +889,7 @@ def main():
                      profile_amp_valid=not args.profile_amp_invalid,
                      profile_b_valid=not args.profile_b_invalid,
                      flags_bit4=flags_bit4, flags_bit5=flags_bit5,
-                     flags_bit6=flags_bit6)
+                     flags_bit6=flags_bit6, v10=args.v10)
 
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -787,7 +899,7 @@ def main():
     print(f"[make_test_blg] wrote {out_path} ({len(data)} bytes, "
           f"truncate={args.truncate}, wrap={args.wrap}, v3={args.v3}, "
           f"v4={args.v4}, v5={args.v5}, v6={args.v6}, v7={args.v7}, "
-          f"v8={args.v8}, v9={args.v9}, "
+          f"v8={args.v8}, v9={args.v9}, v10={args.v10}, "
           f"seed={args.seed})")
 
 

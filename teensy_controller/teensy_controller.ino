@@ -34,6 +34,26 @@
  *   prints it as the v39 USE_DRIVE_FEEDFORWARD 0 variant). No wire, BLG
  *   layout or HIL-frame change (telemetry v4 / 58 B, command protocol 2). BLG v10 fields: WQ-005.
  *   Records: docs/firmware-versions.md row 39, docs/drive_ff_prototype.md (WQ-008 block).
+ * fw v39 REV (WQ-005 BLG Version 10, 2026-11-30, PENDING FLASH; FW_VERSION stays 39, D-131;
+ *   D-118, D-128, D-130, D-134) - BLG FORMAT v10, 172 B RECORDS. LOG_FORMAT_VERSION 9 -> 10,
+ *   LOG_REC_SIZE 116 -> 172; every v1-v9 field keeps its offset and `spare` (115) is still 0. The
+ *   tail (offsets 116-171) carries the FFL-18 internals (driveFf_iFF, driveFf_vErrRef,
+ *   driveFf_vRef, driveFf_aRef, the read position driveFf_x - driveFf_xInc, driveFf_phErr,
+ *   driveFfLa_micros, driveFfLa_frame, driveFf_frame), the encoder pitch-map fields
+ *   (encLastEdgeUs, encPosAtLastEdge, the last stored ring period, encLastPitches; one
+ *   noInterrupts() snapshot, ISRs unchanged), the loop-period fields of WQ-055
+ *   (loopPeriodLast_us, loopStatsTakeMaxForRecord() once per STORED record and once at log open
+ *   with the result discarded, driveTickLast_us, loopSeq), a u8 drive-tick sequence
+ *   (driveTickSeq low byte), readSwitchState() and an ff_bits byte (path in use, runtime enable,
+ *   look-ahead latches, build options). The Ag105 charger fields are not added (D-134; WQ-043
+ *   bumps again). Ring 118784 -> 176128 B in DMAMEM (512 x 344); the drain chunk is now
+ *   LOG_CHUNK_RECORDS 3 = 516 B (512 floored at 172 B would be 2 records, 2.0x), reduced by one
+ *   record when a write would program two card sectors (file offset % 512 == 508), so every drain
+ *   write programs at most one sector; the mean drain/fill ratio is 2.98x at one record per
+ *   ~1136 us loop and the ring covers ~1.16 s of card stall.
+ *   No control path reads any new state; telemetry v4, the HIL frames and the 22/33-byte command
+ *   parse are unchanged. Decoder: tools/decode_benchlog.py (v10 columns appended at the END of the
+ *   CSV row). Records: docs/firmware-versions.md row 39 (WQ-005 block), PLAN.md section 9g.
  *
  * DRIVE REFERENCE FEEDFORWARD PROTOTYPE (2026-11-23, branch claude/drive-ff on fw v38; NOT A
  *   VERSION, default OFF). USE_DRIVE_FEEDFORWARD 1 adds a reference shaper (rate limit 2.0 m/s^2,
@@ -4010,9 +4030,9 @@ void loopStatsOnLoopStart(uint32_t now_us) {
 }
 
 // Returns the maximum completed loop period since the previous call and restarts the window.
-// WQ-005 BLG Version 10 calls this once per record, from the sampler, at record time. It is not
-// wired into any record yet. Readers that must not consume the window (the 'S' dump) read
-// loopPeriodMaxSinceRecord_us directly.
+// BLG v10 (WQ-005) calls this once per STORED record from logSampleTick() (after the ring-full
+// drop check) and once at log open with the result discarded (logOpenForProfile()). Readers that
+// must not consume the window (the 'S' dump) read loopPeriodMaxSinceRecord_us directly.
 uint16_t loopStatsTakeMaxForRecord() {
     uint16_t m = loopPeriodMaxSinceRecord_us;
     loopPeriodMaxSinceRecord_us = 0;
@@ -6011,6 +6031,22 @@ void logSampleTick();
 void logDrainTick();
 void printSdStatus();
 void parseKLogLine(const char *line);
+// BLG format v10 (WQ-005): the drive-feedforward state the record copies. Declared here because
+// the BLG writer (logSampleTick()) precedes the definitions (UDP COMMUNICATION for driveFfLa_*,
+// the drive controller for driveFf_* and driveFfPathLast). Every one is defined in every build.
+// driveFfEnable, driveFfLa_seen and driveFfLa_laSeen are declared above. The loop-period fields,
+// readSwitchState(), driveTickSeq and the encoder state are defined before the writer.
+extern uint16_t driveFfLa_frame;
+extern uint32_t driveFfLa_micros;
+extern float    driveFf_iFF;
+extern float    driveFf_vErrRef;
+extern float    driveFf_vRef;
+extern float    driveFf_aRef;
+extern float    driveFf_x;
+extern float    driveFf_xInc;
+extern float    driveFf_phErr;
+extern uint16_t driveFf_frame;
+extern bool     driveFfPathLast;
 
 // ═════════════════════════════════════════════════════════════════════════════
 // STATE 98 BENCH TOOL — SD-CARD DATA LOGGER (1 kHz binary, non-blocking)
@@ -6022,10 +6058,14 @@ void parseKLogLine(const char *line);
 // Ag105 I2C), for the duration of a State-98 profile run.
 //
 // NON-BLOCKING DISCIPLINE (five dead boosts say the main loop may never stall):
-//   - The control path only ever memcpy()s LOG_REC_SIZE (116) bytes into a static ring (logSampleTick()). No I/O,
-//     no formatting, no allocation, no blocking, ever.
+//   - The control path only ever memcpy()s LOG_REC_SIZE (172, format v10) bytes into a static ring
+//     (logSampleTick()). No I/O, no formatting, no allocation, no blocking, ever. The sampler reads
+//     globals only; its one call, readSwitchState(), is six digitalRead()s of output pins (a GPIO
+//     register load each on the Teensy 4.1).
 //   - All card I/O happens in logDrainTick(), called from loop(): it bails immediately when the
-//     card is busy and writes at most ONE <=512 B chunk per loop tick. This is the SD analogue of
+//     card is busy and writes at most ONE LOG_CHUNK_MAX (516 B = 3 records, format v10) chunk per
+//     loop tick against a one-record-per-loop fill: a ~3.0x drain/fill ratio (LOG_CHUNK_MAX),
+//     and each drain write programs at most one card sector. This is the SD analogue of
 //     plotTick()'s Serial.availableForWrite() backpressure guard.
 //   - Overflow policy is DROP-NEWEST + COUNT. The logger never waits for the card and never
 //     overwrites unwritten data; a stalled card costs samples, not loop time — note this bounds
@@ -6038,45 +6078,70 @@ void parseKLogLine(const char *line);
 //     tearing down (state99Phase == 3) — never between its sequencing phases.
 //
 // Retrieval is by card pull; tools/decode_benchlog.py turns a .BLG into CSV.
-#define LOG_FORMAT_VERSION  9u                  // BLG format version written to hdr[4] (fw v28
-                                                // rev 5: the selector/encoder-sense tail, below).
+#define LOG_FORMAT_VERSION  10u                 // BLG format version written to hdr[4] (fw v39,
+                                                // WQ-005: the feedforward / encoder pitch-map /
+                                                // loop-period / switch-state tail, below; v9 was
+                                                // fw v28 rev 5's selector/encoder-sense tail).
                                                 // ONE symbol so the header writer, the 'K' status
                                                 // line and the tests cannot disagree about it.
-#define LOG_REC_SIZE        116u                // bytes per record (format v9) — static_assert'ed
-#define LOG_RING_RECORDS    1024u               // ~1.0 s of 1 kHz coverage; covers a ~250 ms card
-                                                // stall with 4x margin — the STALL rationale is in
-                                                // RECORDS (1024 samples = 1.024 s at 1 kHz) and is
-                                                // therefore unchanged by the record growing (116 KB
-                                                // of the Teensy's 1 MB — 118784 B, up from 112 KB at
-                                                // record format v8; still DMAMEM/RAM2, which has
-                                                // room). 118784 is a whole multiple of the 512 B SD
-                                                // block (232 blocks), so the ring wrap never splits
-                                                // a block boundary awkwardly — re-derived at v9:
-                                                // 116 * 1024 = 118784 = 512 * 232 exactly
+#define LOG_REC_SIZE        172u                // bytes per record (format v10) — static_assert'ed
+#define LOG_RING_RECORDS    1024u               // 1024 records; the STALL rationale is in RECORDS
+                                                // and is therefore unchanged by the record growing.
+                                                // The sampler gate is 1000 us but fires at most
+                                                // once per loop, so at the measured ~1136 us loop
+                                                // (fw v38/v39, ~880 Hz) one record is stored per
+                                                // loop and the ring covers 1024 x 1136 us = 1.16 s
+                                                // of card stall (1.02 s at a 1000 us loop). Bytes:
+                                                // 172 KB of the Teensy's 1 MB — 176128 B, up from
+                                                // 118784 B at format v9; still DMAMEM/RAM2, which
+                                                // has room. 176128 is a whole multiple of the 512 B
+                                                // SD block (344 blocks), so the ring wrap never
+                                                // splits a block boundary awkwardly — re-derived at
+                                                // v10: 172 * 1024 = 176128 = 512 * 344 exactly
 #define LOG_RING_BYTES      (LOG_REC_SIZE * LOG_RING_RECORDS)
-#define LOG_CHUNK_MAX       512u                // one SD block per loop tick: >=464 B/ms drained
-                                                // against a 116 B/ms fill (4.0x, the same ratio as
-                                                // v8's 448/112, down from 5.0x at v6's 92 B and
-                                                // 6.0x at v5's 76 B), so catch-up is
-                                                // still four times the fill — a full ring drains in
-                                                // ~0.32 s. NOTE (v9): 116 does NOT divide 512
-                                                // (512/116 = 4 rem 48), so the record-alignment
-                                                // line below trims each chunk to 4 records = 464 B
-                                                // and a drain write is no longer SD-block-sized.
-                                                // That costs nothing: the file is a BYTE stream,
-                                                // the drain itself is BYTE-based, not record-based
-                                                // (logDrainTick() writes min(pending, toEnd, 512)
-                                                // then floors to a whole record), and SdFat
-                                                // buffers to its own block boundaries. The RING is
-                                                // still block-aligned, which is the property that
-                                                // mattered — v8's 112 divided 512 exactly (4 x 112
-                                                // = 448) and that was a coincidence, not a
-                                                // requirement
-#define LOG_PREALLOC_BYTES  (32u * 1024u * 1024u)  // ~4.8 min at 116 KB/s (33554432 / 116000 = 289 s;
-                                                // was ~5.0 min at v8's 112 KB/s). Left at 32 MB:
-                                                // the allocation is a contiguity reservation, and
-                                                // no profile approaches 4.8 minutes;
-                                                // truncate()d at close.
+#define LOG_CHUNK_RECORDS   3u                  // records per drain write (format v10, WQ-005)
+#define LOG_CHUNK_MAX       (LOG_CHUNK_RECORDS * LOG_REC_SIZE)
+                                                // = 516 B per loop tick, a WHOLE number of records.
+                                                // WHY NOT 512 (format v5-v9): logDrainTick() floors
+                                                // each chunk to whole records so the ring accounting
+                                                // stays in records; 512 floored at 172 B gives TWO
+                                                // records = 344 B, a drain/fill ratio of 2.0x at one
+                                                // record per loop (v9: 4 x 116 = 464 B, 4.0x). Three
+                                                // records = 516 B gives ~3.0x.
+                                                // SECTOR PROPERTY (review INT-MED-1): every drain
+                                                // write() programs AT MOST ONE card sector, as every
+                                                // v9 write did. SdFat (Teensy 1.62, FatFile::write()
+                                                // and ExFatFile::write()) completes the cached
+                                                // sector and syncs it when full, then writes any
+                                                // remaining whole sector directly, so one write() of
+                                                // n bytes at file offset pos programs
+                                                // ((pos % 512) + n) / 512 sectors
+                                                // (logSectorProgramsForWrite()). A 516 B chunk
+                                                // programs two when pos % 512 == 508 (file offsets
+                                                // are 32 + 172k, multiples of 4); logDrainTick()
+                                                // then writes one record fewer (344 B). The mean
+                                                // catch-up drain is 2.98 records per non-busy loop
+                                                // (2.98x; 2.3 % of chunks reduced). Catch-up from a
+                                                // full ring: ~1.98 records net per non-busy loop,
+                                                // so ~518 loops = ~0.59 s at 1136 us (2.0x would be
+                                                // 1024 loops = ~1.16 s; v9 was ~0.39 s). The cap
+                                                // binds only while the ring catches up; in steady
+                                                // state the drain writes the ONE pending record per
+                                                // loop. TODO(measure): the drain-tick duration with
+                                                // a 516 B write against v9's 464 B is unmeasured;
+                                                // read it from the first bench log (WQ-049). The
+                                                // RING stays block-aligned
+#define LOG_PREALLOC_BYTES  (32u * 1024u * 1024u)  // ~3.7 min at one 172 B record per 1136 us loop
+                                                // (151 KB/s: 33554432 / 151408 = 222 s; 195 s =
+                                                // ~3.25 min at a 1000 us loop, 172 KB/s; v9 was
+                                                // ~4.8 min at 116 KB/s). Left at 32 MB: the
+                                                // allocation is a contiguity reservation, and no
+                                                // profile approaches 3 minutes (the longest is the
+                                                // 40 s 'Y'). A 'K 1' manual log longer than ~3.7 min
+                                                // writes past the reservation, as a log longer than
+                                                // ~4.8 min did at v9. truncate()d at close.
+#define LOG_HEADER_BYTES    32u                 // the self-describing file header (logOpenForProfile())
+#define LOG_SD_SECTOR_BYTES 512u                // card sector size (SdFat bytesPerSector())
                                                 // Contiguous allocation keeps per-chunk latency in
                                                 // the tens of us (no FAT-chain seeks mid-run)
 #define LOG_CLOSE_DEADLINE_MS 2000u             // give up draining a wedged card and close anyway
@@ -6294,11 +6359,84 @@ struct __attribute__((packed)) BenchLogRecord {
                                        //   -1 = flipped by the rev 2 runaway detector. v_actual in
                                        //   this record ALREADY carries the factor
     uint8_t  enc_dir_flips;            // encDirFlipCount, CLAMPED to 255 (see field classes above)
-    uint8_t  spare;                    // reserved, always 0 — pads the record to 116 B, which
-                                       //   keeps the 4-byte-aligned fields above at their offsets
-                                       //   and leaves a byte for the next single-value append
+    uint8_t  spare;                    // reserved, always 0 — pads the v9 record to 116 B, which
+                                       //   keeps the 4-byte-aligned fields above at their offsets.
+                                       //   Format v10 leaves it reserved and still writes 0
+    // Format v10 (fw v39, WQ-005 BLG Version 10, D-118 / D-128 / D-130 / D-134): the drive
+    // FEEDFORWARD internals, the ENCODER PITCH-MAP fields, the LOOP-PERIOD instrumentation and the
+    // SWITCH STATE, APPENDED at the end so every v1–v9 field keeps its byte offset. WHY: the bench
+    // evaluation of FFL-18 (WQ-064) must separate the feedforward contribution from the feedback
+    // contribution (D-118), the D-623 phase-clock criterion needs the phase-clock position and
+    // error (FF section 6.6 step 13), the per-slot pitch map needs the last accepted A-rise
+    // (docs/fw37_planning_2026-11-04.md:315), and WQ-049 needs the loop-period fields
+    // (docs/loop_period_tracking.md section 3). The Ag105 charger fields are NOT added: D-134
+    // ships this interim v10 without them, and the charger round (WQ-043) bumps the format again.
+    // FIELD CLASSES (the v6/v7 three-class contract, extended):
+    //   (1) LEVELS — every ff_* float, ff_la_frame, ff_frame, enc_pos_at_last_edge,
+    //       enc_period_last_us, enc_last_pitches, switch_state, ff_bits, loop_period_last_us,
+    //       drive_tick_last_us. Read per record, never difference.
+    //   (2) micros() STAMPS — ff_la_micros, enc_last_edge_us. LEVELS whose value is a time;
+    //       difference them against t_us (or each other) modulo 2^32.
+    //   (3) WRAPPING SEQUENCE COUNTERS — loop_seq, drive_tick_seq (u8). Difference modulo 256.
+    //   (4) WINDOWED MAXIMUM — loop_period_max_us: the maximum loop period since the previous
+    //       STORED record (loopStatsTakeMaxForRecord()), so a sample dropped on a full ring leaves
+    //       its window to the next stored record.
+    // The four u16 periods SATURATE at 65535 us (never wrap). The FIRST record of a log INHERITS
+    // drive_tick_last_us from before the open (docs/loop_period_tracking.md section 3): it is not
+    // an in-log drive tick, and records keep the inherited value until drive_tick_seq changes.
+    // Every ff_* state exists in every build (WQ-008 declares it unconditionally), so no field is
+    // conditionally zero; ff_bits bit4/bit5 name the build, and a build that never runs FFL-18
+    // logs the reset values (all 0, ff_la_frame 0xFFFF until a Pi packet).
+    float    ff_i_ff;                  // driveFf_iFF [A] — the last feedforward current
+    float    ff_v_err_ref;             // driveFf_vErrRef [m/s] — v_traj delayed by Td_est, what the
+                                       //   feedback compared v_actual to on the last FF tick
+    float    ff_v_ref;                 // driveFf_vRef [m/s] — the shaped reference v_traj
+    float    ff_a_ref;                 // driveFf_aRef [m/s^2] — the exact slope of v_traj
+    float    ff_x_read;                // driveFf_x - driveFf_xInc [frames] — the B-spline position
+                                       //   the shaper READ on the last drive tick (driveFf_x holds
+                                       //   the NEXT tick's position; NOTE at its declaration). The
+                                       //   one arithmetic operation in the sampler (D-623)
+    float    ff_ph_err;                // driveFf_phErr [frames] — phase error of the last new frame
+    uint32_t ff_la_micros;             // driveFfLa_micros — micros() at the first packet of the
+                                       //   present frame (0 until a Pi packet)
+    uint32_t enc_last_edge_us;         // encLastEdgeUs — micros() at the last ACCEPTED A-rise
+    int32_t  enc_pos_at_last_edge;     // encPosAtLastEdge — encoderPos at that edge. Consecutive
+                                       //   distinct values give the accepted interval's |dpos|
+                                       //   (the ISR's posMag) exactly when one edge was accepted
+                                       //   between two records (below ~5.3 m/s)
+    uint32_t enc_period_last_us;       // the last STORED ring period, encPeriodBuf[(encPeriodIdx +
+                                       //   ENC_PERIOD_AVG_N - 1) % ENC_PERIOD_AVG_N] [us, per pitch].
+                                       //   Not always the interval ending at enc_last_edge_us: a
+                                       //   dpos == 0 edge advances the stamp without storing
+    uint16_t ff_la_frame;              // driveFfLa_frame — frame index of the present Pi setpoint
+                                       //   (0xFFFF at boot; 65535 is also a legal wrapped index)
+    uint16_t ff_frame;                 // driveFf_frame — frame index of the shaper's present frame
+    uint16_t loop_period_last_us;      // loopPeriodLast_us — the period of the PREVIOUS loop
+    uint16_t loop_period_max_us;       // loopStatsTakeMaxForRecord() — windowed maximum (class 4)
+    uint16_t drive_tick_last_us;       // driveTickLast_us — last drive-law interval (inherited on
+                                       //   the first record; see above)
+    uint8_t  loop_seq;                 // loopSeq — wraps 255 -> 0
+    uint8_t  drive_tick_seq;           // (uint8_t)driveTickSeq — +1 per drive-law execution. Without
+                                       //   it equal consecutive drive_tick_last_us values cannot be
+                                       //   told from "no new execution" (the law runs about every
+                                       //   second loop)
+    uint8_t  switch_state;             // readSwitchState() — the six ideal-diode switch levels, the
+                                       //   same bitmask as telemetry offset 52 and HIL output byte 3
+    uint8_t  enc_last_pitches;         // encLastPitches — nearest whole pitch of the last accepted
+                                       //   interval, saturating 255 (the ISR's rounded posMag)
+    uint8_t  ff_bits;                  // drive-path identity, one bit each:
+                                       //   bit0 = driveFfPathLast  (the FF path is IN USE:
+                                       //          FFL-18 when bit5 is 0)
+                                       //   bit1 = driveFfEnable    (the feedforward runtime enable)
+                                       //   bit2 = driveFfLa_seen   (a Pi packet since boot / timeout)
+                                       //   bit3 = driveFfLa_laSeen (a valid 33-byte look-ahead)
+                                       //   bit4 = build USE_DRIVE_FEEDFORWARD
+                                       //   bit5 = build DRIVE_FF_PROTOTYPE
+                                       //   bits 6-7 reserved, written 0
+    uint8_t  spare10;                  // reserved, always 0 — pads the record to 172 B (a multiple
+                                       //   of 4)
 };
-static_assert(sizeof(BenchLogRecord) == LOG_REC_SIZE, "BenchLogRecord must stay 116 bytes (format v9)");
+static_assert(sizeof(BenchLogRecord) == LOG_REC_SIZE, "BenchLogRecord must stay 172 bytes (format v10)");
 // The header's record-size field is ONE byte (hdr[5] = (uint8_t)LOG_REC_SIZE). Past 255 that cast
 // truncates SILENTLY and every decoder — which reads the record stride from the header rather than
 // assuming it — would misparse the whole file instead of failing loudly. Caught at compile time.
@@ -6322,19 +6460,49 @@ static_assert(offsetof(BenchLogRecord, selector_bits)            == 112, "v9 lay
 static_assert(offsetof(BenchLogRecord, enc_dir_sign)             == 113, "v9 layout");
 static_assert(offsetof(BenchLogRecord, enc_dir_flips)            == 114, "v9 layout");
 static_assert(offsetof(BenchLogRecord, spare)                    == 115, "v9 layout");
+static_assert(offsetof(BenchLogRecord, ff_i_ff)                  == 116, "v10 layout");
+static_assert(offsetof(BenchLogRecord, ff_v_err_ref)             == 120, "v10 layout");
+static_assert(offsetof(BenchLogRecord, ff_v_ref)                 == 124, "v10 layout");
+static_assert(offsetof(BenchLogRecord, ff_a_ref)                 == 128, "v10 layout");
+static_assert(offsetof(BenchLogRecord, ff_x_read)                == 132, "v10 layout");
+static_assert(offsetof(BenchLogRecord, ff_ph_err)                == 136, "v10 layout");
+static_assert(offsetof(BenchLogRecord, ff_la_micros)             == 140, "v10 layout");
+static_assert(offsetof(BenchLogRecord, enc_last_edge_us)         == 144, "v10 layout");
+static_assert(offsetof(BenchLogRecord, enc_pos_at_last_edge)     == 148, "v10 layout");
+static_assert(offsetof(BenchLogRecord, enc_period_last_us)       == 152, "v10 layout");
+static_assert(offsetof(BenchLogRecord, ff_la_frame)              == 156, "v10 layout");
+static_assert(offsetof(BenchLogRecord, ff_frame)                 == 158, "v10 layout");
+static_assert(offsetof(BenchLogRecord, loop_period_last_us)      == 160, "v10 layout");
+static_assert(offsetof(BenchLogRecord, loop_period_max_us)       == 162, "v10 layout");
+static_assert(offsetof(BenchLogRecord, drive_tick_last_us)       == 164, "v10 layout");
+static_assert(offsetof(BenchLogRecord, loop_seq)                 == 166, "v10 layout");
+static_assert(offsetof(BenchLogRecord, drive_tick_seq)           == 167, "v10 layout");
+static_assert(offsetof(BenchLogRecord, switch_state)             == 168, "v10 layout");
+static_assert(offsetof(BenchLogRecord, enc_last_pitches)         == 169, "v10 layout");
+static_assert(offsetof(BenchLogRecord, ff_bits)                  == 170, "v10 layout");
+static_assert(offsetof(BenchLogRecord, spare10)                  == 171, "v10 layout");
 // The RING must stay a whole multiple of the 512 B SD block (the wrap-splitting rationale at
-// LOG_RING_RECORDS). 116 * 1024 = 118784 = 512 * 232. Pinned so a future record append that breaks
+// LOG_RING_RECORDS). 172 * 1024 = 176128 = 512 * 344. Pinned so a future record append that breaks
 // it fails the build instead of silently splitting blocks at the wrap.
 static_assert((LOG_REC_SIZE * LOG_RING_RECORDS) % 512u == 0u,
               "LOG_RING_BYTES must stay a whole multiple of the 512 B SD block");
+// Format v10 (WQ-005): the drain chunk is a whole number of records, so logDrainTick()'s record
+// floor is a no-op at the cap. The ring need not hold a whole number of chunks: the drain stops
+// at the ring end and resumes at offset 0 on the next tick.
+static_assert(LOG_CHUNK_MAX % LOG_REC_SIZE == 0u, "LOG_CHUNK_MAX must be a whole number of records");
+static_assert(LOG_CHUNK_MAX >= 2u * LOG_REC_SIZE, "the drain must out-run the one-record-per-loop fill");
+// The one-record reduction in logDrainTick() must always restore the one-sector property: at the
+// worst sector offset (511) a chunk of LOG_CHUNK_MAX - LOG_REC_SIZE bytes stays below two sectors.
+static_assert((LOG_SD_SECTOR_BYTES - 1u) + (LOG_CHUNK_MAX - LOG_REC_SIZE) < 2u * LOG_SD_SECTOR_BYTES,
+              "a reduced drain chunk must program at most one card sector");
 
 #define LOG_PHASE_NONE 0xFFu   // "this profile was not running for this sample"
 
 // ── Logger module state ───────────────────────────────────────────────────────
-// DMAMEM puts the 116 KB ring (118784 B at BLG format v9; the figure was stale at 106 KB from
-// format v7) in RAM2/OCRAM instead of RAM1/DTCM, which is the tight, fast memory
-// the control code and stack want. The ring is touched once per ms by a memcpy and once per loop
-// tick by the drain — it does not need DTCM latency. (Host g++ has no such attribute.)
+// DMAMEM puts the 172 KB ring (176128 B at BLG format v10; 118784 B at format v9) in RAM2/OCRAM
+// instead of RAM1/DTCM, which is the tight, fast memory the control code and stack want. The ring
+// is touched once per ms by a memcpy and once per loop tick by the drain — it does not need DTCM
+// latency. (Host g++ has no such attribute.)
 #ifndef DMAMEM
 #define DMAMEM
 #endif
@@ -6380,6 +6548,33 @@ uint32_t logRingCount      = 0;       // records pending in the ring
 
 // Clear every per-file counter/index. Called at open and at close so a stale count can never
 // bleed into the next run's trailer (or the 'K' line).
+// Review INT-MED-1 (format v10). The number of card sectors one SdFat write() of n bytes at file
+// offset filePos programs: the partly filled cached sector is synced when the write completes it,
+// and each further whole sector is written directly, so the count is ((filePos % 512) + n) / 512
+// (FatFile::write() / ExFatFile::write(), SdFat in the Teensy 1.62 core). Pure arithmetic, no I/O.
+static inline uint32_t logSectorProgramsForWrite(uint32_t filePos, uint32_t n) {
+    return ((filePos % LOG_SD_SECTOR_BYTES) + n) / LOG_SD_SECTOR_BYTES;
+}
+
+// The byte offset of the next drain write in the open file: the header plus every record the drain
+// has written. O(1), no I/O (the drain is the only data writer; the trailer follows it at close).
+static inline uint32_t logFileWritePos() {
+    return LOG_HEADER_BYTES + logRecordsWritten * LOG_REC_SIZE;
+}
+
+// The drain chunk for one tick: min(pending, toEnd, LOG_CHUNK_MAX) floored to whole records (at
+// least one record), then one record fewer when the write would program two card sectors (review
+// INT-MED-1). Pure; exposed for the host tests.
+static inline uint32_t logDrainChunkBytes(uint32_t pendingBytes, uint32_t toEndBytes,
+                                          uint32_t filePos) {
+    uint32_t chunk = (pendingBytes < toEndBytes) ? pendingBytes : toEndBytes;
+    if (chunk > LOG_CHUNK_MAX) chunk = LOG_CHUNK_MAX;
+    chunk = (chunk / LOG_REC_SIZE) * LOG_REC_SIZE;
+    if (chunk == 0) chunk = LOG_REC_SIZE;
+    if (chunk > LOG_REC_SIZE && logSectorProgramsForWrite(filePos, chunk) > 1u) chunk -= LOG_REC_SIZE;
+    return chunk;
+}
+
 static void logResetBuffers() {
     logRingHead    = 0;
     logRingTail    = 0;
@@ -6592,7 +6787,7 @@ void logOpenForProfile(uint8_t typeMask) {
 
     // 32-byte self-describing header: magic, format version, record size, profile bitmask, and the
     // millis/micros timebase the records' t_us is relative to.
-    uint8_t hdr[32];
+    uint8_t hdr[LOG_HEADER_BYTES];
     memset(hdr, 0, sizeof(hdr));
     hdr[0] = 'B'; hdr[1] = 'L'; hdr[2] = 'G'; hdr[3] = '1';
     hdr[4] = (uint8_t)LOG_FORMAT_VERSION;   // format version (v2 added fw_version at offset 18; v3 added
@@ -6607,11 +6802,13 @@ void logOpenForProfile(uint8_t typeMask) {
                                       // g-clamp count and the LIVE load-scheduled droop scale
                                       // k_d → 112 B; v9 (fw v28 rev 5) APPENDS the selector bit
                                       // field, the encoder direction sign and its flip count, plus
-                                      // one reserved byte → 116 B. HEADER LAYOUT IS UNCHANGED from
+                                      // one reserved byte → 116 B; v10 (fw v39, WQ-005) APPENDS
+                                      // the feedforward, encoder pitch-map, loop-period and
+                                      // switch-state fields → 172 B. HEADER LAYOUT IS UNCHANGED from
                                       // v4 — only hdr[4] and hdr[5] (the record size, which is
-                                      // already read from the header) differ, and every v1–v8
-                                      // record field keeps its offset, so a v8 decoder needs only
-                                      // the four new tail fields.)
+                                      // already read from the header) differ, and every v1–v9
+                                      // record field keeps its offset, so a v9 decoder needs only
+                                      // the new tail fields.)
     hdr[5] = (uint8_t)LOG_REC_SIZE;
     hdr[6] = typeMask;
 
@@ -6674,6 +6871,16 @@ void logOpenForProfile(uint8_t typeMask) {
     }
     strncpy(logFileName, name, sizeof(logFileName) - 1);
     logFileName[sizeof(logFileName) - 1] = '\0';
+    // BLG v10 (WQ-005; docs/loop_period_tracking.md section 2.2): restart the loop-period maximum
+    // window and DISCARD the result, so record 1's loop_period_max_us carries neither the boot
+    // maximum, nor a maximum left from a previous log, nor any period that ended before the open.
+    // Placed after the last blocking call of the open (directory scan, preAllocate(), header
+    // write). NOTE: the loop iteration that runs this open is still in progress, and its period
+    // (which CONTAINS the open) is published at the next loop start, so it enters the first
+    // stored record that follows that loop start (record 1 or record 2). That is deliberate: it
+    // is a real control-loop stall, and the log must show it. Every profile start (five call
+    // sites) and 'K 1' open through this one function.
+    (void)loopStatsTakeMaxForRecord();
     logActive = true;
     Serial.print("[SD] logging -> "); Serial.println(logFileName);
 }
@@ -6693,7 +6900,8 @@ void logRequestClose(uint8_t reason) {
 }
 
 // One sample into the ring. Called from the State-98 tick spine. Cost is a rate-limit check plus a
-// 92-byte memcpy — deliberately the only logger code that runs in the control path.
+// LOG_REC_SIZE-byte (172 B at format v10) memcpy — deliberately the only logger code that runs in
+// the control path.
 void logSampleTick() {
     if (!logActive) return;
     if (!rateLimitDue(rl_log_last, POWER_BAL_PERIOD_US)) return;
@@ -6835,6 +7043,59 @@ void logSampleTick() {
     r.enc_dir_flips           = (encDirFlipCount > 255u) ? (uint8_t)255u
                                                         : (uint8_t)encDirFlipCount;
     r.spare                   = 0;
+    // Format v10 (fw v39, WQ-005): plain copies, like every field above. The ONE arithmetic
+    // operation is ff_x_read = driveFf_x - driveFf_xInc, the position the B-spline READ on the last
+    // drive tick (driveFf_x already holds the next tick's position; D-623 criterion). It is a
+    // documented exception to the pure-copy rule: it re-runs no control equation, it only undoes
+    // the clock's own post-increment. Every source below is a 32-bit-or-narrower aligned load,
+    // atomic on the Cortex-M7, so the drive-path fields need no masking (they are written only by
+    // loop()-context code, never by an ISR).
+    r.ff_i_ff        = driveFf_iFF;
+    r.ff_v_err_ref   = driveFf_vErrRef;
+    r.ff_v_ref       = driveFf_vRef;
+    r.ff_a_ref       = driveFf_aRef;
+    r.ff_x_read      = driveFf_x - driveFf_xInc;
+    r.ff_ph_err      = driveFf_phErr;
+    r.ff_la_micros   = driveFfLa_micros;
+    r.ff_la_frame    = driveFfLa_frame;
+    r.ff_frame       = driveFf_frame;
+    // Encoder pitch-map fields: ONE brief noInterrupts() snapshot, mirroring the State-98 'S'
+    // dump's read of the same ring. Unlike the independent v6/v7 diagnostics above, these four
+    // describe ONE accepted edge and must agree with each other: doEncoderA() writes
+    // encLastPitches, then encPeriodBuf[encPeriodIdx] and encPeriodIdx, then encLastEdgeUs and
+    // encPosAtLastEdge, and an edge between two unmasked loads would pair one edge's stamp with
+    // the previous edge's position or period. The mask covers six aligned loads (tens of ns on a
+    // 600 MHz core), against the ISR's own sub-microsecond body; logSampleTick() runs only from
+    // loop() context with interrupts enabled, so interrupts() restores the entry state. The ISRs
+    // are unchanged (no store was added to them).
+    noInterrupts();
+    uint8_t  encIdxSnap     = encPeriodIdx;
+    r.enc_period_last_us    = encPeriodBuf[(encIdxSnap + ENC_PERIOD_AVG_N - 1) % ENC_PERIOD_AVG_N];
+    r.enc_last_edge_us      = encLastEdgeUs;
+    r.enc_pos_at_last_edge  = encPosAtLastEdge;
+    r.enc_last_pitches      = encLastPitches;
+    interrupts();
+    // Loop-period instrumentation (docs/loop_period_tracking.md section 3). loop_period_max_us
+    // is TAKEN here, once per STORED record: this point is after the ring-full drop check above,
+    // so a dropped sample does not consume the window and the next stored record covers it.
+    r.loop_period_last_us = loopPeriodLast_us;
+    r.loop_period_max_us  = loopStatsTakeMaxForRecord();
+    r.drive_tick_last_us  = driveTickLast_us;
+    r.loop_seq            = loopSeq;
+    r.drive_tick_seq      = (uint8_t)driveTickSeq;   // low byte; the counter is u32 and wraps
+    r.switch_state        = readSwitchState();       // the single packer (telemetry / HIL frame)
+    r.ff_bits = 0;
+    if (driveFfPathLast)  r.ff_bits |= 0x01;
+    if (driveFfEnable)    r.ff_bits |= 0x02;
+    if (driveFfLa_seen)   r.ff_bits |= 0x04;
+    if (driveFfLa_laSeen) r.ff_bits |= 0x08;
+#if USE_DRIVE_FEEDFORWARD
+    r.ff_bits |= 0x10;
+#endif
+#if DRIVE_FF_PROTOTYPE
+    r.ff_bits |= 0x20;
+#endif
+    r.spare10 = 0;
 
     memcpy(&logRing[logRingHead], &r, LOG_REC_SIZE);
     logRingHead = (logRingHead + LOG_REC_SIZE) % LOG_RING_BYTES;
@@ -6893,12 +7154,11 @@ void logDrainTick() {
     if (logRingCount > 0) {
         uint32_t pending = logRingCount * LOG_REC_SIZE;
         uint32_t toEnd   = LOG_RING_BYTES - logRingTail;     // one contiguous region per tick;
-        uint32_t chunk   = (pending < toEnd) ? pending : toEnd;   // the wrap is handled by simply
-        if (chunk > LOG_CHUNK_MAX) chunk = LOG_CHUNK_MAX;         // stopping at the ring end
-        // Keep the tail record-aligned so the ring accounting stays in whole records (the file
-        // itself is a byte stream, so a short chunk is harmless).
-        chunk = (chunk / LOG_REC_SIZE) * LOG_REC_SIZE;
-        if (chunk == 0) chunk = LOG_REC_SIZE;
+        // The wrap is handled by simply stopping at the ring end. The chunk is floored to whole
+        // records so the ring accounting stays in whole records (the file itself is a byte stream,
+        // so a short chunk is harmless), and it drops one record when the write would program two
+        // card sectors (format v10, review INT-MED-1; see LOG_CHUNK_MAX).
+        uint32_t chunk   = logDrainChunkBytes(pending, toEnd, logFileWritePos());
 
         if (logFile.write(&logRing[logRingTail], chunk) != chunk) {
             // Card full / IO error mid-run: give up on logging, attempt trailer + close ONCE, warn
@@ -6961,7 +7221,7 @@ void printSdStatus() {
     Serial.print(" / ");         Serial.println(LOG_RING_RECORDS);
     // fw v28 rev 5: the wire format, printed from the SYMBOLS so this line cannot drift from what
     // the header actually declares. The drain figure is the record-aligned chunk the tick writes,
-    // which at v9 is 4 records = 464 B (116 does not divide 512), against a 116 B/ms fill.
+    // which at v10 is LOG_CHUNK_RECORDS = 3 records = 516 B, against one 172 B record per loop.
     Serial.print("format:    v");   Serial.print(LOG_FORMAT_VERSION);
     Serial.print(", ");             Serial.print(LOG_REC_SIZE);
     Serial.print(" B/record, ring "); Serial.print(LOG_RING_BYTES);

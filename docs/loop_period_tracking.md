@@ -52,15 +52,18 @@ Table 1 lists the loop-period variables.
 The first loop start after boot has no predecessor. It records no period, so the interval from
 reset through `setup()` never appears as a loop period. It does increment `loopSeq`.
 
-`loopStatsTakeMaxForRecord()` returns `loopPeriodMaxSinceRecord_us` and resets it to 0. The BLG
-v10 sampler calls it once per record, at record time. This revision defines the function but
-does not call it, because WQ-005 owns the record. WQ-005 must call it only for a record that
-`logSampleTick()` actually stores in the ring, after the ring-full drop check. A sample dropped
-on a full ring then leaves the window open, and the next stored record covers it. In addition,
-WQ-005 must call `loopStatsTakeMaxForRecord()` once at log open and discard the result, after any
-blocking file open or preallocation. Otherwise record 1 carries the boot maximum, or the maximum
-left from a previous log, and the blocking open itself. Any other reader, such as the State-98
-`S` dump, reads the variable directly and does not consume the window.
+`loopStatsTakeMaxForRecord()` returns `loopPeriodMaxSinceRecord_us` and resets it to 0. Since
+WQ-005 BLG Version 10, `logSampleTick()` calls it once per record that it stores in the ring,
+after the ring-full drop check. A sample dropped on a full ring therefore leaves the window open,
+and the next stored record covers it. In addition, `logOpenForProfile()` calls it once at log
+open and discards the result, after the blocking calls of the open (directory scan,
+preallocation and header write). Record 1 therefore carries neither the boot maximum nor the
+maximum left from a previous log. However, the take at log open does not exclude the period of
+the loop iteration that contains the open: that iteration is still in progress at the take, and
+its period is published at the next loop start and enters the first stored record after it
+(record 1 or record 2). That period is a real control-loop stall and stays in the log. Any other
+reader, such as the State-98 `S` dump, reads the variable directly and does not consume the
+window.
 
 ### 2.3 Drive tick
 
@@ -122,19 +125,37 @@ BLG loop-period maximum (Section 3) is the instrument for isolated stalls.
 
 ## 3. BLG v10 field definitions
 
-Table 2 lists the fields that BLG v10 carries in every record. WQ-005 BLG Version 10 assigns
-their offsets. The total is 7 bytes.
+Table 2 lists the fields that BLG v10 carries in every record, with the record offsets that
+WQ-005 BLG Version 10 assigned (BLG v10, 172 B records; `PLAN.md` block "9g-WQ-005"). The four
+fields of this section total 7 bytes. WQ-005 also added `drive_tick_seq` (1 byte), so the
+loop-timing fields total 8 bytes.
 
-| Field | Source | Type | Unit | Saturation | Reset / window |
-|-------|--------|------|------|------------|----------------|
-| `loop_period_last_us` | `loopPeriodLast_us` | `u16` | us | 65535 | Never reset; 0 until the second loop start |
-| `loop_seq` | `loopSeq` | `u8` | count | Wraps 255 to 0 | Never reset |
-| `loop_period_max_us` | `loopStatsTakeMaxForRecord()` | `u16` | us | 65535 | Reset by the take at each record |
-| `drive_tick_last_us` | `driveTickLast_us` | `u16` | us | 65535 | Never reset; 0 until the second execution |
+| Offset | Field | Source | Type | Unit | Saturation | Reset / window |
+|--------|-------|--------|------|------|------------|----------------|
+| 160 | `loop_period_last_us` | `loopPeriodLast_us` | `u16` | us | 65535 | Never reset; 0 until the second loop start |
+| 162 | `loop_period_max_us` | `loopStatsTakeMaxForRecord()` | `u16` | us | 65535 | Reset by the take at each stored record, and once at log open |
+| 164 | `drive_tick_last_us` | `driveTickLast_us` | `u16` | us | 65535 | Never reset; 0 until the second execution |
+| 166 | `loop_seq` | `loopSeq` | `u8` | count | Wraps 255 to 0 | Never reset |
+| 167 | `drive_tick_seq` | `driveTickSeq` (low byte) | `u8` | count | Wraps 255 to 0 | Never reset |
 
 The first record of a log inherits `drive_tick_last_us` from before the log opened: it is the
 last interval measured before the open, or the pause before the first execution in the log. A
 decoder must treat this value as inherited and must not count it as an in-log drive tick.
+`drive_tick_seq` advances by 1 at each drive-law execution. The first execution after record 1
+measures an interval that starts at an execution at or before record 1, so it is not a clean
+in-log tick either. `tools/decode_benchlog.py` counts the executions since record 1 as the
+running sum of the `drive_tick_seq` steps modulo 256 and emits the derived 0/1 column
+`drive_tick_inherited`: 1 while that count is 0 or 1, and 0 once it reaches 2. A
+`drive_tick_last_us` of 0 (no interval measured since boot) is also flagged 1, so the column
+alone selects the clean drive-tick samples. In addition, `drive_tick_seq` tells two equal
+consecutive `drive_tick_last_us` values apart from "no new drive-law execution", because the drive
+law runs on about every second loop.
+
+The take at log open runs after the blocking calls of the open (directory scan, preallocation and
+header write), so record 1 carries neither the boot maximum nor a maximum from a previous log.
+However, the loop iteration that runs the open is still in progress at the take, and its period,
+which contains the open, enters the first stored record after the next loop start. That period is
+a real control-loop stall and stays in the log.
 
 The sampler runs inside iteration *k*, so a record carries `loop_seq` of iteration *k* and
 `loop_period_last_us` of iteration *k* − 1. The sampler gate (`rl_log_last`, 1000 us) fires at

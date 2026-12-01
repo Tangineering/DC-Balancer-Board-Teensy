@@ -1814,6 +1814,500 @@ def test_fw_version_parts_and_ff_off_variant(tmpdir):
           rc == 0 and "fw_version=1039 (v39, USE_DRIVE_FEEDFORWARD 0 variant)" in err, err)
 
 
+# ---------------------------------------------------------------------------
+# WQ-005 (fw v39): BLG format v10 -- 172 B record, 56 B tail appended to v9.
+# ---------------------------------------------------------------------------
+RECORD_FMT_V10_TAIL = "<ffffffIIiIHHHHHBBBBBB"
+RECORD_SIZE_V10 = 172
+V10_TAIL_COLUMNS = [
+    "ff_i_ff", "ff_v_err_ref", "ff_v_ref", "ff_a_ref", "ff_x_read",
+    "ff_ph_err", "ff_la_micros", "enc_last_edge_us", "enc_pos_at_last_edge",
+    "enc_period_last_us", "ff_la_frame", "ff_frame", "loop_period_last_us",
+    "loop_period_max_us", "drive_tick_last_us", "loop_seq", "drive_tick_seq",
+    "switch_state", "enc_last_pitches", "ff_bits", "ff_path_ffl18",
+    "ff_enable", "ff_la_seen", "ff_la_lookahead_seen", "ff_build_ff",
+    "ff_build_prototype", "drive_tick_inherited"]
+# Spelled out literally (not imported from the decoder) so the test does not
+# depend on the module under test to define its own expectation.
+CSV_HEADER_V10 = CSV_HEADER_V9 + "," + ",".join(V10_TAIL_COLUMNS)
+
+
+def pack_header_v10(profile_type=1, start_millis=0, start_micros=0,
+                    k_droop_x1000=300, fw_version=39, param_flags=0x03,
+                    profile_amp=6.0, profile_b=0.15):
+    """v10 header: byte-identical to v4 through v9 except record_size=172."""
+    hdr = struct.pack(HEADER_FMT, MAGIC, 10, RECORD_SIZE_V10, profile_type,
+                      param_flags, start_millis, start_micros, k_droop_x1000)
+    hdr += struct.pack("<H", fw_version)
+    hdr += b"\x00" * (HEADER_SIZE - len(hdr))
+    hdr = bytearray(hdr)
+    struct.pack_into("<ff", hdr, 20, profile_amp, profile_b)
+    assert len(hdr) == HEADER_SIZE
+    return bytes(hdr)
+
+
+def pack_record_v10(t_us, ff_i_ff=1.25, ff_v_err_ref=2.5, ff_v_ref=3.75,
+                    ff_a_ref=-0.625, ff_x_read=10.25, ff_ph_err=-0.125,
+                    ff_la_micros=3_000_000_001, enc_last_edge_us=2_500_000_003,
+                    enc_pos_at_last_edge=-777, enc_period_last_us=4_000_000_009,
+                    ff_la_frame=51234, ff_frame=40321, loop_period_last_us=1136,
+                    loop_period_max_us=2272, drive_tick_last_us=2001,
+                    loop_seq=200, drive_tick_seq=165, switch_state=0x29,
+                    enc_last_pitches=3, ff_bits=0x15, spare10=0, **kw):
+    """The v9 record with the 56 B WQ-005 tail appended (re-packs the v9 body
+    so the two layouts cannot diverge in this test file)."""
+    body = pack_record_v9(t_us, **kw)
+    rec = body + struct.pack(
+        RECORD_FMT_V10_TAIL, ff_i_ff, ff_v_err_ref, ff_v_ref, ff_a_ref,
+        ff_x_read, ff_ph_err, ff_la_micros, enc_last_edge_us,
+        enc_pos_at_last_edge, enc_period_last_us, ff_la_frame, ff_frame,
+        loop_period_last_us, loop_period_max_us, drive_tick_last_us,
+        loop_seq, drive_tick_seq, switch_state, enc_last_pitches, ff_bits,
+        spare10)
+    assert len(rec) == RECORD_SIZE_V10
+    return rec
+
+
+def _v10_log(records, **hdr_kw):
+    data = pack_header_v10(**hdr_kw)
+    for r in records:
+        data += r
+    data += pack_trailer(records_written=len(records), dropped=0,
+                         close_reason=1, record_size=RECORD_SIZE_V10)
+    return data
+
+
+def test_v10_header_and_record(tmpdir):
+    """WQ-005: v10 header + record decode. record_size=172, version=10, the
+    56 B tail at CSV indices 37..63 (appended AFTER share_gov_ceiling), every
+    v9 index unchanged, and the CLI agrees with the API."""
+    sys.path.insert(0, str(HERE))
+    import decode_benchlog as db
+
+    n = 10
+    data = _v10_log([pack_record_v10(i * 1000, encoder_pos=500 + i,
+                                     selector_bits=0x05, enc_dir_flips=i,
+                                     loop_seq=(250 + i) & 0xFF,
+                                     drive_tick_seq=(7 + i) & 0xFF)
+                     for i in range(n)], fw_version=39)
+    res = db.decode_blg(data)
+    check("v10: header version=10, record_size=172",
+          res.header["version"] == 10 and res.header["record_size"] == 172,
+          repr(res.header))
+    check("v10: fw_version=39 carried through the v4 header path",
+          res.header["fw_version"] == 39, repr(res.header))
+    check("v10: csv_header is the literal 64-column v10 header",
+          res.csv_header == CSV_HEADER_V10, res.csv_header)
+    check("v10: the 64 columns are the 37 v9 columns plus the 27-column tail",
+          len(res.csv_header.split(",")) == 64
+          and res.csv_header.split(",")[:37] == CSV_HEADER_V9.split(",")
+          and res.csv_header.split(",")[37:] == V10_TAIL_COLUMNS,
+          res.csv_header)
+    check("v10: emits all records", len(res.csv_rows) == n,
+          f"rows={len(res.csv_rows)}")
+    f = res.csv_rows[0].split(",")
+    check("v10: row has 64 fields", len(f) == 64, repr(f))
+    # v9 prefix: every established index unchanged (encoder_pos 17, selector_bits 28,
+    # share_gov_ceiling 36).
+    check("v10: v9 indices unchanged (encoder_pos 17, selector_bits 28, share_gov_ceiling 36)",
+          f[17] == "500" and f[28] == "5" and f[36] == "0",
+          repr((f[17], f[28], f[36])))
+    tail = dict(zip(V10_TAIL_COLUMNS, f[37:]))
+    expect = {
+        "ff_i_ff": "1.25", "ff_v_err_ref": "2.5", "ff_v_ref": "3.75",
+        "ff_a_ref": "-0.625", "ff_x_read": "10.25", "ff_ph_err": "-0.125",
+        "ff_la_micros": "3000000001", "enc_last_edge_us": "2500000003",
+        "enc_pos_at_last_edge": "-777", "enc_period_last_us": "4000000009",
+        "ff_la_frame": "51234", "ff_frame": "40321",
+        "loop_period_last_us": "1136", "loop_period_max_us": "2272",
+        "drive_tick_last_us": "2001", "loop_seq": "250", "drive_tick_seq": "7",
+        "switch_state": "41", "enc_last_pitches": "3", "ff_bits": "21",
+        # ff_bits 0x15 = bit0 + bit2 + bit4
+        "ff_path_ffl18": "1", "ff_enable": "0", "ff_la_seen": "1",
+        "ff_la_lookahead_seen": "0", "ff_build_ff": "1",
+        "ff_build_prototype": "0", "drive_tick_inherited": "1"}
+    for col in V10_TAIL_COLUMNS:
+        check(f"v10: tail column {col} decodes to its own value",
+              tail[col] == expect[col], f"{col}={tail[col]!r} expected {expect[col]!r}")
+    last = res.csv_rows[-1].split(",")
+    check("v10: the wrapping counters advance across records (loop_seq 250 -> 259 mod 256 = 3)",
+          last[37 + V10_TAIL_COLUMNS.index("loop_seq")] == str((250 + n - 1) & 0xFF),
+          repr(last[37:]))
+    check("v10: v9 enc_dir_flips still decodes (index 30) beside the tail",
+          last[30] == str(n - 1), last[30])
+
+    path = write_blg(tmpdir, "v10.BLG", data)
+    rc, out, err = run_decoder(path)
+    check("v10 CLI: exits 0, version=10 and the trailer are reported",
+          rc == 0 and "version=10" in err and "close_reason=complete" in err
+          and f"records read: {n}" in err, f"rc={rc} stderr={err}")
+    check("v10 CLI: stdout is header + n rows",
+          out.splitlines()[0] == CSV_HEADER_V10 and len(out.splitlines()) == n + 1,
+          out.splitlines()[:1])
+
+
+def test_v10_ff_bits_named_columns(tmpdir):
+    """WQ-005: each ff_bits bit drives exactly its own named column; the raw
+    byte is kept; bits 6-7 have no column."""
+    sys.path.insert(0, str(HERE))
+    import decode_benchlog as db
+
+    names = ["ff_path_ffl18", "ff_enable", "ff_la_seen", "ff_la_lookahead_seen",
+             "ff_build_ff", "ff_build_prototype"]
+    base = 37 + V10_TAIL_COLUMNS.index("ff_path_ffl18")
+    raw = 37 + V10_TAIL_COLUMNS.index("ff_bits")
+    ok = True
+    detail = []
+    for bit in range(6):
+        res = db.decode_blg(_v10_log([pack_record_v10(0, ff_bits=1 << bit)]))
+        f = res.csv_rows[0].split(",")
+        got = [int(x) for x in f[base:base + 6]]
+        want = [1 if i == bit else 0 for i in range(6)]
+        if got != want or f[raw] != str(1 << bit):
+            ok = False
+            detail.append((bit, got, f[raw]))
+    check("v10 ff_bits: each of bits 0-5 sets exactly its own named column and the raw byte",
+          ok, repr(detail))
+    res = db.decode_blg(_v10_log([pack_record_v10(0, ff_bits=0xFF)]))
+    f = res.csv_rows[0].split(",")
+    check("v10 ff_bits: 0xFF -> six named columns all 1, raw byte 255 (bits 6-7 are raw only)",
+          [int(x) for x in f[base:base + 6]] == [1] * 6 and f[raw] == "255", repr(f[raw - 0:]))
+    check("v10 ff_bits: the six names are exactly the documented order",
+          res.csv_header.split(",")[base:base + 6] == names, res.csv_header)
+
+
+def test_v10_drive_tick_inherited_rule(tmpdir):
+    """WQ-005: the decoder counts drive-law executions since record 1 as the
+    running sum of drive_tick_seq steps modulo 256, saturated at 2.
+    drive_tick_inherited is 1 while that count is 0 or 1 (so through the
+    first record whose seq differs when it steps by 1), OR whenever
+    drive_tick_last_us == 0; it is 0 once the count reaches 2. A first step
+    of 2 or more gives 0 immediately."""
+    sys.path.insert(0, str(HERE))
+    import decode_benchlog as db
+
+    col = 37 + V10_TAIL_COLUMNS.index("drive_tick_inherited")
+
+    def inherited(seqs, last_us=None):
+        res = db.decode_blg(_v10_log(
+            [pack_record_v10(i * 1000, drive_tick_seq=s,
+                             **({} if last_us is None else {"drive_tick_last_us": last_us[i]}))
+             for i, s in enumerate(seqs)]))
+        return [int(r.split(",")[col]) for r in res.csv_rows]
+
+    def case(name, seqs, want, last_us=None):
+        got = inherited(seqs, last_us)
+        check(f"inherited: {name}", got == want, f"seqs={seqs} got={got} want={want}")
+
+    case("records 1-3 share a seq, a +1 step at record 4 keeps it inherited, the second step clears it",
+         [9, 9, 9, 10, 10, 11], [1, 1, 1, 1, 1, 0])
+    case("a +1 step at record 2 keeps record 2 inherited (count 1)", [9, 10, 10], [1, 1, 1])
+    case("a seq that never changes keeps every record inherited", [4, 4, 4, 4], [1, 1, 1, 1])
+    case("the wrap step 255 -> 0 is one step (count 1); the next step 0 -> 255 is 255 and saturates the count",
+         [255, 0, 255, 255], [1, 1, 0, 0])
+    case("the u8 wrap step 255 -> 0 is a step of 1 (inherited), the next +1 clears",
+         [255, 0, 0, 1], [1, 1, 1, 0])
+    case("a first step of 2 is not inherited (count reaches 2 immediately)", [5, 7, 7], [1, 0, 0])
+    case("a first step of 3 across the wrap (254 -> 1) is not inherited", [254, 1], [1, 0])
+    case("a single-record log is inherited", [1], [1])
+    case("drive_tick_last_us == 0 forces 1 on a row after the count reached 2",
+         [1, 2, 3, 4], [1, 1, 0, 1], last_us=[2000, 2000, 2000, 0])
+    case("drive_tick_last_us == 0 on record 1 is inherited as it already was",
+         [1, 2, 3], [1, 1, 0], last_us=[0, 2000, 2000])
+    case("without a zero interval the same seqs clear at the second step",
+         [1, 2, 3, 4], [1, 1, 0, 0], last_us=[2000, 2000, 2000, 2000])
+    # The column is derived: the raw drive_tick_last_us of record 1 is NOT altered.
+    res = db.decode_blg(_v10_log([pack_record_v10(0, drive_tick_last_us=777),
+                                  pack_record_v10(1000, drive_tick_last_us=2272)]))
+    dcol = 37 + V10_TAIL_COLUMNS.index("drive_tick_last_us")
+    check("inherited: drive_tick_last_us itself is emitted unmodified on an inherited row",
+          res.csv_rows[0].split(",")[dcol] == "777", res.csv_rows[0])
+
+
+def test_v10_record_size_and_unsupported_version(tmpdir):
+    """WQ-005: a v10 header with the wrong record_size hard-errors, and an
+    unknown future version (11) is refused loudly by name."""
+    sys.path.insert(0, str(HERE))
+    import decode_benchlog as db
+
+    data = bytearray(_v10_log([pack_record_v10(0)]))
+    data[5] = 116
+    try:
+        db.decode_blg(bytes(data))
+        check("v10: record_size 116 raises ValueError", False, "no exception")
+    except ValueError as e:
+        check("v10: record_size 116 raises ValueError naming version 10",
+              "unexpected record_size 116 for version 10" in str(e)
+              and "expected 172" in str(e), str(e))
+    path = write_blg(tmpdir, "v10_bad.BLG", bytes(data))
+    rc, out, err = run_decoder(path)
+    check("v10 CLI: bad record_size exits non-zero with an error", rc != 0 and "error:" in err, err)
+
+    data = bytearray(_v10_log([pack_record_v10(0)]))
+    data[4] = 11
+    try:
+        db.decode_blg(bytes(data))
+        check("version 11 raises ValueError", False, "no exception")
+    except ValueError as e:
+        check("version 11 is refused loudly: 'unsupported version 11'",
+              "unsupported version 11" in str(e), str(e))
+    path = write_blg(tmpdir, "v11.BLG", bytes(data))
+    rc, out, err = run_decoder(path)
+    check("version 11 CLI: non-zero exit, error on stderr, no CSV on stdout",
+          rc != 0 and "unsupported version 11" in err and out == "", f"rc={rc} out={out!r} err={err!r}")
+    check("SUPPORTED_VERSIONS is exactly 1..10",
+          tuple(db.SUPPORTED_VERSIONS) == tuple(range(1, 11)), repr(db.SUPPORTED_VERSIONS))
+
+
+def test_v10_truncated(tmpdir):
+    """WQ-005: a brownout (no trailer, partial record) still stops at the true end for v10."""
+    sys.path.insert(0, str(HERE))
+    import decode_benchlog as db
+    data = pack_header_v10()
+    for i in range(5):
+        data += pack_record_v10(i * 1000)
+    data += b"\xA5" * (RECORD_SIZE_V10 // 2)
+    res = db.decode_blg(data)
+    check("v10 truncated: the 5 whole records decode and the stub is not a record",
+          res.records_read == 5 and len(res.csv_rows) == 5, repr((res.records_read, len(res.csv_rows))))
+    check("v10 truncated: no trailer", res.trailer is None, repr(res.trailer))
+
+
+def _historical_logs():
+    """Deterministic small v1..v9 logs built with this file's own packers
+    (stdlib only). The captured literals below were produced by decoding
+    exactly these bytes with the decoder at git HEAD BEFORE WQ-005 (the
+    v9-era decode_benchlog.py, SUPPORTED_VERSIONS 1-9)."""
+    n = 24
+    logs = {}
+
+    def recs(pack, **per):
+        out = b""
+        for i in range(n):
+            kw = dict(share_sp=0.25 + 0.01 * i, v_act=0.5 * i, i_fc=1.5 + i,
+                      i_batt=-0.5 * i, v_bus=16.0 + 0.0625 * i,
+                      fault_flags=(i % 3), flags=(0x03 | (0x10 if i % 2 else 0)))
+            kw.update(per)
+            out += pack(i * 1000 + 7, **kw)
+        return out
+
+    d = pack_header(profile_type=2) + recs(pack_record)
+    logs["v1"] = d + pack_trailer(n, 0, 1)
+    d2 = bytearray(pack_header(profile_type=2))
+    d2[4] = 2
+    struct.pack_into("<H", d2, 18, 9)
+    logs["v2"] = bytes(d2) + recs(pack_record) + pack_trailer(n, 3, 2)
+    logs["v3"] = (pack_header_v3(profile_type=3, fw_version=5)
+                  + recs(pack_record_v3) + pack_trailer(n, 0, 1, record_size=RECORD_SIZE_V3))
+    logs["v5"] = (pack_header_v5(profile_type=1, fw_version=14)
+                  + recs(pack_record_v5) + pack_trailer(n, 0, 1, record_size=RECORD_SIZE_V5))
+    logs["v6"] = (pack_header_v6(profile_type=1, fw_version=16)
+                  + recs(pack_record_v6, encoder_pos=-100) + pack_trailer(n, 0, 4, record_size=RECORD_SIZE_V6))
+    logs["v7"] = (pack_header_v7(profile_type=1, fw_version=20)
+                  + recs(pack_record_v7, encoder_pos=12345) + pack_trailer(n, 0, 1, record_size=RECORD_SIZE_V7))
+    logs["v8"] = (pack_header_v8(profile_type=8, fw_version=27)
+                  + recs(pack_record_v8, g_clamp_count=3, k_d=0.75)
+                  + pack_trailer(n, 0, 1, record_size=RECORD_SIZE_V8))
+    logs["v9"] = (pack_header_v9(profile_type=8, fw_version=28)
+                  + recs(pack_record_v9, selector_bits=0x0F, enc_dir_sign=-1, enc_dir_flips=9)
+                  + pack_trailer(n, 0, 1, record_size=RECORD_SIZE_V9))
+    return logs
+
+
+# (sha256 of the .BLG bytes, sha256 of header+rows CSV text, sha256 of the
+# banner/report lines) captured from the PRE-WQ-005 decoder. The first column
+# pins the INPUT so a changed packer cannot silently re-capture the output.
+HISTORICAL_DECODE = {
+    'v1': ('8a645eaa535bfd3bf28c946beef6df87ffc6b6b9cae980a0235dfbc4568e0e86',
+        '74f9d2b3330049e2975fb23a647076d621a4b9c5ab3902bbb68d32e4fc02a076',
+        'dc9caa2c58f2f9bb06abf8718165f5fdeb376b7b572bb8883da0e79fda84cb26'),
+    'v2': ('8ce2c7a7709eb5b57501077a2dc7f2d73afb79b675396f6e6597470e1bc92584',
+        '74f9d2b3330049e2975fb23a647076d621a4b9c5ab3902bbb68d32e4fc02a076',
+        'baab68724a48c2cf874825a0a7f7a931b74a556dcade0f8665f13fc67f1c2925'),
+    'v3': ('8a4e511b7f928c2812ab298005db0260e8ffaaafbca578a01fce18fd3ba07b22',
+        'f76f2622a43d7b35d76d8618c4c4f3f0f16005140481a247534cce9655aea969',
+        '3a0e0e469d62d83bc60f13bf6dc5b0a99a3d7c61797d229e8ccb3904fe34bc9b'),
+    'v5': ('59a55865aeb8df567d2192d636a6e7db18da6a2f826ea8d437750f7b8aa15a02',
+        '46147f65c31ac61a03e3e65a46a877470257a84e2976b8677ef9a1c253cf8ad7',
+        '1cffe209d51348844c378348a099b9610ff2eee007f6b594f8c450f6624e70d5'),
+    'v6': ('78feba2ee25e635d5d15721043f587307f15721ea58c8e6834976125e4f5aef2',
+        'a7c3795e4d24bdd4cdb715043cfb9e7675aceb8654d750834f4322e0844b0563',
+        'b208230f9d0269de08635e143e49c97860aea26a50fe862972c08f7725133509'),
+    'v7': ('4e094ea9c96ed8ab0261f443a090705059cddc0ac62aaf848e28b8371a46f6fe',
+        '0ace10673e960eca2e6931e0305ccd8a0b55598b5310c4add953dd0474331136',
+        'a1cf6e0a4492047f1ce2b6fbefc53b2bc419897bc061a9b80944ed779dbffca1'),
+    'v8': ('cfa0b0f23c559b709cd95ba7877cd3174e6f04d1f44ea3c4c84bce95d7319541',
+        '30e240b085cf2efc48e411cf6b19b9fe38aeea9c860d2a995af3579133038f4f',
+        '31101627461bc90c98dbe0256de79ffe4a8dcf2cbbcf74fcfd5304145e81cda0'),
+    'v9': ('c16c12cfebbdd5ceac98621a97b51e25d50b7e5a62cba6bb7e9951d1a7df1eb8',
+        '83e355315a35c50f1001e866ebe320b014a97ca6495efb112c30d70f93e707bf',
+        'fc3d21406bfe86ee48e9ee1d7f828eedfb251ec24eedb78551edced5f6003a36'),
+}
+# A readable literal pair for two versions (first CSV row), also captured from the old decoder.
+HISTORICAL_FIRST_ROW = {
+    'v1': '7,0.25,0.5,0,0,1.5,-0,0,0,16,0,0,,,,3',
+    'v9': '7,0.25,0.5,0,0,1.5,-0,0,0,16,0,12.5,8,12,0.5,0,0,0,0,0,0,0,0,0.25,0.5,0.5,0,0.300000012,15,-1,9,0,,,,3,0',
+}
+
+
+def test_v1_to_v9_decode_is_byte_identical_to_the_pre_v10_decoder(tmpdir):
+    """WQ-005: the v10 decoder produces EXACTLY the output the pre-v10 decoder
+    produced for v1-v9 logs. The expectation is a set of captured hashes plus
+    two literal rows, not the code under test."""
+    import hashlib
+    sys.path.insert(0, str(HERE))
+    import decode_benchlog as db
+
+    def sha(b):
+        return hashlib.sha256(b).hexdigest()
+
+    logs = _historical_logs()
+    check("historical: all nine captured versions are exercised",
+          set(logs) == set(HISTORICAL_DECODE), repr(sorted(logs)))
+    for name in sorted(logs):
+        data = logs[name]
+        want_blg, want_csv, want_rep = HISTORICAL_DECODE[name]
+        check(f"historical {name}: the input bytes are the captured input",
+              sha(data) == want_blg, sha(data))
+        res = db.decode_blg(data)
+        csv_text = (res.csv_header + "\n" + "\n".join(res.csv_rows) + "\n").encode()
+        check(f"historical {name}: CSV (header + rows) is byte-identical to the pre-v10 decoder",
+              sha(csv_text) == want_csv, sha(csv_text))
+        check(f"historical {name}: banner / report lines are byte-identical to the pre-v10 decoder",
+              sha("\n".join(res.report_lines).encode()) == want_rep, repr(res.report_lines))
+        path = write_blg(tmpdir, f"hist_{name}.BLG", data)
+        rc, out, err = run_decoder(path)
+        check(f"historical {name}: the CLI stdout equals the API CSV and exits 0",
+              rc == 0 and out == res.csv_header + "\n" + "\n".join(res.csv_rows) + "\n", f"rc={rc}")
+    for name, row in HISTORICAL_FIRST_ROW.items():
+        res = db.decode_blg(logs[name])
+        check(f"historical {name}: first CSV row equals the captured literal",
+              res.csv_rows[0] == row, res.csv_rows[0])
+
+
+def _numpy_or_skip(name):
+    try:
+        import numpy  # noqa: F401
+        return True
+    except ImportError:
+        skip(name, "numpy not installed in this interpreter")
+        return False
+
+
+def test_v10_make_test_blg_roundtrip(tmpdir):
+    """WQ-005: tools/benchlog_analysis/make_test_blg.py --v10 round trip through the decoder
+    and the benchlog_analysis loader. Needs numpy; skipped under the stdlib interpreter."""
+    if not _numpy_or_skip("v10 make_test_blg round trip"):
+        return
+    sys.path.insert(0, str(HERE))
+    sys.path.insert(0, str(HERE / "benchlog_analysis"))
+    import decode_benchlog as db
+    import make_test_blg as mk
+
+    data = mk.build_blg(0, False, fw_version=39, v10=True)
+    res = db.decode_blg(data)
+    n = mk.N_SAMPLES
+    check("make_test_blg --v10: version 10, 172 B records, 40000 rows, trailer complete",
+          res.header["version"] == 10 and res.header["record_size"] == 172
+          and len(res.csv_rows) == n and res.trailer is not None
+          and res.trailer["close_reason_str"] == "complete" and not res.warnings,
+          repr((res.header, len(res.csv_rows), res.trailer, res.warnings)))
+    check("make_test_blg --v10: 64-column CSV with the literal v10 header",
+          res.csv_header == CSV_HEADER_V10 and all(len(r.split(",")) == 64 for r in res.csv_rows[:2000]),
+          res.csv_header)
+    cols = res.csv_header.split(",")
+
+    def column(name):
+        j = cols.index(name)
+        return [r.split(",")[j] for r in res.csv_rows]
+
+    # Every tail column is populated (decoded from the generator's own signals, not constant garbage).
+    check("make_test_blg --v10: ff_la_frame reads 65535 for the first 100 records (no Pi packet yet), then follows the frame index",
+          column("ff_la_frame")[:100] == ["65535"] * 100 and column("ff_la_frame")[100] != "65535",
+          repr(column("ff_la_frame")[98:103]))
+    check("make_test_blg --v10: loop_period_last_us takes both generator values 1136 and 1180",
+          set(column("loop_period_last_us")) == {"1136", "1180"}, repr(set(column("loop_period_last_us"))))
+    check("make_test_blg --v10: loop_seq wraps (0..255 present, wrap seen)",
+          column("loop_seq")[255] == "255" and column("loop_seq")[256] == "0", repr(column("loop_seq")[254:258]))
+    check("make_test_blg --v10: switch_state is the constant 0x25 = 37 the generator writes",
+          set(column("switch_state")) == {"37"}, repr(set(column("switch_state"))))
+    check("make_test_blg --v10: ff_bits steps 0x12 -> 0x1E at record 100 -> 0x1F at record 150",
+          column("ff_bits")[0] == "18" and column("ff_bits")[100] == "30" and column("ff_bits")[150] == "31",
+          repr((column("ff_bits")[0], column("ff_bits")[100], column("ff_bits")[150])))
+    named = {c: column(c) for c in ("ff_path_ffl18", "ff_enable", "ff_la_seen",
+                                    "ff_la_lookahead_seen", "ff_build_ff", "ff_build_prototype")}
+    check("make_test_blg --v10: the named ff_bits columns agree with the raw byte on every record",
+          all(int(b) == (int(named["ff_path_ffl18"][i]) | int(named["ff_enable"][i]) << 1
+                         | int(named["ff_la_seen"][i]) << 2 | int(named["ff_la_lookahead_seen"][i]) << 3
+                         | int(named["ff_build_ff"][i]) << 4 | int(named["ff_build_prototype"][i]) << 5)
+              for i, b in enumerate(column("ff_bits"))),
+          "named columns disagree with ff_bits")
+    inh = column("drive_tick_inherited")
+    seq = column("drive_tick_seq")
+    check("make_test_blg --v10: drive_tick_seq holds for the first 50 records and the inherited flag is 1 exactly there",
+          inh[:50] == ["1"] * 50 and inh[50] == "0" and seq[0] == seq[49] and seq[50] != seq[0],
+          repr((inh[48:52], seq[48:52])))
+    res9 = db.decode_blg(mk.build_blg(0, False, fw_version=39, v9=True))
+    check("make_test_blg --v10: the first 37 columns equal the --v9 log of the same seed row for row",
+          all(a.split(",")[:37] == b for a, b in zip(res.csv_rows[::997], [r.split(",") for r in res9.csv_rows[::997]])),
+          "v9 prefix differs")
+
+    # The benchlog_analysis loader reads the decoded CSV with the literal column list.
+    from benchlog_analysis import common
+    check("common.CSV_COLUMNS_V10 equals the decoder's v10 header columns",
+          list(common.CSV_COLUMNS_V10) == cols, repr(list(common.CSV_COLUMNS_V10)[36:]))
+    check("common.CSV_COLUMNS_V10 tail equals decode_benchlog.CSV_COLUMNS_V10_TAIL",
+          list(common.CSV_COLUMNS_V10)[len(common.CSV_COLUMNS_V9):] == list(db.CSV_COLUMNS_V10_TAIL), "tail differs")
+    csv_path = Path(tmpdir) / "v10.csv"
+    csv_path.write_text(res.csv_header + "\n" + "\n".join(res.csv_rows) + "\n")
+    d = common.load_csv(str(csv_path))
+    check("common.load_csv: a v10 CSV loads with every v10 key and the right length",
+          all(c in d for c in V10_TAIL_COLUMNS) and len(d["t_us"]) == n, repr(sorted(d)[:5]))
+    check("common.load_csv: the two u32 stamps survive as exact float64",
+          float(d["ff_la_micros"][200]) == float(column("ff_la_micros")[200]), "stamp mismatch")
+    # A v9 CSV still loads (the header table was extended, not replaced).
+    csv9 = Path(tmpdir) / "v9.csv"
+    csv9.write_text(res9.csv_header + "\n" + "\n".join(res9.csv_rows[:50]) + "\n")
+    d9 = common.load_csv(str(csv9))
+    check("common.load_csv: a v9 CSV still loads and has no v10 keys",
+          "selector_bits" in d9 and "ff_i_ff" not in d9, repr(sorted(d9)[-3:]))
+
+
+def test_v1_to_v9_make_test_blg_outputs_unchanged(tmpdir):
+    """WQ-005: the generator's v1..v9 outputs (seed 0) are unchanged by --v10, and decode
+    (with the pre-v10-captured literals below) identically. Needs numpy."""
+    if not _numpy_or_skip("make_test_blg v1-v9 outputs unchanged"):
+        return
+    import hashlib
+    sys.path.insert(0, str(HERE))
+    sys.path.insert(0, str(HERE / "benchlog_analysis"))
+    import decode_benchlog as db
+    import make_test_blg as mk
+
+    cases = {
+        "v1": dict(header_v1=True), "v2": dict(fw_version=7), "v8": dict(v8=True, fw_version=27),
+        "v9": dict(v9=True, fw_version=28)}
+    for name, kw in cases.items():
+        data = mk.build_blg(0, False, **kw)
+        res = db.decode_blg(data)
+        got = (hashlib.sha256(data).hexdigest(),
+               hashlib.sha256((res.csv_header + "\n" + "\n".join(res.csv_rows) + "\n").encode()).hexdigest())
+        check(f"make_test_blg {name} (seed 0): bytes and the decoded CSV equal the pre-v10 capture",
+              got == MAKE_TEST_BLG_HISTORICAL[name], repr(got))
+
+
+MAKE_TEST_BLG_HISTORICAL = {
+    'v1': ('b53ae84df9bed149a211fc28d4df07a254900b957d1d8aaa8bcb6bd7cf42e2d9',
+        '4238c081be1e7a42ef7381931bd938e3908d25f14fb994684b5cb433cfdc57ce'),
+    'v2': ('f59bad8ebe6891d3d4634db9c1c9d4f0763cec96345f98bffa130898f935bc74',
+        '4238c081be1e7a42ef7381931bd938e3908d25f14fb994684b5cb433cfdc57ce'),
+    'v8': ('20748a57eb9cf6ce1ee5bb7d3c9c48b55f82e499fca8018565dbd24355d21454',
+        'a6918c270121f751fb715c933e93d94ef5b6e9ccc8e12e129b9ac61dbf66f1c3'),
+    'v9': ('164716e64f0e6bc7b47b4c93f6a89862cf7a6b4b79a7569d697d3168b5f1d612',
+        '0da8e9b6e8ef8e338928c84217365802b22775df9152e0f69ad9c570c7931cd9'),
+}
+
+
 def main():
     if not DECODER.exists():
         print(f"FAIL: decoder not found at {DECODER}")
@@ -1856,6 +2350,14 @@ def main():
         test_v5_regression(tmpdir)
         test_v5_real_log_regression(tmpdir)
         test_fw_version_parts_and_ff_off_variant(tmpdir)
+        test_v10_header_and_record(tmpdir)
+        test_v10_ff_bits_named_columns(tmpdir)
+        test_v10_drive_tick_inherited_rule(tmpdir)
+        test_v10_record_size_and_unsupported_version(tmpdir)
+        test_v10_truncated(tmpdir)
+        test_v1_to_v9_decode_is_byte_identical_to_the_pre_v10_decoder(tmpdir)
+        test_v10_make_test_blg_roundtrip(tmpdir)
+        test_v1_to_v9_make_test_blg_outputs_unchanged(tmpdir)
 
     total = _passed + _failed
     print(f"\n{_passed}/{total} passed" +
