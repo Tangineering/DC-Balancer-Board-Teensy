@@ -4778,3 +4778,72 @@ def test_wq075_shadow_window_ownership_follows_the_mask_and_conduction_gate():
         del calls[:]
         sh.tick_to(0.01, 0.5, fb, charging=True, window_ok=window_ok)
         assert calls and all(c is expect for c in calls), window_ok
+
+
+def _drive_idle_then_run(s, t_entry=3.0, t_end=4.6, with_state=True):
+    """The HIL head of run: State 1 (both channels conducting, 0.0908 A
+    total, the board's own Idle reading) until ``t_entry``, then State 2 with
+    the battery-only cut standing (FC 0 A, the battery alone).  Returns every
+    decision's (t, share_pred, shadow armed) after the edge."""
+    prev = s.preview
+    out = []
+    orig = s.decide
+
+    def spy(t, fb):
+        r = orig(t, fb)
+        out.append((t, s.share_pred, s.shadow.batt_only_armed))
+        return r
+    s.decide = spy
+    t = 0.0
+    while t < t_end:
+        k = min(len(prev.times) - 1, int(round(t / prev.dt)))
+        run = t >= t_entry
+        # The board's State-1 power-up transient: 0.5-0.7 s at ~0.87 A total
+        # (I_fc 0.46 / I_batt 0.41 on hil_report_20261201_101903), which is
+        # what lifted the shadow's filtered total over the gate and dropped
+        # its construction-time arm at 0.600 s.
+        burst = 0.5 <= t < 0.7
+        fb = {"soc": 0.7,
+              "I_fc": 0.0 if run else (0.46 if burst else 0.0576),
+              "I_batt": 0.0908 if run else (0.41 if burst else 0.0332),
+              "V_bus": prev.v_bus[k], "I_charge": 0.0, "v_profile": 0.0}
+        if with_state:
+            fb["state"] = 2 if run else 1
+        s(t, fb)
+        t += 0.02
+    return [o for o in out if o[0] >= t_entry]
+
+
+def test_wq075b_the_shadow_arms_on_the_boards_run_entry_edge():
+    """WQ-075b.  The firmware arms the battery-only start at the State 1 ->
+    State 2 edge; the shadow armed once, at construction.  A HIL run spends its
+    first ~3 s in State 1 with both channels conducting, the shadow disarmed
+    there, and the board's 3.002 s arm was never modelled: on `ems-mpc`
+    (hil_report_20261201_101903) the 4.03-5.04 s stage, BT-only on the board
+    until 5.166 s, was predicted two-source at 0.5158 - the leg's FAIL peak.
+
+    With ``fb["state"]`` on the feedback the shadow now re-arms on the edge,
+    so every decision after it, under a total far below the gate, predicts the
+    SELECTED source alone.  Fails without the edge arm (armed False, a
+    two-source share_pred).  The walk supplies no ``state`` and is untouched:
+    the shadow then keeps its construction-time arm, as before."""
+    meta = sim.SCENARIOS["ems-mpc"]
+    s = M.make_mpc("mpc-sto", budget_ms=1e5, roll_budget_ms=1e5,
+                   max_candidates=meta["mpc_max_candidates"])
+    s.bind_scenario("ems-mpc", meta)
+    after = _drive_idle_then_run(s)
+    assert after, "no decision after the Run-entry edge"
+    for t, pred, armed in after:
+        assert armed, t
+        assert pred in (0.0, 1.0), (t, pred)
+    # No `state` key (the walk's feedback view): no edge, no re-arm call; the
+    # Run-entry logic never fires.
+    s2 = M.make_mpc("mpc-sto", budget_ms=1e5, roll_budget_ms=1e5,
+                    max_candidates=meta["mpc_max_candidates"])
+    s2.bind_scenario("ems-mpc", meta)
+    calls = []
+    orig_arm = s2.shadow.model.arm_battery_only_start
+    s2.shadow.model.arm_battery_only_start = (
+        lambda: (calls.append(1), orig_arm())[1])
+    _drive_idle_then_run(s2, with_state=False)
+    assert s2._fb_state_last is None and not calls
