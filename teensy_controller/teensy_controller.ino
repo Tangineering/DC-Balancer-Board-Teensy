@@ -105,6 +105,15 @@
  *   No control, drive-tick, FFL-18, setpoint, command, sequencing or fault path reads any new
  *   state; telemetry v4 / 58 B and the 22/33-byte command parse are unchanged. Records:
  *   docs/firmware-versions.md row 39 (WQ-068 block), docs/HIL_MODE.md, PLAN.md (WQ-068 block).
+ * fw v39 REV (WQ-071 HIL Warm Reset Look-Ahead, 2026-12-01, PENDING FLASH; FW_VERSION stays 39,
+ *   D-131) - THE WARM RESET ENDS THE LOOK-AHEAD LINK. hilWarmReset() (HIL_SIM only) now clears
+ *   driveFfLa_count, driveFfLa_seen and driveFfLa_laSeen through clearPiLookAheadLink(), the
+ *   helper that also holds checkPiWatchdog()'s three stores (unchanged, so production behaviour is
+ *   bit-identical). The clear precedes haltMotorOutput(), whose resetDriveControlState() resets the
+ *   FFL-18 phase clock and shaper and adopts FEEDBACK (driveFfPathLast false, ff_bits bit0 clear
+ *   from State 0 on). Before, a 22-byte HIL leg after a 33-byte leg on the same boot ran FFL-18 on
+ *   the FINDING A hold rule (OC_FC on ems-y-b30-v3, hil_report_20261130_225210). No wire, BLG or
+ *   HIL-frame change. Record: docs/firmware-versions.md row 39 (WQ-071 block).
  *
  * DRIVE REFERENCE FEEDFORWARD PROTOTYPE (2026-11-23, branch claude/drive-ff on fw v38; NOT A
  *   VERSION, default OFF). USE_DRIVE_FEEDFORWARD 1 adds a reference shaper (rate limit 2.0 m/s^2,
@@ -8613,18 +8622,29 @@ void detectFaults() {
     }
 }
 
+// WQ-071: the look-ahead LINK clear, shared by the two places a Pi link ends: checkPiWatchdog()
+// (a State-2/3 Pi timeout, every build) and hilWarmReset() (a HIL run boundary, HIL_SIM only).
+// WQ-008: drop the look-ahead with the link, so stale future setpoints can never be read after a
+// link loss, and make the next packet a fresh first frame (driveFfLa_seen); the look-ahead latch
+// (driveFfLa_laSeen) must be earned again by the new link. driveFfLa_frame / driveFfLa_micros /
+// driveFfLa_next are NOT cleared: with driveFfLa_seen false the next packet always restamps the
+// frame and its arrival, and driveFfLa_next is read only while driveFfLa_count == DRIVE_FF_LA_N.
+// The FFL-18 phase clock is controller state, cleared by resetDriveControlState(). The body is the
+// three stores checkPiWatchdog() made inline before WQ-071, unchanged.
+void clearPiLookAheadLink() {
+    driveFfLa_count  = 0;
+    driveFfLa_seen   = false;
+    driveFfLa_laSeen = false;
+}
+
 void checkPiWatchdog() {
     // Watchdog is only meaningful while the Pi is actively commanding the system.
     // States 0, 1, 98, and 99 must not fault due to Pi absence.
     if (mainState != 2 && mainState != 3) return;
     if (!pi_ever_connected) return;
     if (millis() - last_rx_ms > PI_TIMEOUT_MS) {
-        // WQ-008: drop the look-ahead with the link, so stale future setpoints can never be read
-        // after a link loss, and make the next packet a fresh first frame (driveFfLa_seen); the
-        // look-ahead latch (driveFfLa_laSeen) must be earned again by the new link.
-        driveFfLa_count  = 0;
-        driveFfLa_seen   = false;
-        driveFfLa_laSeen = false;
+        // WQ-008 / WQ-071: drop the look-ahead with the link (see clearPiLookAheadLink()).
+        clearPiLookAheadLink();
         triggerFault(FAULT_PI_TIMEOUT, ERR_PI_TIMEOUT);
         Serial.println("Pi timeout — entering error state");
     }
@@ -9446,6 +9466,15 @@ void hilWarmReset() {
     btUvLastTickMs   = millis();
 
     // ── Motor / drive controller ─────────────────────────────────────────────
+    // WQ-071: the Pi look-ahead link ends with the run, as at a Pi timeout (checkPiWatchdog()).
+    // Before WQ-071 driveFfLa_seen / driveFfLa_laSeen survived the warm reset, so a 22-byte leg
+    // after a 33-byte leg on the same boot ran FFL-18 on the FINDING A hold rule and railed the
+    // motor at each 20 ms frame edge (OC_FC on ems-y-b30-v3, hil_report_20261130_225210). The
+    // clear comes BEFORE haltMotorOutput() deliberately: its resetDriveControlState() resets the
+    // FFL-18 phase clock and shaper and adopts the selected path, so driveFfPathLast reads false
+    // (FEEDBACK) from here on, as at boot. Cleared after the halt, driveFfPathLast would stay true
+    // through State 0/1 (ff_bits bit0 set) until the Idle->Run reset or the zero cutoff adopted it.
+    clearPiLookAheadLink();
     // The shared stop primitive: zeroes v_setpoint and the manual-motor state, clears the PI
     // accumulator, resets the Youla drive controller's states and sends 0 A. It touches no
     // power-path switch, which is why it is safe here.
