@@ -4569,82 +4569,212 @@ def test_the_first_decisions_of_a_run_predict_a_zero_delivered_share():
 
 
 # =============================================================================
-# WORK_QUEUE 0f-2: WHERE THE MPC PREDICTION RESIDUAL ACTUALLY LIVES
+# WQ-075 MPC Release Preview (legacy WORK_QUEUE 0f-2 / 0h-12, I-18): THE HOLD IS
+# REACHABLE, RELEASED ON THE MODELLED GATE, FOR BOTH SELECTIONS
 # =============================================================================
-def test_the_armed_hold_is_unreachable_because_the_release_preview_leads_it():
-    """0f-2 (2026-09-09), and the QUEUED MECHANISM IS REFUTED BY THIS FIXTURE.
+def _ema_release_sub(tot_by_sub, seed, ticks_per_sub):
+    """The first flat sub-sample index at which the firmware's per-TICK EMA
+    exceeds the gate - an independent tick-by-tick reference for the closed
+    form `batt_only_cut_mask()` uses.  None if it never crosses."""
+    alpha = gm.GOV_CONST["SHARE_GOV_FILT_ALPHA"]
+    filt = seed
+    for idx, tot in enumerate(tot_by_sub):
+        if tot < M.GOV_MIN_LOAD_A:
+            continue
+        for _ in range(ticks_per_sub):
+            filt += alpha * (tot - filt)
+        if filt > M.GOV_ENTRY_A:
+            return idx
+    return None
 
-    The queue item read: `Planner.delivery_table()` needs a persistent armed-HOLD
-    selector state because it "flags a column armed only while THAT column's own
-    share is on a rail", so a plan stepping 0.15 -> 0.2375 is predicted
-    two-source while the board holds battery-only. That per-column test is real
-    - the `re_arm_ok` branch does exactly that - but it is NOT what carries the
-    residual, and the measurement says so twice over.
 
-    MEASURED, on the six registered MPC legs walked through `ems_walk.walk()` at
-    the suite configuration (loss_map, dv0 0.013522, rho 0.9434, R_f 0.033):
+def test_wq075_the_armed_hold_is_reachable_and_released_on_the_modelled_gate():
+    """WQ-075 MPC Release Preview.  REPLACES
+    `test_the_armed_hold_is_unreachable_because_the_release_preview_leads_it`,
+    which pinned the defect: every mask released inside stage 0 because the
+    release preview's stage-0 total sat over the 0.25 A gate (0.2840 A at
+    standstill against a measured 0.0908 A).  The over-forecast was the
+    stochastic scale (see `test_wq075_the_sto_release_preview_is_the_
+    deterministic_survivor_total`); this test pins what a CORRECT gate preview
+    does with the arm standing, for BOTH selections:
 
-      * `re_arm_ok` is true at ZERO decisions on `ems-mpc`, `ems-mpc-det`,
-        `ems-mpc-cross`, `ems-mpc-single` and `ems-ftp75-mpc`, and at 11 of 222
-        table builds on `ems-ftp75c-mpc`. A per-column re-arm fix therefore
-        cannot move five of the six legs at all. Extending the arm to in-band
-        columns was tried and measured: bit-identical committed streams on five
-        legs, and on `ems-ftp75c-mpc` the in-band Gate-1 mean got WORSE
-        (2.972e-01 -> 3.107e-01). It was not shipped.
-
-      * THE ARM IS INSTEAD RELEASED AT STAGE 0 OF EVERY MASK EVER BUILT. The
-        release preview's own stage-0 total already exceeds `GOV_ENTRY_A`, so
-        `batt_only_cut_mask()` drops the arm inside the first sub-sample and the
-        delivery table never predicts a held stage on ANY column, armed or not.
-        On `ems-ftp75-mpc` that is 188 of 188 masks, with the release preview's
-        stage-0 total ranging 0.2426-0.3157 A (median 0.2840) against a gate of
-        0.2500 A - while the shadow governor's OWN filtered total, the quantity
-        the firmware releases on, sits at 0.0908 A. A factor 3.1.
-
-    So the residual is a RELEASE-PREVIEW defect, not a hold the table refuses
-    to carry, and not the walk-fidelity class (WORK_QUEUE 0f-15).
-    RE-DIAGNOSED 2026-09-09 (D-8, lens-2): the filtered seed is nearly inert at
-    stage 0 - the EMA runs 50 ticks per sub-sample, so the seed decays to
-    (1 - 0.05)^50 = 0.0769 of itself before the crossing is tested and the
-    0.0908 A shadow total contributes ~7 mA of it. What crosses the gate is the
-    PREVIEW's own forecast total, so the gap is inside the single-source demand
-    preview (`pre_bt_release` / `pre_fc_release`), which forecasts a
-    two-source-class total for a cut channel. That IS closable inside
-    `delivery_table()`, with no plant number substituted for a forecast
-    (WORK_QUEUE 0f-2, open).
-
-    This fixture pins the RELEASE half, which is the load-bearing half: a
-    preview whose stage-0 total is over the gate releases immediately even with
-    the arm standing and the shadow's measured total far under it."""
+      * a survivor total under the gate HOLDS every stage, and the delivery
+        table predicts the SELECTED source alone (d = 0.0 BT-only, 1.0
+        FC-only) - the hold is reachable;
+      * a survivor total that rises over the gate RELEASES the arm on exactly
+        the sub-sample the firmware's own per-tick EMA crosses it, checked
+        against an independent tick loop - the release is on the modelled
+        gate and not on stage 0;
+      * the selection picks its OWN survivor's preview: the BT selection reads
+        `pre_bt_release` and the FC selection `pre_fc_release`, so one
+        selection can hold while the other releases."""
     s = _bound(loss_map=sim.plant_loss_map())
-    # The shadow's measured total, well under the gate - the arm is standing and
-    # the firmware would hold.
-    filt_seed = 0.0908
-    assert filt_seed < M.GOV_ENTRY_A
-    # ... and the release preview, over it. Both figures are the campaign-I
-    # medians quoted above.
-    over = _cut_pre(s, 0.2840)
-    assert over.i_tot[0][0] > M.GOV_ENTRY_A
-    cs = [False] * over.n
-    mask = s.planner.batt_only_cut_mask(over, cs, filt_seed, 100,
-                                        pre_bt_release=over)
-    # THE FINDING: released inside stage 0, on the FIRST sub-sample past the
-    # seed, so no stage of the table is predicted held.
-    assert mask[0][0] is True                       # the seed tick only
-    assert not any(mask[0][1:]), "stage 0 survived a preview over the gate"
-    assert not any(c for row in mask for c in row[1:])
-    # The delivery table therefore predicts a two-source split on every in-band
-    # column even with `batt_only_seed` TRUE - which is the residual, verbatim.
-    d = s.planner.delivery_table(over, {}, 0.5, cs, batt_only_seed=True,
-                                 filt_seed=filt_seed, pre_bt_release=over)[0]
+    seed = 0.0908                         # the shadow's standstill total
+    tps = 50                              # 20 ms sub-samples at 1 kHz
+    under = _cut_pre(s, 0.0908)
+    cs = [False] * under.n
+    # (1) THE HOLD IS REACHABLE, both selections.
+    for sel_fc in (False, True):
+        mask = s.planner.batt_only_cut_mask(
+            under, cs, seed, tps, pre_bt_release=under,
+            pre_fc_release=under, selector_fc=sel_fc)
+        assert all(c for row in mask for c in row), sel_fc
+    d = s.planner.delivery_table(under, {}, 0.5, cs, batt_only_seed=True,
+                                 filt_seed=seed, pre_bt_release=under,
+                                 pre_fc_release=under,
+                                 selector_fc_seed=False)[0]
     mid = len(s.planner.ladder) // 2
-    assert d[0][mid] > 0.0 and d[over.n - 1][mid] > 0.0
-    # THE NEGATIVE CONTROL, and the proof the hold itself is modelled: hand the
-    # same table a release preview UNDER the gate and every stage is held.
-    under = _cut_pre(s, 0.90 * M.GOV_ENTRY_A)
-    held = s.planner.batt_only_cut_mask(under, cs, filt_seed, 100,
-                                        pre_bt_release=under)
-    assert all(c for row in held for c in row)
-    d2 = s.planner.delivery_table(under, {}, 0.5, cs, batt_only_seed=True,
-                                  filt_seed=filt_seed, pre_bt_release=under)[0]
-    assert all(d2[j][mid] == 0.0 for j in range(under.n))
+    top = s.planner.n_band - 1            # 0.85, the FC rail
+    assert s.planner.ladder[top] >= M.DROOP_R_MAX
+    for j in range(under.n):
+        assert d[j][mid] == 0.0           # BT selection held: battery alone
+        assert d[j][top] == 1.0           # FC rail selects FC-only: held
+    d_fc = s.planner.delivery_table(under, {}, 0.5, cs, batt_only_seed=True,
+                                    filt_seed=seed, pre_bt_release=under,
+                                    pre_fc_release=under,
+                                    selector_fc_seed=True)[0]
+    assert all(d_fc[j][mid] == 1.0 for j in range(under.n))
+    # (2) THE RELEASE IS ON THE MODELLED GATE.  The survivor total steps from
+    # the standstill value to 0.40 A at stage 2; the arm must survive stages 0
+    # and 1 whole and drop inside stage 2 on the tick-loop's crossing.
+    rise = _cut_pre(s, 0.0908)
+    for j in range(2, rise.n):
+        for k in range(len(rise.i_tot[j])):
+            rise.i_tot[j][k] = 0.40
+        rise.i_tot_mean[j] = 0.40
+    flat = [x for row in rise.i_tot for x in row]
+    expect = _ema_release_sub(flat, seed, tps)
+    n_sub = len(rise.i_tot[0])
+    assert expect is not None and 2 * n_sub <= expect < 3 * n_sub
+    for sel_fc in (False, True):
+        mask = s.planner.batt_only_cut_mask(
+            rise, cs, seed, tps, pre_bt_release=rise, pre_fc_release=rise,
+            selector_fc=sel_fc)
+        flat_m = [c for row in mask for c in row]
+        # The mask row records the arm as it stood ENTERING the sub-sample, so
+        # the crossing sub-sample is still cut and the next one is the first
+        # released one.
+        assert all(flat_m[:expect + 1]), sel_fc
+        assert not any(flat_m[expect + 1:]), sel_fc
+    # (3) EACH SELECTION READS ITS OWN SURVIVOR.
+    m_bt = s.planner.batt_only_cut_mask(rise, cs, seed, tps,
+                                        pre_bt_release=under,
+                                        pre_fc_release=rise,
+                                        selector_fc=False)
+    m_fc = s.planner.batt_only_cut_mask(rise, cs, seed, tps,
+                                        pre_bt_release=under,
+                                        pre_fc_release=rise,
+                                        selector_fc=True)
+    assert all(c for row in m_bt for c in row)
+    assert not any(c for row in m_fc[3:] for c in row)
+
+
+def _drive_armed_standstill(s, t_end=2.5, i_tot=0.0908):
+    """Feed a bound strategy a standstill run with the selector arm standing,
+    capturing every `planner.solve()` call's keyword arguments."""
+    calls = []
+    orig = s.planner.solve
+
+    def spy(*a, **kw):
+        calls.append(kw)
+        return orig(*a, **kw)
+    s.planner.solve = spy
+    prev = s.preview
+    t = 0.0
+    while t < t_end:
+        k = min(len(prev.times) - 1, int(round(t / prev.dt)))
+        s(t, {"soc": 0.7, "I_fc": 0.0, "I_batt": i_tot,
+              "V_bus": prev.v_bus[k], "I_charge": 0.0, "v_profile": 0.0})
+        t += 0.02
+    return calls
+
+
+def test_wq075_the_sto_release_preview_is_the_deterministic_survivor_total():
+    """WQ-075, END TO END on the STOCHASTIC MPC (the frontier variant).
+
+    THE DEFECT: `decide()` multiplied the release previews by the TPM's
+    conditional-mean scale.  At standstill the measured total is 0.0908 A
+    (1.43 W, TPM bin 1) and bin 1's one-step conditional mean is 4.5 W, so
+    the gate preview read ~0.284 A, over the 0.25 A gate, and the arm was
+    released in the first sub-sample of every mask.  The fix stages the GATE
+    preview unscaled and keeps the scaled demand for BILLING only (`pre_fc`).
+
+    Fails on the pre-WQ-075 code three ways: the stage-0 gate total is
+    ~0.284 A, the mask releases at the first sub-sample, and the predicted
+    stage share is a two-source split instead of the selected source."""
+    meta = sim.SCENARIOS["ems-mpc"]
+    s = M.make_mpc("mpc-sto", budget_ms=1e5, roll_budget_ms=1e5,
+                   max_candidates=meta["mpc_max_candidates"])
+    s.bind_scenario("ems-mpc", meta)
+    assert s.variant == "sto"
+    calls = _drive_armed_standstill(s)
+    armed = [kw for kw in calls if kw.get("batt_only_seed")]
+    assert armed, "the run-start arm never reached the planner"
+    for kw in armed:
+        gate_bt = kw["pre_bt_release"]
+        gate_fc = kw["pre_fc_release"]
+        assert gate_bt is not None and gate_fc is not None
+        # The deterministic survivor totals, computed independently.
+        k0 = 0
+        for gate, src in ((gate_bt, s.preview_bt_release),
+                          (gate_fc, s.preview_fc_release)):
+            ref = M.precompute_stages(src, gate.stage_key[0], gate.n)
+            assert gate.i_tot[0] == pytest.approx(ref.i_tot[0], abs=1e-12)
+            assert gate.i_tot[0][0] < M.GOV_ENTRY_A
+            k0 = gate.stage_key[0]
+        # BILLING keeps the forecast: the scaled FC-only demand is a separate
+        # object whenever the scale moved stage 0.
+        bill = kw["pre_fc"]
+        assert bill is not None and bill is not gate_fc
+        mask = s.planner.batt_only_cut_mask(
+            kw["pre_bt_release"], [False] * gate_bt.n, kw["filt_seed"],
+            50, pre_bt_release=gate_bt, pre_fc_release=gate_fc,
+            selector_fc=bool(kw["selector_fc_seed"]))
+        assert all(mask[0]), "stage 0 released at standstill (t0 %s)" % k0
+    # THE PREDICTION: the arm holds, so the stage share is the selected
+    # source alone, never a two-source split.
+    preds = [p for p in (s.share_pred,) if p is not None]
+    assert preds and all(p in (0.0, 1.0) for p in preds)
+
+
+def test_wq075_shadow_f1_charge_intent_disarms_a_standing_cut():
+    """WQ-075: the shadow models the fw v28 F1 disarm (.ino:17233,
+    `chargingControl()`, which runs before the FC_CHARGE_ALLOWED gate and so
+    fires on fw v39).  With a selector cut standing, a charge intent drops the
+    arm; without the intent (the pre-WQ-075 call) the arm stands."""
+    for intent, expect_armed in ((False, True), (True, False)):
+        sh = M.ShadowGovernor(dv0_v=0.0)
+        st = sh.model.state
+        st.batt_only_armed = True
+        st.batt_only_active = True
+        st.selector_fc = True
+        st.sp_cut_bt = True
+        st.sw_bt = False
+        fb = {"I_fc": 0.0908, "I_batt": 0.0}
+        sh.tick_to(0.0, 0.85, fb)
+        sh.tick_to(0.05, 0.85, fb, charging=True, charge_intent=intent,
+                   window_ok=False)
+        assert st.batt_only_armed is expect_armed, intent
+
+
+def test_wq075_shadow_window_ownership_follows_the_mask_and_conduction_gate():
+    """WQ-075: with ``window_ok`` supplied the charge path owns BT_BUS only
+    where the preview's charge mask admits the stage AND FC_BUS reads HIGH
+    (`charge_window_admits()`), as `ems_walk` gates it; ``None`` keeps the
+    pre-WQ-075 belief that ``charging`` alone owns it."""
+    calls = []
+
+    class _Spy(gm.GovernorModel):
+        def step(self, *a, **kw):
+            calls.append(kw.get("charge_path_owns_bt"))
+            return super().step(*a, **kw)
+
+    for window_ok, expect in ((None, True), (False, False), (True, True)):
+        sh = M.ShadowGovernor(dv0_v=0.0)
+        sh.model.__class__ = _Spy
+        sh.model.state.sw_fc = True
+        fb = {"I_fc": 0.2, "I_batt": 0.2}
+        sh.tick_to(0.0, 0.5, fb)
+        del calls[:]
+        sh.tick_to(0.01, 0.5, fb, charging=True, window_ok=window_ok)
+        assert calls and all(c is expect for c in calls), window_ok

@@ -2312,7 +2312,20 @@ class Planner:
         stage 0 of 188 of 188 `ems-ftp75-mpc` masks) is a TOOLING gap in the
         single-source demand preview and NOT a preview-versus-plant fidelity
         gap: it is closable here, with no plant number substituted for a
-        forecast."""
+        forecast.
+
+        ── CLOSED (WQ-075 MPC Release Preview, 2026-12-01) ───────────────────
+        The over-forecast was the STOCHASTIC SCALE.  `MpcStrategy.decide()`
+        moved the release previews onto the TPM's conditional mean, and at
+        standstill (0.0908 A measured, TPM bin 1) that mean is 4.5 W, so the
+        stage-0 total read 0.2840 A against the 0.25 A gate on every decision.
+        The deterministic legs (`ems-mpc-det`, `-single`) held all along.  The
+        caller now passes the survivor's DETERMINISTIC total here (the gate
+        preview) and the scaled one only as billing (`pre_fc` / `pre_bt`), so
+        this test compares the forecast realised total against the gate, as
+        the firmware does.  On the fw v39 campaign's armed spans that
+        deterministic total sits within +0.003 A of the board's mean measured
+        I_fc + I_batt (see `decide()`)."""
         src = pre_fc_release if selector_fc else pre_bt_release
         if src is None:
             src = pre_bt_release if pre_bt_release is not None else pre_bt
@@ -2358,7 +2371,7 @@ class Planner:
                        handoff=None, active=None, pre_ss=None,
                        batt_only_seed=None, filt_seed=None, pre_bt=None,
                        pre_bt_release=None, pre_fc_release=None,
-                       selector_fc_seed=False, re_arm_ok=False):
+                       selector_fc_seed=False, re_arm_ok=False, pre_fc=None):
         """Per (stage, ladder point): delivered share, FC power, BT power, feasibility.
 
         This is the whole search model.  It is built ONCE per decision, so the
@@ -2538,7 +2551,16 @@ class Planner:
         # The fuel-cell-only billing demand, the mirror of `cut_src_bt`.  Where
         # the leg has no FC-only preview the two-source one is the same stated
         # under-statement of the bus sag.
-        cut_src_fc = pre_fc_release if pre_fc_release is not None else pre
+        # WQ-075: `pre_fc` is the BILLING demand, the mirror of `pre_bt`, and
+        # carries the stochastic scale where the caller applies one; the
+        # release preview is the deterministic GATE demand and is the billing
+        # fallback only for a caller that supplies no `pre_fc`, which keeps
+        # every such caller's table bit-identical.
+        if pre_fc is not None:
+            cut_src_fc = pre_fc
+        else:
+            cut_src_fc = (pre_fc_release if pre_fc_release is not None
+                          else pre)
         for si in cols:
             # ── THE SINGLE-SOURCE COLUMNS (2026-09-03) ─────────────────────
             # A column of its own, and it shares nothing with the in-band
@@ -2892,7 +2914,7 @@ class Planner:
               handoff=None, active=None, ss_modes=(), pre_ss=None,
               share_step_guard_r=None, batt_only_seed=None, filt_seed=None,
               pre_bt=None, pre_bt_release=None, pre_fc_release=None,
-              selector_fc_seed=False, re_arm_ok=False):
+              selector_fc_seed=False, re_arm_ok=False, pre_fc=None):
         """Search the candidate set.  Returns a ``Decision``.
 
         ``charge_options`` is a list of per-stage boolean lists, the first of
@@ -3011,7 +3033,7 @@ class Planner:
                                        pre_bt_release=pre_bt_release,
                                        pre_fc_release=pre_fc_release,
                                        selector_fc_seed=selector_fc_seed,
-                                       re_arm_ok=re_arm_ok)
+                                       re_arm_ok=re_arm_ok, pre_fc=pre_fc)
             if oi == 0:
                 tabs0 = tabs
             for block_idx in order:
@@ -3351,8 +3373,28 @@ class ShadowGovernor:
             self.model.state.r_prev = r_obs
             self.current_corrections += 1
 
-    def tick_to(self, t, share, fb, charging=False, max_ticks=200):
-        """Advance the model to ``t`` at 1 kHz on the HELD feedback sample."""
+    def tick_to(self, t, share, fb, charging=False, max_ticks=200,
+                charge_intent=False, window_ok=None):
+        """Advance the model to ``t`` at 1 kHz on the HELD feedback sample.
+
+        ``charge_intent`` (WQ-075) is the fw v28 F1 condition: the firmware's
+        `chargingControl()` drops the selector arm whenever charge_goal > 0
+        outside a regen window and outside the UV backoff (.ino:17233), which
+        runs BEFORE the FC_CHARGE_ALLOWED gate, so it fires on fw v39 even
+        though no FC-charge window can open.  Without it the shadow kept the
+        arm standing through a charge intent the board disarms on, and the
+        HOLD seed handed to `delivery_table()` was stale.  False reproduces
+        the pre-WQ-075 shadow exactly.
+
+        ``window_ok`` (WQ-075) gates the CHARGE PATH'S OWNERSHIP of BT_BUS the
+        way `ems_walk` gates it: the window is open only where the preview's
+        charge mask admits the stage AND the F1 conduction gate
+        (`GovernorModel.charge_window_admits()`, FC_BUS reading HIGH) passes.
+        ``None`` keeps the pre-WQ-075 belief that ``charging`` alone owns
+        BT_BUS.  The belief matters to the HOLD seed: an ungated window keeps
+        the setpoint latch from cutting FC on a 0.15 command, F1's cut
+        condition is then never met, and the shadow stayed armed for 60 s of
+        `ems-ftp75c-mpc` on which the plant had disarmed."""
         if self.last_t is None:
             self.last_t = float(t)
             return
@@ -3379,14 +3421,18 @@ class ShadowGovernor:
             # ⚠️ INERT WITH THE FEATURE OFF.  No in-band setpoint can latch, so
             # the predicate is False on every tick of every pre-2026-09-03 run
             # and the two lines below are the two lines that were there.
+            owns = (charging if window_ok is None
+                    else bool(charging and window_ok
+                              and self.model.charge_window_admits(ts)))
             if (share < DROOP_R_MIN or share > DROOP_R_MAX
                     or st.sp_cut_fc or st.sp_cut_bt):
                 sw_fc, sw_bt = st.sw_fc, st.sw_bt
             else:
                 sw_fc = True
-                sw_bt = not charging
+                sw_bt = not owns
             self.model.step(share, i_fc, i_bt, sw_fc, sw_bt, ts,
-                            charge_path_owns_bt=charging)
+                            charge_path_owns_bt=owns,
+                            charge_intent=charge_intent)
             self.ticks += 1
         self.last_t = float(t)
 
@@ -4554,48 +4600,108 @@ class MpcStrategy:
             budget_ms = max(BUDGET_MS_FLOOR,
                             budget_ms - (time.perf_counter() - _t_ss) * 1e3)
 
-        # ── THE BT-ONLY RELEASE PREVIEW, STAGED (H-1, 2026-09-04) ──────────
-        # BUILT ONLY WHILE THE ARM IS STANDING.  The mask is built only under
-        # `batt_only_seed`, so staging this preview on any other decision would
-        # be wall-clock work inside the callback for an argument nothing reads -
-        # and the arm is true for the opening seconds of a profile and never
-        # again.  Where the single-source path already staged it, that object is
-        # reused rather than staged twice.
-        # THE STOCHASTIC SCALE REACHES IT, for the reason the single-source
-        # previews take it: the bus law differs between the previews, the DEMAND
-        # FORECAST does not, and a release predicted off the deterministic
-        # profile while the table is judged on the TPM's conditional mean would
-        # put the two arms of one decision on two forecasts.
+        # ── THE RELEASE PREVIEWS, STAGED (H-1 2026-09-04; WQ-075 2026-12-01) ─
+        # BUILT ONLY WHERE A CUT MASK CAN BE BUILT: while the arm is standing
+        # (`batt_only_seed`) OR while the shadow is in the fw v28 rev 5
+        # closed-before region (`re_arm_ok`), where a rail column re-arms the
+        # selector and `delivery_table()` builds a mask for it.  Before WQ-075
+        # only the first condition staged them, so a re-arm column's mask
+        # fell back to the two-source, stochastically scaled `pre`.  Staging
+        # them on any other decision would be wall-clock work inside the
+        # callback for an argument nothing reads.
+        #
+        # ── THE GATE PREVIEW IS DETERMINISTIC (WQ-075 MPC Release Preview) ──
+        # Each survivor serves two purposes, and they now take two forecasts:
+        #   * the GATE preview (`pre_bt_release` / `pre_fc_release`) is the
+        #     survivor's own deterministic total, NOT moved by the stochastic
+        #     scale.  It feeds `batt_only_cut_mask()`'s crossing test only;
+        #   * the BILLING preview (`pre_fc`, and `pre_bt` through `pre_ss`)
+        #     keeps the stochastic scale, so the cost of a cut stage is judged
+        #     on the same demand forecast as every other column.
+        # Until WQ-075 one scaled object carried both ("a release predicted off
+        # the deterministic profile while the table is judged on the TPM's
+        # conditional mean would put the two arms of one decision on two
+        # forecasts").  That reasoning holds for the COST and fails for the
+        # GATE, measured:
+        # WHY THE SCALE IS WRONG FOR THE GATE.  The scale is the TPM's k-step
+        # CONDITIONAL MEAN over the deterministic demand.  The release gate is
+        # a threshold on the firmware's filtered REALISED total, and the
+        # threshold of an expectation is not the expectation of a threshold:
+        # at standstill the measured total is 0.0908 A (1.43 W, TPM bin 1) and
+        # bin 1's one-step conditional mean is 4.5 W, because the row puts
+        # weight on leaving standstill.  The scaled stage-0 total was 0.2840 A
+        # against the 0.25 A gate on every standstill decision, and the mask
+        # released the arm in the first sub-sample of 188 of 188 masks on
+        # `ems-ftp75-mpc` (stage-0 total 0.2426-0.3157 A).  That is the whole
+        # HOLD residual, on FC-selected and BT-selected arms alike; the
+        # deterministic `ems-mpc-det` / `-single` legs never showed it.  The
+        # deterministic survivor preview matches the board: over the fw v39
+        # campaign's six armed spans (`ems-mpc`, hil_report_20261130_230538;
+        # `ems-ftp75-mpc`, hil_report_20261130_232631) its mean offset from
+        # the measured I_fc + I_batt is +0.0029 / +0.0017 / +0.0004 / -0.0005 /
+        # +0.0001 / +0.0003 A.
+        # PRECEDENT: `precompute_stages()` already classifies the governor's
+        # open/closed MODE on the deterministic preview - the scale above moves
+        # `i_tot` and `lo` but never `mode` - and that threshold is the same
+        # `2 * SHARE_MINORITY_I_MIN_A` the release gate tests.
+        # On the deterministic variant `sto_scale` is None, the two previews
+        # are one object and a standing-arm table is bit-identical to the
+        # pre-WQ-075 one.
         # fw v28: BOTH survivors are staged, because both selections are
         # reachable from the ladder's own rails.  Factored into one helper so
         # the two cannot drift apart.
+        _armed = bool(self.shadow.batt_only_armed)
+        _gate_needed = _armed or bool(self.shadow.re_arm_ok)
+
         def _stage_release(src_preview, ss_mode):
-            if not self.shadow.batt_only_armed or src_preview is None:
-                return None, 0.0
-            if pre_ss is not None and ss_mode in pre_ss:
-                return pre_ss[ss_mode], 0.0
+            """``(gate, billing, spent_ms)`` for one survivor (WQ-075).
+
+            ``gate`` is the survivor's DETERMINISTIC total, for the crossing
+            test.  ``billing`` carries the stochastic scale and is None off a
+            standing arm - exactly where the scaled release preview was None
+            before WQ-075 - so the billed demand of every cut stage is
+            unchanged and only the release instant moves."""
+            if not _gate_needed or src_preview is None:
+                return None, None, 0.0
+            if (pre_ss is not None and ss_mode in pre_ss
+                    and sto_scale is None):
+                # Deterministic variant: `pre_ss` is unscaled, so one object
+                # serves both purposes, as it always did.
+                return pre_ss[ss_mode], (pre_ss[ss_mode] if _armed
+                                         else None), 0.0
             _t_br = time.perf_counter()
-            _p = precompute_stages(
+            _gate = precompute_stages(
                 src_preview, k0, self.horizon,
                 mode_seed=(STAGE_CLOSED if self.shadow.closed
                            else STAGE_OPEN))
-            if sto_scale is not None:
-                for j in range(_p.n):
-                    sc = sto_scale[j]
-                    if sc == 1.0:
-                        continue
-                    for sub in range(len(_p.i_tot[j])):
-                        _p.i_tot[j][sub] *= sc
-                        _p.p_dem[j][sub] *= sc
-                    _p.i_tot_mean[j] *= sc
-                    _p.p_dem_mean[j] *= sc
-            return _p, (time.perf_counter() - _t_br) * 1e3
+            _bill = None
+            if _armed:
+                if pre_ss is not None and ss_mode in pre_ss:
+                    # Already staged AND scaled by the single-source path.
+                    _bill = pre_ss[ss_mode]
+                elif sto_scale is None:
+                    _bill = _gate
+                else:
+                    _bill = precompute_stages(
+                        src_preview, k0, self.horizon,
+                        mode_seed=(STAGE_CLOSED if self.shadow.closed
+                                   else STAGE_OPEN))
+                    for j in range(_bill.n):
+                        sc = sto_scale[j]
+                        if sc == 1.0:
+                            continue
+                        for sub in range(len(_bill.i_tot[j])):
+                            _bill.i_tot[j][sub] *= sc
+                            _bill.p_dem[j][sub] *= sc
+                        _bill.i_tot_mean[j] *= sc
+                        _bill.p_dem_mean[j] *= sc
+            return _gate, _bill, (time.perf_counter() - _t_br) * 1e3
 
-        pre_bt_release, _spent = _stage_release(self.preview_bt_release,
-                                                SS_MODE_BT)
+        pre_bt_release, _bill_bt, _spent = _stage_release(
+            self.preview_bt_release, SS_MODE_BT)
         budget_ms = max(BUDGET_MS_FLOOR, budget_ms - _spent)
-        pre_fc_release, _spent = _stage_release(self.preview_fc_release,
-                                                SS_MODE_FC)
+        pre_fc_release, _bill_fc, _spent = _stage_release(
+            self.preview_fc_release, SS_MODE_FC)
         budget_ms = max(BUDGET_MS_FLOOR, budget_ms - _spent)
 
         # ── THE LADDER COARSENING ──────────────────────────────────────────
@@ -4673,7 +4779,13 @@ class MpcStrategy:
                                  # rail columns are single-source and the
                                  # in-band ones are not.
                                  re_arm_ok=self.shadow.re_arm_ok,
+                                 # WQ-075: the GATE demand (deterministic) and
+                                 # the BILLING demand (scaled) of the FC-only
+                                 # survivor.  Off a standing arm the billing is
+                                 # the two-source `pre`, where it always was.
                                  pre_fc_release=pre_fc_release,
+                                 pre_fc=(_bill_fc if _bill_fc is not None
+                                         else pre),
                                  filt_seed=self.shadow.filt_total,
                                  # The BT-only demand where this leg has one.
                                  # A leg without the single-source feature bills
@@ -4802,7 +4914,13 @@ class MpcStrategy:
         charging = self.last_goal > 0.0
         # The shadow governor is the committed state: it is ticked at 1 kHz on
         # the held feedback, then corrected from this sample.
-        self.shadow.tick_to(t, self.last_share, fb, charging=charging)
+        # WQ-075: the F1 disarm's condition, charge_goal > 0 outside a regen
+        # window (the UV backoff is not observable here and is not modelled).
+        self.shadow.tick_to(t, self.last_share, fb, charging=charging,
+                            charge_intent=(charging
+                                           and not fb.get("regen_commanded")),
+                            window_ok=bool(self.preview.chg_ok[
+                                self.preview.index(t)]))
         self.shadow.observe(fb)
 
         # ── THE BATTERY-ONLY RELEASE DIAGNOSTIC (H-1, 2026-09-04) ──────────
