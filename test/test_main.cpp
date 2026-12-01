@@ -31503,6 +31503,100 @@ static void test_wq59_hil_link_loss_latch() {
 #endif
 #endif
 
+#if HIL_SIM
+// WQ-071 HIL Warm Reset Look-Ahead: hilWarmReset() ends the Pi look-ahead link as a Pi timeout
+// does (clearPiLookAheadLink()), so a 22-byte leg after a 33-byte leg on the same boot runs the
+// fw v38 feedback law (hil_report_20261130_225210: ff_bits 31 on every 22-byte Block C leg, OC_FC
+// on ems-y-b30-v3). ff_bits is read from the HIL observation-frame tail (hilFillObsTail()), the
+// same packing as the BLG v10 byte.
+static uint8_t wq71_obs_ff_bits() {
+    HilObsTail t;
+    memset(&t, 0, sizeof(t));
+    hilFillObsTail(t);
+    return t.ff_bits;
+}
+
+static void wq71_send_la_packet(uint16_t frame) {
+    uint8_t pkt[33];
+    build_la_cmd_packet(pkt, 1.0f, 0.5f, 0.0f, 4, 2, frame, 1.02f, 1.04f);
+    Udp.queue_packet(pkt, 33);
+    receiveCommands();
+}
+
+static void wq71_send_plain_packet() {
+    uint8_t pkt[22];
+    build_plain_cmd_packet(pkt, 1.0f, 4);
+    Udp.queue_packet(pkt, 22);
+    receiveCommands();
+}
+
+static void test_wq71_warm_reset_clears_lookahead_link() {
+    test_group("WQ-071: hilWarmReset() clears the look-ahead link; a 22-byte leg after a 33-byte leg runs the feedback law");
+    reset_test_state();
+    networkUp     = true;
+    driveFfEnable = true;
+    mainState     = 1;
+    g_mock_micros = 100000;
+
+    // Leg 1: a 33-byte look-ahead stream selects FFL-18, and a drive-loop reset puts it in use.
+    for (uint16_t f = 0; f < 5; f++) { g_mock_micros += 20000; wq71_send_la_packet(f); }
+    resetDriveControlState();
+    check(driveFfLa_seen && driveFfLa_laSeen && driveFfLa_count == DRIVE_FF_LA_N,
+          "WQ-071 (setup): the 33-byte stream sets driveFfLa_seen, driveFfLa_laSeen and the count");
+    check(driveFfPathSelected() && driveFfPathLast,
+          "WQ-071 (setup): FFL-18 selected and in use on the 33-byte leg");
+    check((wq71_obs_ff_bits() & 0x0D) == 0x0D,
+          "WQ-071 (setup): ff_bits bits 0, 2, 3 set on the 33-byte leg");
+    // Leave phase-clock state behind, as a running FFL-18 leg does.
+    driveFf_x = 1.5f; driveFf_xInc = DRIVE_FF_X_INC; driveFf_phErr = 0.25f;
+
+    // Run boundary: a latched fault, then the warm reset (its only caller is doState99()).
+    mainState = 2;
+    triggerFault(FAULT_OC_FC, ERR_OC_FC);
+    hilWarmReset();
+    check(mainState == 0, "WQ-071: the warm reset re-enters State 0");
+    check(!driveFfLa_seen && !driveFfLa_laSeen && driveFfLa_count == 0,
+          "WQ-071: the warm reset clears driveFfLa_seen, driveFfLa_laSeen and driveFfLa_count");   // Catches: no clearPiLookAheadLink() in hilWarmReset()
+    check(!driveFfPathSelected(), "WQ-071: after the warm reset FFL-18 is not selected");
+    check(!driveFfPathLast,
+          "WQ-071: driveFfPathLast reads FEEDBACK at once (the clear precedes haltMotorOutput()'s reset)");   // Catches: the clear placed after haltMotorOutput()
+    check(driveFf_x == 0.0f && driveFf_xInc == 0.0f && driveFf_phErr == 0.0f && !driveFf_seeded,
+          "WQ-071: the FFL-18 phase clock and shaper are back at their reset values");
+    check((wq71_obs_ff_bits() & 0x0D) == 0,
+          "WQ-071: ff_bits bits 0, 2, 3 clear in State 0 after the warm reset");
+
+    // Leg 2: a 22-byte-only stream. The link is seen, but no look-ahead: the fw v38 law.
+    mainState = 1;
+    for (int k = 0; k < 5; k++) { g_mock_micros += 20000; wq71_send_plain_packet(); }
+    resetDriveControlState();   // the Idle->Run reset adopts the selected path
+    check(driveFfLa_seen && !driveFfLa_laSeen,
+          "WQ-071: the 22-byte leg sets driveFfLa_seen only (no look-ahead latch)");
+    check(!driveFfPathSelected() && !driveFfPathLast,
+          "WQ-071: the 22-byte leg after the warm reset runs the feedback law (driveFfPathSelected() false)");
+    check((wq71_obs_ff_bits() & 0x01) == 0, "WQ-071: ff_bits bit0 clear on the 22-byte leg");
+    check((wq71_obs_ff_bits() & 0x0C) == 0x04, "WQ-071: ff_bits bit2 set, bit3 clear on the 22-byte leg");
+    // The drive loop on the 22-byte leg stays on the feedback law through Run ticks.
+    mainState  = 2;
+    v_setpoint = 1.0f; v_actual = 0.9f;
+    for (int k = 0; k < 20; k++) {
+        g_mock_micros += DRIVE_CTRL_TS_US; driveTickSeq++;
+        motorControl();
+    }
+    check(!driveFfPathLast, "WQ-071: motorControl() keeps the feedback law on the 22-byte leg");
+
+    // Leg 3: a fresh 33-byte stream after a second warm reset re-enables FFL-18.
+    triggerFault(FAULT_OC_FC, ERR_OC_FC);
+    hilWarmReset();
+    mainState = 1;
+    for (uint16_t f = 100; f < 105; f++) { g_mock_micros += 20000; wq71_send_la_packet(f); }
+    resetDriveControlState();
+    check(driveFfLa_seen && driveFfLa_laSeen && driveFfPathSelected() && driveFfPathLast,
+          "WQ-071: a 33-byte stream after the warm reset re-enables FFL-18");
+    check((wq71_obs_ff_bits() & 0x0D) == 0x0D, "WQ-071: ff_bits bits 0, 2, 3 set again");
+    driveFfEnable = (USE_DRIVE_FEEDFORWARD != 0);
+}
+#endif
+
 #if !BENCH_TEST
 // COR-LOW-3: two causes in ONE real detectFaults() pass (OC_FC is checked first, OV_BATT later):
 // the first wins error_code and the wire, the second reaches the live word only.
@@ -31735,6 +31829,9 @@ int main() {
 #if HIL_SIM
     test_wq59_warm_reset_clears();
     test_wq59_hil_link_loss_latch();
+#endif
+#if HIL_SIM
+    test_wq71_warm_reset_clears_lookahead_link();
 #endif
 #if !BENCH_TEST
     test_wq59_second_cause_same_pass();
