@@ -29,7 +29,7 @@ How to use it:
   owner. Rules in `work-queue-add`, "Field rules".
 
 ```yaml
-next_id: WQ-075
+next_id: WQ-076
 updated: 2026-12-01
 ```
 
@@ -42,6 +42,7 @@ updated: 2026-12-01
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-074 | Share Loop Rate Counter | Count share-loop and main-loop executions so their rate is measurable without SD logging | P1 | S | claimed:round-20261201-1 | — | firmware |
+| WQ-075 | MPC Release Preview | Make the MPC single-source release preview and HOLD state source-aware | P1 | M | queued | — | ems |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | WQ-074 | bench |
@@ -1079,6 +1080,49 @@ leg that drops to 22-byte packets mid-ramp (a new `lookahead-fallback` variant) 
 
 ---
 
+### WQ-075 MPC Release Preview — Make the MPC single-source release preview and HOLD state source-aware
+
+- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** ems · **Env:** any
+- **Added:** 2026-12-01 by orchestration session (D-147 MPC Release Preview Unparked; I-18 MPC Release Preview, parked text from `git show 457afc2:docs/WORK_QUEUE.md` item WQ-031, legacy WORK_QUEUE 0f-2 and 0h-12)
+- **Depends on:** — · **Blocks:** —
+
+**Context.** The MPC planner's `Planner.delivery_table()` mispredicts the delivered share whenever the fw v28 source
+selector holds a single source. On campaign I (`hil_report_20260908_200836`) this was 100 % of the MPC prediction
+residual on ems-ftp75-mpc, ems-ftp75c-mpc and ems-mpc, and 60.75 s of unbilled battery-only time on ems-ftp75-mpc. A
+first fix (a persistent armed-HOLD state seeded by `re_arm_ok`) was implemented and measured in `f6c52a6` (2026-09-09)
+and not shipped: `re_arm_ok` is true at zero decisions on five of six MPC legs, and the in-band extension made
+ems-ftp75c-mpc's Gate-1 mean worse (2.972e-01 to 3.107e-01). The re-diagnosis (`d753237`, overnight decision D-8, lens 2) is that the arm is
+released at stage 0 of every mask because the single-source demand preview (`pre_bt_release` / `pre_fc_release`)
+forecasts a two-source-class total for a cut channel: on ems-ftp75-mpc 188 of 188 masks, preview 0.2426-0.3157 A against
+the 0.2500 A gate, while the shadow's measured filtered total is 0.0908 A. Campaign II (`hil_report_20260909_095715`)
+moved the residual onto FC-selected arms (four FAILs), so the fix must cover both selections. Also open: the 171.4 s
+post-window residual on ftp75c-mpc (347 ms, 17 ms outside `exclude_hold_ms`). `exclude_hold_ms` 330 ms shipped;
+`pred_err_max` 0.30 was not widened.
+
+**Fw v39 evidence (2026-12-01).** WQ-062 Fw39 HIL Campaign: `ems-mpc` (`HIL Results/hil_report_20261130_230538`) FAILs `signal_mpc_share_prediction` with residual 0.3736 / 0.3740 / 0.3578 on three decisions after the FC-only re-arm at 54.3464 s and the in-band step to 0.7625 at 54.6403 s (campaign II 0.3743); the residual is at most 0.0018 from 8 to 40 s and 0.088 to 0.165 on the low-load 0.85 stages from 41.5 to 53.6 s. `ems-ftp75-mpc` (`hil_report_20261130_232631`) peaks 0.4903 on FC-selected arms, and its largest error on a decision with no arm standing is 0.29927 (identical to campaign II): find out whether that one is the same mechanism and say so. The thesis cites this figure (D-147); the plan's quoted open-loop maximum 0.219 is not supported on fw v39 (`docs/HANDOFF_HIL_FW39_20261201.md` section 4.5).
+
+**Scope.**
+- Read `tools/mpc_ems.py:2224` (the release-preview helper with `pre_bt_release`, `pre_fc_release` and `selector_fc`) and
+  `tools/mpc_ems.py:2356` (`delivery_table`).
+- Make the single-source demand preview forecast the survivor's own total for a cut channel, for both selections
+  (BT-only and FC-only), so that the modelled gate crossing matches the shadow's filtered total.
+- Replace `tools/test_mpc_ems.py:4574`
+  (`test_the_armed_hold_is_unreachable_because_the_release_preview_leads_it`), which pins the current defect, with a
+  test that the hold is reachable and released on the modelled gate.
+- Re-run the MPC walks of the registered MPC legs (fw v39 plan: ems-mpc, ems-mpc-det, ems-mpc-single, ems-mpc-cross, ems-ftp75-mpc, ems-ftp75c-mpc) and record the share-prediction residual before and after,
+  including the ftp75c-mpc post-window residual.
+- Out of scope: any band or `pred_err_max` change; the ladder endpoints (Q-10 MPC Ladder Endpoints); firmware.
+
+**Acceptance.**
+- Agent-verifiable: the numpy and stdlib suites pass; the new test fails on the old preview and passes on the new one;
+  the walked share-prediction residual on ems-ftp75-mpc falls with both selections exercised; no tolerance is widened.
+- Owner-verifiable: the HIL re-run of ems-mpc and ems-ftp75-mpc (orchestrator, after the merge) shows the hold residual removed.
+
+**Verification.** Run both Python suites (memory `build-toolchain`); record the before/after residual table per leg in
+the completion entry.
+
+---
+
 ### WQ-074 Share Loop Rate Counter — Count share-loop and main-loop executions so their rate is measurable without SD logging
 
 - **Status:** claimed:round-20261201-1 · **Priority:** P1 · **Size:** S · **Track:** firmware · **Env:** any
@@ -1156,7 +1200,6 @@ promote one with `work-queue-add`):
 - **Phase-Aware Step Settle** (2026-12-01, from WQ-062): `drive-ripple-force-ff` `ripple_step_settle` FAILs because `predict_step()` starts the 1x force ripple at phase 0 (board fly_theta 2.735 rad at the step); make the prediction phase-aware or score a one-revolution-averaged settle (1.256 s).
 - **FTP75S Hash Exclusion** (2026-12-01, from WQ-062): add `FTP75S_` to `CONSTANTS_EXCLUDE_PREFIXES` in `tools/hil_plant_sim.py` so scenario-timing constants do not move `constants_hash` (moved 4749d0ab -> 4d175874 by WQ-067 with no model change).
 - **SD Open Stall Loop Max** (2026-12-01, from WQ-062): the 35 ms Run-log open stall shows as a `board_us` step but not in the frame's `loop_period_max_us`; find out why (firmware observability).
-- **MPC Hold Gap Unpark** (2026-12-01, from WQ-062): ems-mpc (0.374) and ems-ftp75-mpc (0.490) FAIL `signal_mpc_share_prediction` on the planner HOLD gap of I-18 MPC Release Preview; un-parking I-18 needs an owner decision.
 - **Fw40 FC Charging HIL Legs** (2026-11-30, D-141 / D-143): the HIL legs that need FC charging (the fw v40 set in `docs/hil_campaign_plan_fw39.md`, classified by WQ-061) run on fw v40 with `FC_CHARGE_ALLOWED` 1 and the BQ25798 charger. Promote when WQ-043 BQ25798 Charger Firmware lands.
 - **D16 Lever Mass Rewalk** (2026-11-30, from WQ-056): the walked H-20 lever constants `EMS_LEVER_H20_WALK_*` in `tools/sdp_ems_solver.py` re-walk at the as-built mass to L_share 0.5671181 (-60 ppm) and L_chg(0.88) 0.3810448 (+8 ppm), inside their +/- 2 % spread, so they were held; the measured-era charge lever was not re-walked. Promote if the EMS rework needs the levers at ppm precision.
 - **Charger Sim Mass Literal** (2026-11-25, from WQ-051): `hardware/charger_evm_r8/sim/regen_nocut/run.py` hard-codes `M_EFF = 3.5`; align it with the as-built 3.54873559723 kg or record it as an era value when the charger sim is next run.
