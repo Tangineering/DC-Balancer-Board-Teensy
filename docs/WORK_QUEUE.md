@@ -42,8 +42,7 @@ updated: 2026-11-30
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-059 | Latched Fault Telemetry | Send only latched faults to the Pi; keep transient bits on the SD log | P1 | L | queued | — | firmware |
-| WQ-063 | Runaway Detector FF Delay | Keep the encoder runaway detector prompt with FFL-18 in use | P1 | M | claimed:round-20261130-3 | — | firmware |
-| WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | WQ-005, WQ-063 | bench |
+| WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | WQ-005 | bench |
 | WQ-005 | BLG Version 10 | Define and ship the interim BLG v10 record in fw v39 | P1 | L | claimed:round-20261130-3 | — | firmware |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | WQ-005 | bench |
@@ -1213,45 +1212,11 @@ its block B (feedforward off and on).
 
 ---
 
-### WQ-063 Runaway Detector FF Delay — Keep the encoder runaway detector prompt with FFL-18 in use
-
-- **Status:** claimed:round-20261130-3 · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-30 by orchestration session (round-20261130-2, WQ-008 Drive Feedforward Firmware follow-up)
-- **Depends on:** — · **Blocks:** WQ-064
-
-**Context.** The fw v28 rev 2 encoder direction-sense runaway detector (`ENC_DIR_RUNAWAY_*`, about
-`teensy_controller/teensy_controller.ino:3101-3128`) flips the sense when |I| >= 0.5 x `MOTOR_I_CMD_MAX` (6 A) and |v| does
-not fall for a 500-tick window. With FFL-18 in use (fw v39, WQ-008 Drive Feedforward Firmware), an inverted encoder at a
-1.0 m/s command flips at tick 1003 instead of 517 (the fw v38 law, and FFL-18 at 1.2 m/s, both flip at 517): at the end of
-the shaped ramp |I| dips under the gate for 2 ticks and restarts the window; the true speed is about 2.6 m/s at the flip.
-`test/test_main.cpp` `test_wq8_runaway_with_ffl18_at_1p0` pins the delay ("within two windows plus 100 ticks"). The
-detector still fires, but a miswired encoder now runs a window longer, to a higher speed, before it is caught.
-
-**Scope.**
-- Through `orchestrated-feature`: make the runaway window tolerant of a brief dip of |I| under the gate (for example a
-  leaky count or a dip allowance of a few ticks), or gate on a quantity the feedforward does not move (for example the
-  feedback part of the command), so that the FFL-18 case at 1.0 m/s flips within one window plus a small margin; keep
-  every existing detector test (no false flip on a correctly wired encoder, including FFL-18 ramps, braking and the zero
-  cutoff).
-- Re-pin `test_wq8_runaway_with_ffl18_at_1p0` to the new bound (D-136 Test Re-pin Rule); add false-flip cases on FFL-18.
-- Record the change as a fw v39 revision (ledger row 39, `.ino` changelog); `FW_VERSION` stays 39 while fw v39 is not
-  flashed.
-- Out of scope: the feedforward itself (WQ-008, archived); the EEPROM direction-sense record.
-
-**Acceptance.** The four test targets pass with 0 warnings; the FFL-18 inverted case at 1.0 m/s flips within 600 ticks;
-no false flip in any correctly wired FFL-18 or fw v38-law case; the Teensy compile passes in the committed and bench
-configurations (`.claude/skills/orchestrated-feature/PROJECT.md` Checks).
-
-**Verification.** The `test` and `self-review` skills; record the flip ticks of the four cases (fw v38 law / FFL-18,
-1.0 / 1.2 m/s) before and after.
-
----
-
 ### WQ-064 Feedforward Bench Verification — Flash fw v39 and run the FF section 6.6 bench checks
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** bench · **Env:** bench
 - **Added:** 2026-11-30 by orchestration session (round-20261130-2, WQ-008 Drive Feedforward Firmware follow-up)
-- **Depends on:** WQ-005, WQ-063 · **Blocks:** —
+- **Depends on:** WQ-005 · **Blocks:** —
 
 **Context.** WQ-008 Drive Feedforward Firmware shipped FFL-18 as fw v39 (PENDING FLASH); its owner-verifiable half moves
 here. FFL-18 runs only on a Pi link that has sent a valid 33-byte look-ahead frame (`driveFfLa_laSeen`) and outside State

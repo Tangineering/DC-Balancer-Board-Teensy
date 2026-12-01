@@ -35,6 +35,26 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-063 Runaway Detector FF Delay — Keep the encoder runaway detector prompt with FFL-18 in use
+
+- **Closed:** 2026-11-30 · **Outcome:** done-with-deviations
+- **Executed by:** implementer and test writer on Opus (one agent), independent safety and invariants reviewer on Opus, orchestrator merge and verification on Opus · **Round:** round-20261130-3
+- **Commits / PR:** 2ee0a9f (dip-tolerant second window), 6b305e7 (review fixes), merged in aa39a84; design-record note 5ee8aa6 on main
+
+**What was done.** `updateEncoderDirectionSense()` in `teensy_controller/teensy_controller.ino` runs a second, dip-tolerant runaway window beside the unchanged fw v28 rev 2 strict window. A tick that fails only the 6 A current gate neither counts nor resets the dip-tolerant window, up to `ENC_DIR_RUNAWAY_DIP_MAX` = 4 per window; the window still needs 500 counted ticks and the 0.10 m/s growth; a below-gate tick never opens a window. The flip moved into `encDirTakeFlip(vMag, dipWindow)` (strict window first; a flip clears both windows); `encDirDipWindowClear()` runs at every strict-window clear site ('Z', State-98 'Q' exit, HIL_SIM) and in the test reset helpers. The flip line ends with " (dip-tolerant)" when that window fired, and the 'S' dump prints `dipWindow=<counted>+<absorbed>`. Tests: `test_wq8_runaway_with_ffl18_at_1p0` re-pinned (D-136) to a flip within 600 ticks and at most 8 ticks after the fw v38 law; new `test_wq63_dip_allowance_seam`, `test_wq63_strict_window_still_flips`, `test_wq63_lockout_cap_and_braking`, `test_wq63_no_false_flip_closed_loop` (forward, reverse and sign-reversal drives on both laws), `test_wq63_q_exit_clears_windows`. Ledger row 39 and the `.ino` changelog carry a WQ-063 revision block; `docs/fw28_source_selector.md` gained section 12.3.1. `FW_VERSION` stays 39.
+
+**Why.** WQ-008 Drive Feedforward Firmware found that with FFL-18 an inverted encoder at a 1.0 m/s command was caught at tick 1003 instead of 517, because the inertial feedforward drops out at the end of the shaped ramp and |I| dips under the 6 A gate for 2 ticks, which restarted the window; a miswired encoder then ran a window longer, to about 2.6 m/s, before it was caught.
+
+**Deviations.** (1) Two windows instead of one lenient window: the strict window kept as it was guarantees no inversion is caught later than before. (2) Widened bound: a correctly wired vehicle pushed externally against the drive can accumulate a window through up to 4 below-gate ticks per 0.5 s (the drive must still oppose the motion on every tick and the speed must still grow); `test_fw28r2_short_push_never_flips` re-pinned accordingly (5 below-gate ticks between the two pushes). (3) One-line edits outside the runaway block: `reset_test_state()` in `test/test_main.cpp` and `harness_reset()` in `test/encoder_defect_harness.cpp` clear the new window; `printTestStatus()` gained the `dipWindow=` field (review LOW-5).
+
+**Verification.** Flip ticks before -> after: fw v38 law 1.0 m/s 517 -> 517; fw v38 law 1.2 m/s 517 -> 517; FFL-18 1.0 m/s 1003 (true speed 2.606 m/s) -> 519 (1.638 m/s); FFL-18 1.2 m/s 517 -> 517; inverted-wiring fixtures 517, encoder-defect phase scan 957, unchanged. 13 new or re-pinned checks fail against the old detector. Closed-loop no-false-flip runs: worst window 22 of 500. Safety review: no HIGH or MED; five LOW (coverage of the 'Z' / 'Q' / HIL clears, an exact C1 pin, reverse and sign-reversal drives, a stale header sentence, the flip-line tag) all applied in 6b305e7. Orchestrator on main after the merge (scratch binaries, Makefile flags): `run_tests` 5830 passed, 0 failed; `run_tests_bench` 438 passed; `run_tests_hil` 6045 passed; `run_tests_encoder` 51 passed. Agent: Teensy 4.1 compile rc 0, 0 warnings, committed HIL configuration code 333656, bench configuration code 318296. Not run: hardware, the HIL rig (under HIL_SIM the detector only clears its state).
+
+**Follow-ups.** None new. The bench check of the detector belongs to WQ-064 Feedforward Bench Verification.
+
+---
+
+---
+
 ### WQ-008 Drive Feedforward Firmware — Ship the FFL-18 look-ahead feedforward as fw v39
 
 - **Closed:** 2026-11-30 · **Outcome:** done-with-deviations
