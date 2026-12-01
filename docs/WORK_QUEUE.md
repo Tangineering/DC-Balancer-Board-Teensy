@@ -29,7 +29,7 @@ How to use it:
   owner. Rules in `work-queue-add`, "Field rules".
 
 ```yaml
-next_id: WQ-070
+next_id: WQ-071
 updated: 2026-11-30
 ```
 
@@ -43,6 +43,7 @@ updated: 2026-11-30
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-068 | Feedforward Measurement Logging | Log and observe the fw v39 feedforward in Run, on the bench and on HIL | P1 | L | blocked:owner-machine | — | firmware |
 | WQ-069 | Pack Floor HIL Legs | Make soc-depletion arm UV_BATT and keep handoff-sag above the pack floor | P1 | S | claimed:round-20261130-5 | — | hil |
+| WQ-070 | Look-Ahead Grid Sampling | Sample the HIL look-ahead profile on the 20 ms grid and scope the phase-error check | P1 | S | queued | — | hil |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | WQ-068 | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
@@ -1192,6 +1193,50 @@ stays above 7.4 V with the stated margin; soc-depletion arms above 7.8 V and cro
 suite's argv tests and expectation tests are updated (D-136; never widen a tolerance); targeted tool tests pass.
 
 **Verification.** Record the offline trajectories (start OCV, minimum V_batt, crossing time) and the test counts.
+
+---
+
+### WQ-070 Look-Ahead Grid Sampling — Sample the HIL look-ahead profile on the 20 ms grid and scope the phase-error check
+
+- **Status:** queued · **Priority:** P1 · **Size:** S · **Track:** hil · **Env:** any
+- **Added:** 2026-11-30 by orchestration session (round-20261130-5; WQ-062 Fw39 HIL Campaign Block A, `lookahead-fallback` analysis, report `HIL Results/hil_report_20261130_223358`)
+- **Depends on:** — · **Blocks:** —
+
+**Context.** On the first fw v39 HIL Block A (firmware `c24e4ca`), `lookahead-fallback` FAILed two checks, with no board
+defect:
+- `la_faulted_ramp_smooth` 1.1099 A against 0.50 A is a SIMULATOR ARTEFACT. The HIL `PiCommander` (`tools/hil_plant_sim.py`)
+  builds each 33-byte look-ahead frame from `piecewise(v_profile, t)` at its jittered host send time, with the look-ahead
+  at t+20 / t+40 ms, so successive frames disagree by about 0.01 m/s per 20 ms on a 0.5 m/s^2 ramp. FFL-18 (a_ref = the
+  discrete slope, TAU_REF = Ts) turns each disagreement into a one-tick pulse of about delta x M_EFF / (K_F x Ts), about
+  2354 A per m/s (frame 274: 0.94 A predicted, 1.09 A measured). `exact-tick` (1.2197 A, 34 changes over 0.5 A) and
+  `purge-dip` (0.8054 A) show it too; `share-step`'s grid-exact timeline ramp shows 0.0054 A. The real Pi sends grid-exact
+  50 Hz table values (thesis D-547).
+- `fw39_ff_phase_error` 1.0975 against 0.5 frame is a SCORING SCOPE defect. All 180 violations fall inside the leg's
+  22-byte fallback window (12.0011-15.9619 s); outside it 665 frames score max 0.467. In the fallback window a dropped
+  22-byte packet is invisible (no frame index), so the next one counts as d = 1 with ph about -1. The `x_max < X_HOLD`
+  criterion fails on 2 rows at a 41-42 ms drop gap (d = 2 arrivals).
+The FF-on Block B legs (thesis feedforward results) would carry the same pulses, so Block B waits for this fix.
+
+**Scope.**
+- In look-ahead mode, the `PiCommander` samples the speed profile at the frame's deadline-grid time j x 20 ms and at
+  (j+1) x 20 / (j+2) x 20 ms, not at the jittered send time; the frame index stays j. Apply it to every look-ahead source
+  (EMS `v_profile`, `pi_timeline` ramps, `pi_lookahead` legs). Leave the 22-byte stream's content unchanged (its timing is
+  already on the grid since WQ-066). Re-pin under D-136 any captured look-ahead digest that moves (`tools/test_hil_lookahead.py`,
+  `tools/test_wq068.py` `CAPTURED_STREAMS`), and prove the 22-byte digests do NOT move.
+- `fw39_ff_phase_error` (`tools/run_hil_suite.py`, `_judge_fw39_scored` / `_scan_obs_tail`): score only frames received
+  while the board is on the 33-byte path (exclude the scenario's declared 22-byte fallback windows and frames whose
+  `ff_bits` show the fallback path); score the `x < X_HOLD` criterion away from d = 2 arrivals; where a leg delays frames
+  on purpose, derive its late-frame bound as late_ms / 20 + 0.1 frame and keep D-623's 0.5 frame everywhere else. Keep
+  `la_faulted_ramp_smooth`'s 0.50 A bound.
+- Optional if small: `share_step_drive_held` uses a minimum-based floor instead of the peak.
+- Out of scope: firmware; the 22-byte stream; WQ-069's legs (soc-depletion, handoff-sag, fw26-clamp-sweep).
+
+**Acceptance.** An offline look-ahead run of `lookahead-fallback` and `exact-tick` shows successive frames agreeing to
+the grid (frame-to-frame setpoint differences equal the profile's grid differences); the re-scored Block A CSVs
+(`hil_report_20261130_223358`) give `fw39_ff_phase_error` PASS on `lookahead-fallback` with the fallback window excluded;
+targeted tests pass; D-136 re-pins name old and new values.
+
+**Verification.** Record the offline frame check, the re-scored values, and the test counts.
 
 ---
 
