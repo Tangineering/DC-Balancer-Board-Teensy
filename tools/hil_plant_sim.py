@@ -10582,11 +10582,13 @@ SCENARIOS = {
         "description": "sustained battery-heavy load: V_batt walks DOWN the OCV "
                        "curve toward LIMIT_V_BATT_MIN — the honest UV_BATT path",
         # 120 s is the STANDALONE default and does NOT reach the UV floor from the
-        # default --soc0 0.7. run_hil_suite.py overrides both: --soc0 0.20 and
-        # --duration 400 (re-derived 2026-08-30 — the pack-side coulomb current is
-        # ~6.19 A, not the 2.2 A bus-side load, and the UV_BATT latch forecloses
-        # the run at soc ~= 0.113). Run it standalone with those two flags to
-        # reproduce a suite run.
+        # default --soc0 0.7. run_hil_suite.py overrides both (WQ-069, fw v30 armed
+        # leaky dwell): --soc0 0.82 (SOC_DEPLETION_SOC0, resting OCV ~8.0 V, above the
+        # 7.8 V arm threshold) and --duration 300 (SOC_DEPLETION_DURATION_S); the
+        # predicted 7.4 V crossing is ~238 s and the UV_BATT latch ~239 s. The
+        # pre-WQ-069 --soc0 0.20 / 400 s started below the arm threshold and never
+        # latched on fw v30+. Run it standalone with those two flags to reproduce a
+        # suite run.
         "electrical": "any", "duration_s": 120.0,
         "pi_timeline": [
             (0.5,  {"mode_cmd": MODE_SAFE}),
@@ -12783,8 +12785,9 @@ FW26_CLAMP_SWEEP_REGION_S = 6.0
 # the longer rail with 39 % margin.
 #
 # THE BRIDGE IS UNSCORED, and is inside every check window's own inset: the
-# expectation builder insets each region window by `_FW26_SWEEP_SETTLE_S` = 2.5 s
-# from the region start, so the bridge ends 1.0 s before the first scored sample.
+# expectation builder insets each region window by `_FW26_SWEEP_SETTLE_S` = 4.0 s
+# (WQ-069; 2.5 s before it) from the region start, so the bridge ends 2.5 s before
+# the first scored sample.
 # `run_hil_suite.py` asserts that relation at import.
 #
 # WALKED PEAKS, reconstructed with the EMA lag and the drive rail
