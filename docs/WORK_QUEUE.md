@@ -29,7 +29,7 @@ How to use it:
   owner. Rules in `work-queue-add`, "Field rules".
 
 ```yaml
-next_id: WQ-076
+next_id: WQ-078
 updated: 2026-12-01
 ```
 
@@ -42,6 +42,8 @@ updated: 2026-12-01
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-075 | MPC Release Preview | Make the MPC single-source release preview and HOLD state source-aware | P1 | M | claimed:round-20261201-1 | — | ems |
+| WQ-076 | Laptop Pi Emulator | Let the bench laptop stand in for the Pi with fixed profiles, one launcher and the exact Pi wire behaviour | P1 | L | queued | — | tooling |
+| WQ-077 | Laptop Live EMS | Run the Pi's EMS and ROS 2 nodes live on the bench laptop | P1 | L | queued | WQ-076 | tooling |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
@@ -1034,6 +1036,110 @@ configurations; the 22-byte-only and 33-byte-only streams of the existing tests 
 leg that drops to 22-byte packets mid-ramp (a new `lookahead-fallback` variant) shows no OC fault and no a_ref swing.
 
 **Verification.** Test counts, compile sizes; the HIL leg's `ff_bits` and motor-current trace.
+
+---
+
+### WQ-076 Laptop Pi Emulator — Let the bench laptop stand in for the Pi with fixed profiles, one launcher and the exact Pi wire behaviour
+
+- **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** tooling · **Env:** any (build), owner-machine (laptop validation)
+- **Added:** 2026-12-01 by orchestration session (Ricky, side chat 2026-12-01: "We should set up capability to allow my laptop to emulate the Pi as exactly as possible ... take into account my workflow on the laptop, how I will set it up and trigger actions. Make it as easy as possible for me"; then "Let's build the fixed profiles first so I can start testing, and then once I have the executables start developing the live EMS and ROS 2 functionality immediately. The laptop has Python, but I'm not sure what version." Relayed to the orchestration session as items A and B; A starts as soon as the round allows.)
+- **Depends on:** — · **Blocks:** WQ-077
+
+**Context.** fw v39 runs FFL-18 only on a Pi link that has sent a valid 33-byte look-ahead packet, and never in State 98
+(`driveFfPathSelected()`, `teensy_controller/teensy_controller.ino:14744`; `docs/drive_ff_prototype.md` sections 10.4-10.5).
+Run (State 2) is entered only by a Pi command. Without the Pi the bench cannot reach Run or FFL-18, so WQ-064 Feedforward
+Bench Verification and the Run half of WQ-049 Loop Period Measurement cannot run. The only 33-byte sender is `PiCommander`
+in `tools/hil_plant_sim.py` (class at line 3681; 20 ms grid since WQ-066 and WQ-070). The Teensy sends telemetry v4 (58 B)
+to a fixed 192.168.1.100:5000 (`pi_ip`, `pi_port`, `.ino:4947-4948`), listens on 192.168.1.50:5001 (`local_port` 4949,
+`Ethernet.begin()` near 8025), and has a 500 ms Pi watchdog (`PI_TIMEOUT_MS`, `.ino:5450`). The 33-byte layout is PLAN.md
+section 6b-WQ-052 (line 604). Ricky's bench laptop runs Windows, flashes the bench Teensy with the Arduino IDE, has MSYS2
+g++, and has Python of an unknown version.
+
+**Scope.**
+- Wire behaviour, emulated exactly:
+  - send the 22-byte and 33-byte command packets and receive telemetry v4;
+  - reuse the HIL encoder: factor `PiCommander` into a shared module that `hil_plant_sim.py` and the emulator both import,
+    never a second copy; a test pins byte-identity for the same profile;
+  - match the deployed Pi bridge's 20 ms send cadence, its `mode_cmd` sequence for Idle -> Run -> Finish -> stop, and its
+    safety reactions: S-11 (SAFE on any `fault_flags` bit, latched-only since D-142) and the telemetry-loss reaction;
+  - read those behaviours from `references/FCHEV_Signal_Table_2026-11-30B.xlsx` and the Pi packages under
+    `references/EMS/` (`Pi_2026-11-03/`, and `Pi_2026-11-05/` for the newest bridge node; read-only, D-102); the signal
+    table wins where the two disagree (D-140); mark anything unpinned `TODO(verify: Pi bridge)`;
+  - send a valid 33-byte frame before the Run request (WQ-008).
+- Fixed profiles only:
+  - the drive cycles in `references/drive_cycles/` and the HIL leg profiles, with a share-setpoint profile and
+    `charge_goal` 0;
+  - look-ahead on or off;
+  - the WQ-064 variants: `drop_every` N, delayed frames, and the 22-byte 2.0 -> 1.2 m/s step;
+  - the share command clamped inside (0.15, 0.85) unless an explicit bench override is passed (fw v30 operating rule).
+- Packaging (the laptop's Python version is unknown):
+  - primary: a self-contained Windows executable built with PyInstaller (precedent: `tools/benchlog_analysis/build_exe.ps1`);
+  - fallback: the same code runs as a stdlib-only script on Python 3.8 or newer, tested on 3.8 and on the current version;
+  - the executable and the setup script go in one folder that Ricky copies to the laptop, or a release zip.
+- One-time laptop setup: one script, run once as administrator, that sets the Ethernet adapter to the static address
+  192.168.1.100/24, adds a Windows Firewall rule for UDP 5000 inbound, reports the laptop's Python version if present,
+  self-tests the executable, and prints PASS or FAIL for each step. A one-page STE checklist in
+  `docs/LAPTOP_PI_EMULATOR.md`, including "Connect the Ethernet cable before you power the board" (a `USE_ETHERNET 1` build
+  hangs at `Ethernet.begin()` with no link).
+- Per-session workflow:
+  - one desktop launcher opens a preflight screen that checks the Ethernet link, telemetry arriving at 50 Hz, the firmware
+    version and build flags from the Teensy USB banner (so a wrong flash shows before any run), and V_batt against a 7.6 V
+    stop margin (the pack does not charge on this bench);
+  - pick a run from a numbered menu (cycle, look-ahead mode, share profile), then press one key to start;
+  - the space bar or Esc stops the run at any time: it sends the stop command and `v_sp` 0; exit always leaves the board in
+    Idle at 0 A;
+  - a live line shows speed, motor current, share, state, faults, and the packet rate against 20 +/- 0.2 ms (FF section
+    7.3.3).
+- Logging and correlation:
+  - each run writes one folder: the sent command stream, the received telemetry, and a sidecar with the run tag, profile,
+    firmware banner and laptop clock;
+  - with the Teensy USB port connected, the emulator arms the Run log (`L` in Idle) and records the `RLnnnn.BLG` name, so the
+    folder and the card file correlate both ways (as `tools/hil_sd_log.py` does);
+  - an option sends the WQ-074 `#` key during the run and records its rate lines.
+- Out of scope: live EMS and ROS 2 (WQ-077 Laptop Live EMS); firmware changes (the bench `USE_ETHERNET 1` build is a flags
+  commit per the flags-as-flashed rule); Pi-side software.
+
+**Acceptance.**
+- Agent-verifiable: byte-identity of the emulator stream against `PiCommander` on three profiles, plus the checksum and
+  length; run-entry ordering (a 33-byte frame before the Run request); stop on Esc, on exit and on a latched
+  `fault_flags`; a loopback run against a fake Teensy on localhost; the fallback script passes its tests on Python 3.8; the
+  executable runs its self-test on a Windows account with no Python; the `HIL_SIM 0` + `USE_ETHERNET 1` + `BENCH_TEST 1`
+  Teensy compile has 0 warnings; the existing HIL tools suites still pass with the shared module.
+- Owner-verifiable: the setup script reports PASS on every step on the laptop; one bench Run reaches State 2 with `ff_bits`
+  bit0 set, passes the packet-rate check, and stops on the space bar; the run folder and its BLG correlate.
+
+**Verification.** Test counts, the self-test output, the build and zip paths; then the owner's first run folder and BLG name.
+
+---
+
+### WQ-077 Laptop Live EMS — Run the Pi's EMS and ROS 2 nodes live on the bench laptop
+
+- **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** tooling · **Env:** any (build), owner-machine (laptop validation)
+- **Added:** 2026-12-01 by orchestration session (Ricky, side chat 2026-12-01: "We should set up capability to allow my laptop to emulate the Pi as exactly as possible ... take into account my workflow on the laptop, how I will set it up and trigger actions. Make it as easy as possible for me"; then "Let's build the fixed profiles first so I can start testing, and then once I have the executables start developing the live EMS and ROS 2 functionality immediately. The laptop has Python, but I'm not sure what version." B starts as soon as WQ-076's executable is archived, without a separate go-ahead.)
+- **Depends on:** WQ-076 · **Blocks:** —
+
+**Context.** WQ-076 Laptop Pi Emulator replaces the Pi's wire behaviour with fixed profiles. The deployed Pi also runs ROS 2
+nodes: the bridge with EKF SoC (2026-10-31A), the EMS strategies, and rosbag recording (`references/EMS/Pi_2026-11-03/`,
+newest bridge node in `references/EMS/Pi_2026-11-05/`; bags in `logs/rosbags/`). Ricky wants the laptop to run these live,
+so bench sessions exercise the real EMS loop without the Pi.
+
+**Scope.**
+- Choose the route first and record it as a `Claude (proposed)` decision row (number from `wq.py next`). Candidates: ROS 2
+  on Windows (native or WSL2); a Docker image of the Pi package; a ROS-free port of the bridge and the EMS nodes onto
+  WQ-076's wire layer. Criteria: fidelity to the Pi software (same node code where possible), how easy it is for Ricky to
+  set up and launch, and whether rosbag-compatible logs are possible so `tools/rosbag_analysis/` reads laptop runs
+  unchanged.
+- Run the Pi package from `references/EMS/` (a working copy; the reference copy stays untouched, D-102) against the bench
+  Teensy, through WQ-076's network setup, launcher, preflight, stop path and correlation.
+- Add the live EMS strategies as menu entries beside WQ-076's fixed profiles.
+- Out of scope: changes to the Pi's own software; firmware changes.
+
+**Acceptance.**
+- Agent-verifiable: the chosen route runs the bridge and one EMS strategy against the WQ-076 fake Teensy; the logs open in
+  `tools/rosbag_analysis/`.
+- Owner-verifiable: one bench Run on the laptop under a live EMS strategy, stopped cleanly, with its log and BLG correlated.
+
+**Verification.** The route decision row, the test counts, and the owner's first live-EMS run folder.
 
 ---
 
