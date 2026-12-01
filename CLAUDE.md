@@ -898,6 +898,18 @@ ledgers under `HIL Results/hil_report_20261130_*` / `_20261201_*` and `HIL Resul
   the same on its own snapshot; `shareExecCount` counts `powerBalance()` fires, not gate calls. The share gate is
   `rateLimitDue()` (fires on the first pass after 1000 us), so on the vehicle's ~1136 us pass it runs once per pass
   (~880 Hz); on HIL (~3 us pass) the HL card logs give 999.0 / 998.8 Hz. The logging-off vehicle rate is WQ-049.
+- **Campaign finished 2026-12-01 (HIL Teensy on main `720fd49`+: WQ-071/074/078).** WQ-003: FFL-18 on ems-y-b30-v1
+  RMS 0.043317 -> 0.036778 m/s, pi-silence step overshoot 12.55 -> 1.22 % (`hil_report_20261201_093332`;
+  `docs/drive_ff_prototype.md` section 11). WQ-075 MPC Release Preview (D-147): all five MPC legs PASS
+  (`hil_report_20261201_105557`), `signal_mpc_share_prediction` peaks ems-mpc 0.1580, ems-ftp75-mpc 0.1901, -cross
+  0.1394, -det 0.0418, -single 0.0328 (were 0.3740 / 0.4903 FAIL); the walk predicts ems-mpc 0.1581. The MPC shadow
+  re-arms its battery-only start on the board's State 1 -> 2 edge (it disarmed on a State-1 power-up transient).
+- **Laptop Pi emulator (WQ-076, agent half merged; owner half open):** `tools/pi_command.py` is the one Pi command
+  encoder (PiCommander and the 22/33-byte packers), imported by `tools/hil_plant_sim.py` and `tools/pi_emulator/`; never
+  re-copy it. Bench runs without the Pi: `docs/LAPTOP_PI_EMULATOR.md`; build with `tools/pi_emulator/build_exe.ps1`;
+  regenerate `tools/pi_emulator/data/hil_profiles.json` with `export_hil_profiles.py` when a hold-5050 or share-step HIL
+  leg changes (a test fails until you do). The emulator checks the flashed build through the WQ-078 `[BUILD]` line,
+  printed first in the State-1 `?` reply.
 - **fw v29 share-span fix validated on the board:** ems-ftp75-sdp 0 FC_BUS falls in [205, 295] s (campaign II 69,
   78 whole-run); the controller parks on DROOP_R_MIN (delivered FC share 0.1741). This closes the fw v29 "board
   validation = the next campaign's ems-ftp75-sdp" note and is thesis W7's FC cut count.
