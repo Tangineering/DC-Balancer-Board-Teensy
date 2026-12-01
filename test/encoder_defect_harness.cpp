@@ -212,6 +212,7 @@ static void harness_reset() {
     encDirRunawayMagRef  = 0.0f;
     encDirRunawayMagOpen = 0.0f;
     encDirLockoutMs      = 0;
+    encDirDipWindowClear();   // WQ-063: the dip-tolerant runaway window, at its boot value
     resetControlRateLimiters();
     velocityChainCalibratedFlag = true;
 

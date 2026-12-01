@@ -34,6 +34,19 @@
  *   prints it as the v39 USE_DRIVE_FEEDFORWARD 0 variant). No wire, BLG
  *   layout or HIL-frame change (telemetry v4 / 58 B, command protocol 2). BLG v10 fields: WQ-005.
  *   Records: docs/firmware-versions.md row 39, docs/drive_ff_prototype.md (WQ-008 block).
+ * fw v39 REV (WQ-063 Runaway Detector FF Delay, 2026-11-30; FW_VERSION stays 39, D-131) - A
+ *   DIP-TOLERANT SECOND RUNAWAY WINDOW. With FFL-18 in use at a 1.0 m/s cruise the inertial
+ *   feedforward drops out at the end of the shaped ramp and the command dips under the 6 A gate for
+ *   one drive frame (4.863 A, 2 ticks), which restarted the fw v28 rev 2 window: an inverted
+ *   encoder flipped at tick 1003 (true speed ~2.6 m/s) instead of 517. updateEncoderDirectionSense()
+ *   now runs a second window (encDirDip*) beside the unchanged strict one: a tick that fails ONLY
+ *   the current gate (still opposing, out of the deadband, within ENC_DIR_RUNAWAY_MAG_TOL of the
+ *   peak) is absorbed without counting, up to ENC_DIR_RUNAWAY_DIP_MAX = 4 per window. Either window
+ *   completing with the growth flips through one shared path (encDirTakeFlip()); a flip clears
+ *   both. Flip ticks, fw v38 law / FFL-18 at 1.0 / 1.2 m/s: 517 / 517 / 1003 / 517 before, 517 /
+ *   517 / 519 / 517 after. The strict window still flips on its own, so no inversion is caught
+ *   later; the external-push false-positive bound widens by at most 4 sub-gate ticks per window.
+ *   No wire, BLG, HIL-frame or 'S' dump change (window= still reports the strict count).
  *
  * DRIVE REFERENCE FEEDFORWARD PROTOTYPE (2026-11-23, branch claude/drive-ff on fw v38; NOT A
  *   VERSION, default OFF). USE_DRIVE_FEEDFORWARD 1 adds a reference shaper (rate limit 2.0 m/s^2,
@@ -3126,6 +3139,21 @@ constexpr float ENC_SLOT_PITCH_M = (TWO_PI_F * FLYWHEEL_RADIUS_M) / ENCODER_SLOT
 // because an inversion accelerates through 0.30 m/s from standstill on every run start, so the
 // growth window exists on every normal start of every run.
 #define ENC_DIR_RUNAWAY_GROWTH_MIN 0.10f  // m/s
+// WQ-063 (fw v39 revision): the DIP-TOLERANT second window. With FFL-18 in use the shaped
+// reference ends its ramp inside the first detection window; the inertial feedforward then drops
+// out, and because the Hanus state was conditioned against the rail WITH that feedforward in the
+// sum, the command dips under the 6 A gate for one drive frame (measured: 4.863 A for 2 loop ticks
+// at a 1.0 m/s cruise, test_wq8_runaway_with_ffl18_at_1p0) before the feedback recovers it. The
+// strict window restarts on that dip, so an inverted encoder was caught one window later (tick
+// 1003 instead of 517, true speed ~2.6 m/s). A second window now runs BESIDE the strict one with
+// every strict condition except one relaxation: a tick that fails ONLY the current gate (the
+// command still opposes the velocity, |v| is still out of the deadband and still within
+// ENC_DIR_RUNAWAY_MAG_TOL of the window's peak) neither counts nor resets, up to this many such
+// ticks per window; the next one resets it. The window still needs ENC_DIR_RUNAWAY_TICKS counted
+// ticks at or above the gate and the same growth, so it spans at most 504 ticks. 4 ticks = two
+// 2000 us drive frames on the 1 ms loop, twice the measured dip. The strict window is UNCHANGED
+// and still flips on its own, so no inversion is caught later than before this revision.
+#define ENC_DIR_RUNAWAY_DIP_MAX    4u     // sub-gate ticks tolerated per dip-tolerant window
 // Post-flip lockout. 5 s with no second flip possible: long against the drive loop's settling
 // and against the 0.5 s detection window, so the corrected loop is fully settled before the
 // detector can arm again. UPDATED fw v37: the drive law now crosses over at 6.55 rad/s and its
@@ -4381,6 +4409,19 @@ uint16_t encDirRunawayTicks  = 0;     // consecutive qualifying ticks in the cur
 float    encDirRunawayMagRef = 0.0f;  // ratcheted max |v_actual| within the window
 float    encDirRunawayMagOpen= 0.0f;  // |v_actual| when the window opened (growth test, F3)
 uint32_t encDirLockoutMs     = 0;     // millis() deadline of the post-flip lockout (0 = none)
+// WQ-063: the dip-tolerant second window (see ENC_DIR_RUNAWAY_DIP_MAX). Same fields as the strict
+// window plus the count of sub-gate ticks it has absorbed. Transient detector state: cleared
+// wherever the strict window is cleared, through encDirDipWindowClear().
+uint16_t encDirDipTicks      = 0;     // counted (at-or-above-gate) qualifying ticks in the window
+float    encDirDipMagRef     = 0.0f;  // ratcheted max |v_actual| within the window
+float    encDirDipMagOpen    = 0.0f;  // |v_actual| when the window opened (growth test)
+uint8_t  encDirDipMisses     = 0;     // sub-gate ticks absorbed by this window (<= DIP_MAX)
+void encDirDipWindowClear() {
+    encDirDipTicks   = 0;
+    encDirDipMagRef  = 0.0f;
+    encDirDipMagOpen = 0.0f;
+    encDirDipMisses  = 0;
+}
 
 // fw v28 rev 4: the DEFERRED-COMMIT request. The flip site no longer writes the EEPROM itself; it
 // raises this flag and encDirCommitTick() performs the write from loop(), on a LATER iteration,
@@ -4492,6 +4533,7 @@ void encDirClearStoredRecord() {
     encDirRunawayTicks   = 0;
     encDirRunawayMagRef  = 0.0f;
     encDirRunawayMagOpen = 0.0f;
+    encDirDipWindowClear();          // WQ-063: the dip-tolerant window is cleared with the strict one
     // fw v28 rev 4: a deliberate operator clear also CANCELS an outstanding deferred commit.
     // Without this, a flip taken a few ticks before the 'Z' key would still land on the card
     // afterwards and silently re-store the sign the operator just erased — the clear would appear
@@ -9701,6 +9743,7 @@ void doState98() {
                 encDirRunawayTicks      = 0;
                 encDirRunawayMagRef     = 0.0f;
                 encDirRunawayMagOpen    = 0.0f;
+                encDirDipWindowClear();             // WQ-063: and the dip-tolerant window
                 vescWatchActive         = false;   // stop the blocking poll from running outside State 98
                 pendingInput            = PEND_NONE;   // also drops a half-typed trapezoid line
                 inputBufIdx             = 0;
@@ -17537,73 +17580,32 @@ void updateWheelSpeed() {
 // change nothing but would still print and move the 'S' dump. The function keeps its symbol in
 // every build so callers and tests link identically; under HIL_SIM it clears the window and
 // returns.
+//
+// WQ-063 (fw v39 revision): TWO WINDOWS, ONE FLIP PATH. The strict window above (conditions 0-6)
+// is unchanged, field for field and tick for tick. Beside it runs the DIP-TOLERANT window
+// (encDirDip*), which applies the same conditions 0, 1, 2, 4, 5 and 6 but treats condition 3 (the
+// current gate) leniently: a tick that fails ONLY condition 3 is ABSORBED - it is not counted, it
+// does not move the window's peak or opening magnitude, and it does not reset the window - up to
+// ENC_DIR_RUNAWAY_DIP_MAX absorbed ticks per window; the next one resets the window. A sub-gate
+// tick never OPENS a window, and an absorbed tick must still satisfy conditions 0, 1, 2 and 4, so
+// the command must still OPPOSE the velocity and |v| must not have fallen. Either window
+// completing with the growth takes the flip through the one shared path (lockout, cap, sign,
+// v_actual negation, drive reset, print, deferred store); a flip clears BOTH windows.
+// SAFETY ARGUMENT. Earlier: the strict window is computed exactly as before and can still flip on
+// its own, so an inversion is never caught later than before; the dip window can only add an
+// earlier completion. No new false flip class: every condition that rejects a correctly wired
+// vehicle (condition 1 for forward drive, condition 4 for braking and coast-down, condition 6 for
+// a held speed, condition 0 for manual current) applies to the dip window on every tick, absorbed
+// ticks included. The one widened bound is the external push: it may now let the drive fall under
+// 6 A for up to ENC_DIR_RUNAWAY_DIP_MAX ticks inside its 0.5 s, as long as the drive still opposes
+// it throughout.
 // ─────────────────────────────────────────────────────────────────────────────
-void updateEncoderDirectionSense() {
-#if HIL_SIM
-    encDirRunawayTicks   = 0;
-    encDirRunawayMagRef  = 0.0f;
-    encDirRunawayMagOpen = 0.0f;
-    return;
-#else
-    float vMag = fabsf(v_actual);
-    float iMag = fabsf(current);
-
-    bool qualifies = encVelHaveValid &&
-                     // fw v28 rev 2 review F4: the detector's PREMISE is a closed velocity loop
-                     // whose measurement feeds the command it is being compared against. In the
-                     // State-98 'A' manual-current mode there is no velocity loop at all: the
-                     // operator sets `current` by hand and the encoder reading does not influence
-                     // it, so "the command opposes the velocity" carries no information about the
-                     // decoder's sense. Driving the wheel backwards at a hand-set 12 A is a
-                     // FALSE POSITIVE BY CONSTRUCTION and is excluded here. MOTOR_TEST_VELOCITY
-                     // and MOTOR_TEST_OFF (production State 2 and the 'D'/'Y' profiles, which run
-                     // motorControlGated()) are all closed-loop and remain in scope.
-                     manualMotorMode != MOTOR_TEST_CURRENT &&
-                     vMag >= ENC_DIR_RUNAWAY_V_MIN &&
-                     iMag >= ENC_DIR_RUNAWAY_I_FRAC * MOTOR_I_CMD_MAX &&
-                     ((current > 0.0f && v_actual < 0.0f) ||
-                      (current < 0.0f && v_actual > 0.0f));
-
-    if (qualifies && encDirRunawayTicks > 0) {
-        // Condition 4, evaluated against the window's ratcheted maximum rather than against the
-        // previous tick: a per-tick comparison would be broken by the estimator's single-pitch
-        // variance, while a running maximum plus a tolerance tracks the ENVELOPE of the magnitude.
-        if (vMag < encDirRunawayMagRef - ENC_DIR_RUNAWAY_MAG_TOL) qualifies = false;
-    }
-
-    if (!qualifies) {
-        encDirRunawayTicks   = 0;
-        encDirRunawayMagRef  = 0.0f;
-        encDirRunawayMagOpen = 0.0f;
-        return;
-    }
-
-    if (encDirRunawayTicks == 0) {
-        encDirRunawayMagRef  = vMag;
-        encDirRunawayMagOpen = vMag;       // growth reference (F3), frozen for the window
-    } else if (vMag > encDirRunawayMagRef) {
-        encDirRunawayMagRef = vMag;
-    }
-    if (encDirRunawayTicks < 0xFFFFu) encDirRunawayTicks++;
-
-    if (encDirRunawayTicks < ENC_DIR_RUNAWAY_TICKS) return;
-
-    // Window complete. Reset it whatever happens next, so a lockout, the cap or a failed growth
-    // test cannot leave a full counter armed to re-fire on the first tick afterwards.
-    float magOpen = encDirRunawayMagOpen;
-    float magRef  = encDirRunawayMagRef;
-    encDirRunawayTicks   = 0;
-    encDirRunawayMagRef  = 0.0f;
-    encDirRunawayMagOpen = 0.0f;
-
-    // Condition 6 (fw v28 rev 2 review F3): the magnitude must have GROWN across the window, not
-    // merely held. A constant |v| against the rail is what a correctly wired vehicle on an incline
-    // or a dyno looks like; an inverted encoder at the rail grows |v| by ~2.4 m/s over these
-    // 500 ticks. A window that completes without the growth simply RESETS - no flip, silently, so
-    // a sustained stall costs one restarted window per 0.5 s and nothing else.
-    if (magRef < magOpen + ENC_DIR_RUNAWAY_GROWTH_MIN) return;
-
-    if (encDirLockoutMs != 0 && (int32_t)(millis() - encDirLockoutMs) < 0) return;   // locked out
+// The flip action, shared by both windows. Returns true when the sign was flipped. Called only on
+// a completed window whose growth test passed; the lockout and the cap are tested here, in the
+// same order as fw v28 rev 2.
+#if !HIL_SIM
+static bool encDirTakeFlip(float vMag) {
+    if (encDirLockoutMs != 0 && (int32_t)(millis() - encDirLockoutMs) < 0) return false;   // locked out
     encDirLockoutMs = millis() + ENC_DIR_FLIP_LOCKOUT_MS;
     if (encDirLockoutMs == 0) encDirLockoutMs = 1;   // 0 is the "no lockout" sentinel
 
@@ -17611,7 +17613,7 @@ void updateEncoderDirectionSense() {
         Serial.print("ENC DIR RUNAWAY: cap of ");
         Serial.print((unsigned)ENC_DIR_FLIP_MAX);
         Serial.println(" flips reached this boot - sign held, check the encoder wiring and mount");
-        return;
+        return false;
     }
 
     encDirSign = (int8_t)-encDirSign;
@@ -17655,6 +17657,129 @@ void updateEncoderDirectionSense() {
     // (TODO(verify: PJRC)). Raising a flag costs one store; the deferred-I/O discipline is the SD
     // logger's. See encDirCommitTick() and docs/fw28_source_selector.md Revision 4.
     encDirStorePending = true;
+    // WQ-063: a flip ends both windows. The completing window is already cleared; the other may
+    // hold a partial count earned under the OLD sign, which must not carry into the corrected one.
+    encDirRunawayTicks   = 0;
+    encDirRunawayMagRef  = 0.0f;
+    encDirRunawayMagOpen = 0.0f;
+    encDirDipWindowClear();
+    return true;
+}
+#endif
+
+void updateEncoderDirectionSense() {
+#if HIL_SIM
+    encDirRunawayTicks   = 0;
+    encDirRunawayMagRef  = 0.0f;
+    encDirRunawayMagOpen = 0.0f;
+    encDirDipWindowClear();          // WQ-063
+    return;
+#else
+    float vMag = fabsf(v_actual);
+    float iMag = fabsf(current);
+
+    // WQ-063: conditions 0, 1 and 2 (everything but the current gate and the envelope), shared by
+    // both windows, and condition 3 on its own.
+    const bool base = encVelHaveValid &&
+                     manualMotorMode != MOTOR_TEST_CURRENT &&   // condition 0 (review F4; see below)
+                     vMag >= ENC_DIR_RUNAWAY_V_MIN &&
+                     ((current > 0.0f && v_actual < 0.0f) ||
+                      (current < 0.0f && v_actual > 0.0f));
+    const bool gateOk = iMag >= ENC_DIR_RUNAWAY_I_FRAC * MOTOR_I_CMD_MAX;
+
+    // ── The dip-tolerant window (WQ-063). Its state is advanced here; whether it flips is decided
+    //    below, AFTER the strict window has had its own attempt on this tick. ────────────────────
+    bool dipComplete = false;
+    float dipOpen = 0.0f, dipRef = 0.0f;
+    {
+        bool ok = base;
+        if (ok && encDirDipTicks > 0 && vMag < encDirDipMagRef - ENC_DIR_RUNAWAY_MAG_TOL) ok = false;   // condition 4
+        if (!ok || (!gateOk && encDirDipTicks == 0)) {
+            encDirDipWindowClear();                     // any strict miss, or a sub-gate tick with no window open
+        } else if (!gateOk) {
+            if (encDirDipMisses >= ENC_DIR_RUNAWAY_DIP_MAX) encDirDipWindowClear();   // allowance spent
+            else encDirDipMisses++;                     // absorbed: not counted, envelope untouched
+        } else {
+            if (encDirDipTicks == 0) {
+                encDirDipMagRef  = vMag;
+                encDirDipMagOpen = vMag;
+            } else if (vMag > encDirDipMagRef) {
+                encDirDipMagRef = vMag;
+            }
+            if (encDirDipTicks < 0xFFFFu) encDirDipTicks++;
+            if (encDirDipTicks >= ENC_DIR_RUNAWAY_TICKS) {
+                dipComplete = true;
+                dipOpen = encDirDipMagOpen;
+                dipRef  = encDirDipMagRef;
+                encDirDipWindowClear();                 // reset whatever happens next (as the strict window)
+            }
+        }
+    }
+    const bool dipFlipCandidate = dipComplete && !(dipRef < dipOpen + ENC_DIR_RUNAWAY_GROWTH_MIN);   // condition 6
+
+    // ── The strict window (fw v28 rev 2), unchanged. ──────────────────────────────────────────
+    bool qualifies = encVelHaveValid &&
+                     // fw v28 rev 2 review F4: the detector's PREMISE is a closed velocity loop
+                     // whose measurement feeds the command it is being compared against. In the
+                     // State-98 'A' manual-current mode there is no velocity loop at all: the
+                     // operator sets `current` by hand and the encoder reading does not influence
+                     // it, so "the command opposes the velocity" carries no information about the
+                     // decoder's sense. Driving the wheel backwards at a hand-set 12 A is a
+                     // FALSE POSITIVE BY CONSTRUCTION and is excluded here. MOTOR_TEST_VELOCITY
+                     // and MOTOR_TEST_OFF (production State 2 and the 'D'/'Y' profiles, which run
+                     // motorControlGated()) are all closed-loop and remain in scope.
+                     manualMotorMode != MOTOR_TEST_CURRENT &&
+                     vMag >= ENC_DIR_RUNAWAY_V_MIN &&
+                     iMag >= ENC_DIR_RUNAWAY_I_FRAC * MOTOR_I_CMD_MAX &&
+                     ((current > 0.0f && v_actual < 0.0f) ||
+                      (current < 0.0f && v_actual > 0.0f));
+
+    if (qualifies && encDirRunawayTicks > 0) {
+        // Condition 4, evaluated against the window's ratcheted maximum rather than against the
+        // previous tick: a per-tick comparison would be broken by the estimator's single-pitch
+        // variance, while a running maximum plus a tolerance tracks the ENVELOPE of the magnitude.
+        if (vMag < encDirRunawayMagRef - ENC_DIR_RUNAWAY_MAG_TOL) qualifies = false;
+    }
+
+    bool strictFlipCandidate = false;
+    if (!qualifies) {
+        encDirRunawayTicks   = 0;
+        encDirRunawayMagRef  = 0.0f;
+        encDirRunawayMagOpen = 0.0f;
+    } else {
+        if (encDirRunawayTicks == 0) {
+            encDirRunawayMagRef  = vMag;
+            encDirRunawayMagOpen = vMag;       // growth reference (F3), frozen for the window
+        } else if (vMag > encDirRunawayMagRef) {
+            encDirRunawayMagRef = vMag;
+        }
+        if (encDirRunawayTicks < 0xFFFFu) encDirRunawayTicks++;
+
+        if (encDirRunawayTicks >= ENC_DIR_RUNAWAY_TICKS) {
+            // Window complete. Reset it whatever happens next, so a lockout, the cap or a failed
+            // growth test cannot leave a full counter armed to re-fire on the first tick afterwards.
+            float magOpen = encDirRunawayMagOpen;
+            float magRef  = encDirRunawayMagRef;
+            encDirRunawayTicks   = 0;
+            encDirRunawayMagRef  = 0.0f;
+            encDirRunawayMagOpen = 0.0f;
+
+            // Condition 6 (fw v28 rev 2 review F3): the magnitude must have GROWN across the
+            // window, not merely held. A constant |v| against the rail is what a correctly wired
+            // vehicle on an incline or a dyno looks like; an inverted encoder at the rail grows |v|
+            // by ~2.4 m/s over these 500 ticks. A window that completes without the growth simply
+            // RESETS - no flip, silently, so a sustained stall costs one restarted window per 0.5 s
+            // and nothing else.
+            strictFlipCandidate = !(magRef < magOpen + ENC_DIR_RUNAWAY_GROWTH_MIN);
+        }
+    }
+
+    // ── The flip (WQ-063: one path for both windows). The strict window is tried first, so on a
+    //    tick where both complete the strict window's decision is the fw v28 rev 2 decision. A
+    //    lockout or the cap blocks the second attempt too (the cap path arms the lockout), so a
+    //    tick never prints twice or flips twice. ────────────────────────────────────────────────
+    if (strictFlipCandidate && encDirTakeFlip(vMag)) return;
+    if (dipFlipCandidate) (void)encDirTakeFlip(vMag);
 #endif
 }
 
