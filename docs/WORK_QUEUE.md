@@ -29,7 +29,7 @@ How to use it:
   owner. Rules in `work-queue-add`, "Field rules".
 
 ```yaml
-next_id: WQ-072
+next_id: WQ-073
 updated: 2026-11-30
 ```
 
@@ -44,6 +44,7 @@ updated: 2026-11-30
 | WQ-068 | Feedforward Measurement Logging | Log and observe the fw v39 feedforward in Run, on the bench and on HIL | P1 | L | blocked:owner-machine | — | firmware |
 | WQ-070 | Look-Ahead Grid Sampling | Sample the HIL look-ahead profile on the 20 ms grid and scope the phase-error check | P1 | S | claimed:round-20261130-5 | — | hil |
 | WQ-071 | HIL Warm Reset Look-Ahead | Clear the look-ahead latch in hilWarmReset() so a 22-byte leg never runs FFL-18 | P1 | S | queued | — | firmware |
+| WQ-072 | Loop Counter Unwrap | Unwrap the u8 loop_seq over long frame intervals in the HIL loop-mean scoring | P1 | S | queued | — | hil |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | WQ-068 | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
@@ -1232,6 +1233,38 @@ configurations. Owner-verifiable: flashing needs Ricky's approval; after it, a H
 by a 22-byte leg shows `ff_bits` bit0 clear on the second leg.
 
 **Verification.** Test counts, compile sizes; after the flash, the `ff_path_clean` check on a mixed-order run.
+
+---
+
+### WQ-072 Loop Counter Unwrap — Unwrap the u8 loop_seq over long frame intervals in the HIL loop-mean scoring
+
+- **Status:** queued · **Priority:** P1 · **Size:** S · **Track:** hil · **Env:** any
+- **Added:** 2026-12-01 by orchestration session (round-20261130-5; WQ-062 Fw39 HIL Campaign, SD-logging A/B result)
+- **Depends on:** — · **Blocks:** —
+
+**Context.** `_scan_obs_tail()` in `tools/run_hil_suite.py` computes the HIL loop mean as the sum of `board_us` deltas over the
+sum of `loop_seq` deltas, taking each u8 delta modulo 256. On the HIL rig the loop is unpaced (about 8 us per pass in Idle,
+12 us in Run, 21.6 us in Run with SD logging on), so `loop_seq` wraps after about 2-5 ms, and any frame interval longer
+than 256 passes aliases (frame intervals of 2-3.5 ms occur on about 2 % of State-2 frames). The A/B result of the fw v39
+campaign (`sd-log-ab-meas-ff` against `drive-ripple-meas-ff`, `HIL Results/hil_report_20261201_000559`) therefore reports
+the loop mean as PROVISIONAL: 21.6 us with logging on against 12.5 us off. The drive-tick check and the loop maximum are
+not affected.
+
+**Scope.**
+- Unwrap each `loop_seq` delta against the expected pass count: with a first-pass mean m0 from short intervals (for example
+  d_us <= 1.5 ms), take the delta k that minimises |d_us / m0 - (dseq + 256 k)|; skip an interval when the unwrap is
+  ambiguous (the two nearest candidates within 25 % of each other), and report how many were unwrapped or skipped.
+- Remove the PROVISIONAL label from the loop mean when no interval was ambiguous; keep it otherwise.
+- Tests: synthetic CSVs with intervals of 0.9-4 ms at 8, 12 and 22 us per pass, where the mod-256 mean is wrong and the
+  unwrapped mean is exact; an ambiguous case.
+- Re-score, read-only, the A/B pair and `ems-drive-cycle` in `HIL Results/hil_report_20261201_000559` and
+  `hil_report_20261130_235401`, and report the corrected loop means.
+- Out of scope: the firmware (a wider loop counter is a firmware change); the drive-tick check.
+
+**Acceptance.** The new tests pass with the unwrap and fail with the old mod-256 sum; the targeted tool tests pass; the
+corrected A/B loop means are reported.
+
+**Verification.** Test counts and the re-scored values.
 
 ---
 
