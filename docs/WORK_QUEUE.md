@@ -1093,7 +1093,7 @@ the counts and the signal-table file name in the completion entry.
 ### WQ-062 Fw39 HIL Campaign — Run the partial fw v39 HIL campaign and hand the results to the thesis
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** hil · **Env:** hil-rig
-- **Added:** 2026-11-30 by orchestration session (round-20261130-1 follow-up; D-141 to D-143 rulings) · **Updated:** 2026-11-30 by orchestration session (WQ-008 archived: FFL-18 runs only on a `--lookahead on` stream; build the HIL image with WQ-059 and WQ-063 merged) · **Updated:** 2026-11-30 by orchestration session (D-144 Replay Suite Deprecated answers Q-30: no replay half)
+- **Added:** 2026-11-30 by orchestration session (round-20261130-1 follow-up; D-141 to D-143 rulings) · **Updated:** 2026-11-30 by orchestration session (WQ-008 archived: FFL-18 runs only on a `--lookahead on` stream; build the HIL image with WQ-059 and WQ-063 merged) · **Updated:** 2026-11-30 by orchestration session (D-144 Replay Suite Deprecated answers Q-30: no replay half) · **Updated:** 2026-11-30 by orchestration session (thesis modeling WQ-189 Power-Share HIL Fw39 Retarget merged at `647526cc`: the power-share replay is in scope)
 - **Depends on:** WQ-059 · **Blocks:** —
 
 **Context.** D-141 HIL Campaign Goals Fw39 lifts the D-115 hold with three goals (simple EMS strategies shown to work,
@@ -1111,8 +1111,14 @@ its block B (feedforward off and on).
 - Write a committed hand-off document with every number the thesis cites (leg, window, source file), in the form of
   `docs/HANDOFF_H2_MAP_20260909.md`, and a CLAUDE.md campaign addendum; send the report paths to the thesis writing
   session (TW-112, TW-144) and the modeling session.
-- Out of scope: the FC-charging legs (fw v40); EMS evaluation; the power-share replay until the thesis modeling session
-  retargets its procedure to fw v39.
+- Run the power-share replay of block D (thesis writing W5) on the same fw v39 HIL image: thesis modeling WQ-189 Power-Share HIL Fw39 Retarget, merged on thesis `main` `647526cc`: the four profiles
+  `modeling/data/hil-profiles/power-share-{low,typical,intermediate,max}.json` (format 2) run through
+  `run_power_share_hil.py`, which targets fw v39 on the simulator at `M_EFF` 3.54873559723 kg (bench `a0b924b` or
+  later) with `--lookahead off` (22-byte packets; FFL-18 never latches); it refuses any other `--fw-version` and a
+  simulator `M_EFF` more than 1e-9 kg off. Procedure `modeling/docs/HIL_POWER_SHARE_PROCEDURE.md` (fw v39 flag
+  checks; do not use the FF-off build 1039; section 7 bands: share +/- 0.0011, plateau currents within 1 mA, bus
+  about 35 mV below the model).
+- Out of scope: the FC-charging legs (fw v40); EMS evaluation.
 
 **Acceptance.**
 - Agent-verifiable: the hand-off document and the addendum exist; every FAIL is classified (board defect, simulator
