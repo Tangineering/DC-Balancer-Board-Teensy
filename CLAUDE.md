@@ -786,7 +786,7 @@ pairing, the encoder/current-noise analysis, the v37 scope), WORK_QUEUE 0j / 0k.
   `D` regen branch - **no regen charging on this board revision**. Tests 5238 / 210 / 5549 / 51. The bench PC now
   has MSYS2 UCRT64 g++ (set TMP/TEMP; g++ cannot write to C:\WINDOWS).
 
-## Status & session addendum (2026-11-30: fw v39 PENDING FLASH; owner-review rulings D-133 to D-143; round-20261130-1 and round-20261130-2)
+## Status & session addendum (2026-11-30: fw v39 PENDING FLASH; owner-review rulings D-133 to D-143; round-20261130-1 to round-20261130-3)
 
 The board runs fw v37 rev 2. fw v38 (ledger row 38) is not flashed on its own: under D-131 Firmware Version Plan its
 revisions ship inside fw v39 (ledger row 39, built by WQ-008 Drive Feedforward Firmware, PENDING FLASH), and the charger
@@ -825,9 +825,18 @@ round (WQ-043 BQ25798 Charger Firmware) takes fw v40, which also enables FC char
   otherwise the fw v38 law (State 98 `V`/`D`/`Y` and a 22-byte-only Pi stream run the fw v38 law). The path in use
   (`driveFfPathLast`) changes only at a controller reset or inside the zero cutoff, never mid-motion. Reason: without
   look-ahead the model's hold rule turns a setpoint ramp into 50 Hz a_ref pulses (about 9 A). The Pi must send a 33-byte
-  frame before the Run request or start at standstill. The FF-off build logs fw 1039. Open before the flash: WQ-063
-  Runaway Detector FF Delay (an inverted encoder at 1.0 m/s is caught at tick 1003 instead of 517 with FFL-18); WQ-005
-  BLG Version 10; then WQ-064 Feedforward Bench Verification. Record: `docs/drive_ff_prototype.md` section 10.
+  frame before the Run request or start at standstill. The FF-off build logs fw 1039. Record:
+  `docs/drive_ff_prototype.md` section 10.
+- **fw v39 revisions (round-20261130-3, tests 5991 / 438 / 6206 / 51, 0 warnings; Teensy code 334104, RAM2 188576):**
+  - WQ-063 Runaway Detector FF Delay: a dip-tolerant second runaway window beside the unchanged strict one skips up to
+    `ENC_DIR_RUNAWAY_DIP_MAX` = 4 ticks per window that fail only the 6 A gate; FFL-18 inverted at 1.0 m/s now flips at
+    tick 519 (was 1003); `docs/fw28_source_selector.md` section 12.3.1.
+  - WQ-005 BLG Version 10: BLG v10, 172 B records (v1-v9 offsets unchanged): the FFL-18 fields (`ff_x_read` =
+    `driveFf_x - driveFf_xInc`, `ff_ph_err`), the loop-period fields plus a u8 `drive_tick_seq`, `switch_state`, the
+    encoder pitch-map fields and `ff_bits`; the decoder's `drive_tick_inherited` marks intervals that start before the
+    log. Drain chunks are 3 records, reduced so one SD write never programs two sectors. Layout: PLAN.md 9g-WQ-005. The
+    BQ25798 fields go into BLG v11 (WQ-043). Next on the bench: WQ-064 Feedforward Bench Verification, WQ-049 Loop
+    Period Measurement.
 - **Teensy compile on this machine:** the Arduino IDE's `arduino-cli.exe` builds `teensy:avr:teensy41`; other
   configurations take defines through `build.flags.defs` (the recipe ignores `compiler.cpp.extra_flags`). The committed
   `.ino` flags are the HIL configuration (HIL_SIM 1, USE_ETHERNET 1, BENCH_TEST 0). `test/*.exe` binaries are tracked.
@@ -838,8 +847,12 @@ round (WQ-043 BQ25798 Charger Firmware) takes fw v40, which also enables FC char
   (not evaluated), general firmware validation for bench stability, and HIL results for the thesis. The fw v39 campaign is
   partial: the FC-charging legs wait for fw v40. Plan `docs/hil_campaign_plan_fw39.md`; items WQ-059 Latched Fault
   Telemetry, WQ-061 Fw39 HIL Suite Readiness, WQ-062 Fw39 HIL Campaign (WQ-003 as its block B). Since round-20261130-2 the
-  HIL `PiCommander` sends the 33-byte frame with `--lookahead on` (WQ-060), the replay suite targets fw 39 (WQ-023), and
-  both tools suites collect clean with 0 failures apart from wall-clock flakes under load (WQ-058).
+  HIL `PiCommander` sends the 33-byte frame with `--lookahead on` (WQ-060; on a 20 ms grid since WQ-061), and both tools
+  suites collect clean with 0 failures apart from wall-clock flakes under load (WQ-058). Since round-20261130-3
+  (WQ-061) `run_hil_suite.py --plan fw39` runs the fw v39 leg set (36 legs; fw v40 and dropped legs SKIP with a reason;
+  `soc-band` legs need FC charging and wait for fw v40), with FF-on twins and the legs `exact-tick`,
+  `lookahead-fallback`, `share-step` and `purge-dip`. D-144 Replay Suite Deprecated (answers Q-30): the recorded-log
+  replay suite is kept as a record but no longer run or maintained; a future replay analysis uses new logs.
 - **Pi interface (D-140 Signal Table Pi Hand-Off):** the Pi copies under `references/EMS/` are stale references; an
   interface change reaches the Pi as a new dated signal-table revision copied from the newest one (now
   `references/FCHEV_Signal_Table_2026-11-30A.xlsx`, change log `docs/signal_table_changes_2026-11-30.md`), and the Pi is
