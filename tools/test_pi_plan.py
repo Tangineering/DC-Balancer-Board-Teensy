@@ -432,6 +432,217 @@ def test_plan_collect_copies_matched_logs_and_leaves_the_card_unchanged():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ── review fixes (d8bb749 review) ───────────────────────────────────────────
+class _NoBoardLink(object):
+    teensy = ("127.0.0.1", 9)
+    bind = ("127.0.0.1", 0)
+    sent = 0
+
+    def recv_all(self):
+        return []
+
+    def send(self, pkt):
+        self.sent += 1
+        return True
+
+    def close(self):
+        pass
+
+
+class _Console(object):
+    connected = True
+
+    class banner(object):
+        build = None
+
+
+def _runner(tmp, plan_def=None, console=None, link=None, choose=None, **args_kw):
+    from pi_emulator.selftest import plan_args
+    plan = PL.validate_plan(plan_def or loopback_plan_def(), _profs())
+    d = os.path.join(tmp, "plan_x")
+    os.makedirs(d)
+    rec = PL.new_record(plan, [s.number for s in plan.steps], "test")
+    return PL.PlanRunner(plan, plan_args(tmp, **args_kw), link or _NoBoardLink(), console, d, rec,
+                         out=lambda s: None, out_live=lambda s: None,
+                         choose=choose or Script(["a"]), rest_gap_s=0.0), plan
+
+
+def test_m1_every_step_kind_is_refused_without_usb_and_force_does_not_bypass():
+    tmp = _tmp()
+    try:
+        link = _NoBoardLink()
+        r, plan = _runner(tmp, plan_def=_three_step_def(tmp), console=None, link=link, force=True)
+        for st in plan.steps:
+            assert r.run_step(st) == {"end_reason": "refused: USB console not connected"}, st.kind
+        rec = r.run()
+        assert rec["status"] == "aborted" and rec["steps"][0]["status"] == "refused"
+        assert link.sent == 0
+        # disconnected console: the same refusal
+        c = _Console()
+        c.connected = False
+        tmp_b = os.path.join(tmp, "b")
+        os.makedirs(tmp_b)
+        r2, plan2 = _runner(tmp_b, console=c)
+        assert r2.run_step(plan2.step(2))["end_reason"] == "refused: USB console not connected"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_m2_plan_force_overrides_only_the_build_check():
+    tmp = _tmp()
+    try:
+        r, plan = _runner(tmp, force=True)
+        for st in plan.steps:
+            assert r.step_args(st).force is False
+        assert r.args.force is True
+        # a forced plan on the FF-off fake: runs, the record says FORCED, and
+        # each step's session kept the Idle check (options.force False)
+        runs = os.path.join(tmp, "runs")
+        os.makedirs(runs)
+        rec, d, fake = loopback_plan(
+            runs, fake_kw={"fw": 1039, "use_drive_feedforward": 0}, args_kw={"force": True})
+        assert rec["status"] == "complete"
+        assert rec["build_seen"].startswith("FORCED (--force) past a mismatch")
+        for s in rec["steps"]:
+            side = _sidecar(d, s)
+            assert side["options"]["force"] is False
+            assert side["results"]["idle_reply"] is not None
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_l1_no_run_log_or_missing_rate_lines_stop_the_step():
+    tmp = _tmp()
+    try:
+        ch = Script(["s", "a"])
+        rec, d, fake = loopback_plan(tmp, fake_kw={"sd_card": False}, choose=ch)
+        idle = rec["steps"][0]
+        assert idle["status"] == "skipped"
+        assert idle["end_reason"].startswith("stopped: the Run log did not open (")
+        assert "no card" in idle["end_reason"]
+        assert rec["steps"][1]["status"] == "stopped" and rec["status"] == "aborted"
+        tmp2 = os.path.join(tmp, "b")
+        os.makedirs(tmp2)
+        pdef = loopback_plan_def()
+        pdef["steps"][0]["run_log"] = False
+        pdef["steps"] = pdef["steps"][:1]
+        rec, d, fake = loopback_plan(tmp2, plan_def=pdef, fake_kw={"rate_key": False},
+                                     choose=Script(["a"]))
+        assert rec["steps"][0]["status"] == "stopped"
+        assert rec["steps"][0]["end_reason"] == "stopped: 0 of 2 '#' rate lines received"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_l2_an_internal_error_in_a_step_stops_it():
+    tmp = _tmp()
+    try:
+        r, plan = _runner(tmp, console=_Console())
+        orig = A.build_stream
+
+        def boom(a, prof):
+            raise RuntimeError("boom")
+        A.build_stream = boom
+        try:
+            res = r.run_step(plan.step(2))
+        finally:
+            A.build_stream = orig
+        assert res == {"end_reason": "stopped: internal error RuntimeError('boom')"}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_l3_resume_of_an_unreadable_plan_folder_is_refused():
+    tmp = _tmp()
+    try:
+        d = os.path.join(tmp, "plan_bad_20261201_000000")
+        os.makedirs(d)
+        with io.open(os.path.join(d, "plan.json"), "w") as fh:
+            fh.write("{not json")
+        msgs = []
+        assert PL.resume(d, None, None, None, out=msgs.append) == "unreadable"
+        assert "cannot be resumed" in msgs[0]
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = A.main(["plan", "resume", d, "--com", "none"])
+        assert rc == 2 and "cannot be resumed" in buf.getvalue()
+        # a definition that no longer validates
+        rec = PL.new_record(PL.validate_plan(loopback_plan_def(), _profs()), [1, 2], "x")
+        rec["definition"]["steps"][1]["profile"] = "hil:no-such-leg"
+        PL.write_record(d, rec)
+        msgs = []
+        assert PL.resume(d, None, None, None, out=msgs.append) == "unreadable"
+        assert "unknown profile" in msgs[0]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_l4_write_record_retries_a_held_file():
+    tmp = _tmp()
+    try:
+        calls = []
+        orig = os.replace
+
+        def flaky(a, b):
+            calls.append(1)
+            if len(calls) < 3:
+                raise PermissionError("held")
+            return orig(a, b)
+        PL.os.replace = flaky
+        try:
+            PL.write_record(tmp, {"x": 1})
+        finally:
+            PL.os.replace = orig
+        assert len(calls) == 3 and PL.read_record(tmp) == {"x": 1}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_l5_plan_menu_rejects_zero_and_negative_numbers():
+    answers = ["0", "-1", "3", "b"]
+    seen = []
+    orig_ask, orig_start = A.ask, PL.start_new
+    A.ask = lambda prompt, default="": answers.pop(0)
+    PL.start_new = lambda *a, **k: seen.append("started")
+    tmp = _tmp()
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            from pi_emulator.selftest import plan_args
+            PL.plan_menu(plan_args(tmp), None, None)
+        assert not answers and not seen
+        assert buf.getvalue().count("Type a plan number from 1 to 2.") == 3
+    finally:
+        A.ask, PL.start_new = orig_ask, orig_start
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_l6_live_ems_params_are_checked_and_doubles_coerced():
+    tmp = _tmp()
+    try:
+        def live(ep):
+            d = loopback_plan_def()
+            d["steps"] = [{"id": "sw", "kind": "live", "purpose": "t", "ems": "sweep",
+                           "duration_s": 10.0, "ems_params": ep}]
+            return d
+        pl = PL.validate_plan(live({"period_s": 20, "v_hold": 1, "i_min": 0.125,
+                                    "waveform": "staircase"}), _profs())
+        ep = pl.step(1).raw["ems_params"]
+        assert isinstance(ep["period_s"], float) and isinstance(ep["v_hold"], float)
+        for bad, word in (({"period_s": 1.0}, "period_s"), ({"i_min": 0.6}, "i_min"),
+                          ({"v_hold": 5.0}, "v_hold"), ({"perod_s": 20.0}, "perod_s")):
+            try:
+                PL.validate_plan(live(bad), _profs())
+            except PL.PlanError as exc:
+                assert "step 1 'sw'" in str(exc) and word in str(exc), exc
+            else:
+                raise AssertionError(bad)
+        assert "cost_j_path" in PL.node_parameters("sdp")
+        assert {"soc_low", "soc_high"} <= PL.node_parameters("simple")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # ── plain-script runner (Python 3.8 without pytest) ─────────────────────────
 if __name__ == "__main__":
     names = sorted(n for n in dir() if n.startswith("test_"))

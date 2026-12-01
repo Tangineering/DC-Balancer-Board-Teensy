@@ -300,3 +300,8 @@ while the window closed is done again.
 NOTE: `plan-collect` copies each matched `RLnnnn.BLG` into the run folder of its step. It does not move or delete a
 card file. It matches by the file name and the `start_millis` of the BLG header, as `correlate` does. It also writes
 `summary.csv` with the same columns.
+
+NOTE: The run folders of a plan are inside the plan folder, where `correlate` does not look. Use `plan-collect` for the
+runs of a plan.
+
+NOTE: `--force` overrides only the build check. Each step still does the pre-run check and the Idle check.

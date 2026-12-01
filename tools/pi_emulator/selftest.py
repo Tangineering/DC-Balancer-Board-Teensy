@@ -18,6 +18,7 @@ PASS/FAIL line per check and returns 0 only when all pass.
   live      WQ-077: the Pi's bridge, simple EMS and drive-cycle nodes on a 2 s
             cycle: Idle -> Run -> Finish -> Idle, 22-byte frames only, the
             rosbag written with /vehicle_state, /ems_command, /drive_cycle.
+  plans     WQ-079: the bundled test_plans.json loads (fw39-bench, fw39-ffoff).
   plan      WQ-079: a two-step test plan (Idle rates with the Run log, the
             loopback profile) on one fake Teensy: both steps done, and
             plan.json's BLG names and '#' rate lines equal the sidecars'.
@@ -332,6 +333,13 @@ def run_selftest(out=print):
                 % (res["end_reason"], states, sorted(lens), len(topics)))
         except Exception as exc:
             rec("live", False, "error: %r" % (exc,))
+        try:
+            from . import plan as PL
+            ids = [pl.id for pl in PL.load_plans()]
+            rec("plans", {"fw39-bench", "fw39-ffoff"} <= set(ids),
+                "bundled test_plans.json loads: %s" % ", ".join(ids))
+        except Exception as exc:
+            rec("plans", False, "error: %r" % (exc,))
         try:
             # WQ-079: a two-step plan (Idle rates, loopback profile) on one fake.
             import json as _json

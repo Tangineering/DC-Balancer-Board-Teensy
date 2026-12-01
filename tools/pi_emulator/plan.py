@@ -179,6 +179,21 @@ def _step_args(raw, base=None):
     return a
 
 
+def node_parameters(ems):
+    """The ROS parameter names the EMS node file declares (its
+    declare_parameter() calls), or None when the file cannot be read."""
+    import re
+    from . import live as L
+    if ems not in L.NODE_FILES:
+        return set()
+    try:
+        with io.open(os.path.join(L.nodes_dir(), L.NODE_FILES[ems]), encoding="utf-8") as fh:
+            src = fh.read()
+    except OSError:
+        return None
+    return set(re.findall(r"declare_parameter\(\s*[\"']([A-Za-z_][A-Za-z0-9_]*)[\"']", src))
+
+
 def validate_step(raw, number, plan_id, profs):
     where = "plan %r step %d" % (plan_id, number)
     if not isinstance(raw, dict):
@@ -253,11 +268,26 @@ def validate_step(raw, number, plan_id, profs):
     if cycle is None and dur is None:
         raise PlanError("%s: a live step without a drive cycle needs duration_s" % where)
     ep = raw.get("ems_params") or {}
-    if raw["ems"] == "sweep" and not ep.get("use_drive_cycle", False):
-        vh = ep.get("v_hold", 1.0)
-        _num(vh, where, "ems_params.v_hold")
-        if not (0.0 <= vh <= L.LIVE_V_MAX):
-            raise PlanError("%s: v_hold %g m/s is outside 0..%g" % (where, vh, L.LIVE_V_MAX))
+    known = node_parameters(raw["ems"])
+    if known is not None:
+        bad = sorted(k for k in ep if k not in known)
+        if bad:
+            raise PlanError("%s: ems_params %s are not parameters of the %s EMS node (%s)"
+                            % (where, ", ".join(bad), raw["ems"], ", ".join(sorted(known))))
+    elif ep:
+        print("WARNING: %s: the %s node file cannot be read; ems_params are not checked"
+              % (where, raw["ems"]))
+    # Review L6: the doubles the live menu asks for, with the menu's bounds.
+    # A ROS double given as an integer stops the node at startup, so coerce.
+    lim = {"period_s": (2.0, 300.0), "i_min": (0.05, 0.50), "v_hold": (0.0, L.LIVE_V_MAX)}
+    for k, (lo, hi) in sorted(lim.items()):
+        if k in ep:
+            v = _num(ep[k], where, "ems_params." + k)
+            if not lo <= v <= hi:
+                raise PlanError("%s: ems_params.%s %g is outside %g..%g" % (where, k, v, lo, hi))
+            ep[k] = float(v)
+    if ep:
+        raw["ems_params"] = ep
     if dur is None:
         pts = P.load_cycle_csv(cycle)
         g = gaps if gaps is not None else L.GAPS_S
@@ -457,7 +487,16 @@ def write_record(plan_dir, rec):
     tmp = os.path.join(plan_dir, "plan.json.tmp")
     with io.open(tmp, "w", encoding="utf-8") as fh:
         fh.write(json.dumps(rec, indent=1, sort_keys=True, default=str))
-    os.replace(tmp, os.path.join(plan_dir, "plan.json"))
+    dest = os.path.join(plan_dir, "plan.json")
+    for i in range(5):
+        try:
+            os.replace(tmp, dest)
+            return
+        except PermissionError:
+            # Review L4: a virus scanner or an editor can hold plan.json briefly.
+            if i == 4:
+                raise
+            time.sleep(0.05)
 
 
 def read_record(plan_dir):
@@ -584,6 +623,10 @@ class PlanRunner(object):
     # -- one step ------------------------------------------------------------
     def step_args(self, step):
         a = _step_args(step.raw, self.args)
+        # Review M2: a plan's --force overrides the [BUILD] check only.  Every
+        # step (and every retry and resume) keeps the pre-run FAIL gate and
+        # the Idle check (do_run: require_idle = not args.force).
+        a.force = False
         a.runs_dir = self.plan_dir
         a.plan_step = "%s/%02d %s" % (self.plan.id, step.number, step.id)
         if step.kind == "idle-rates":
@@ -602,6 +645,12 @@ class PlanRunner(object):
                                                        len(self.plan.steps), step.id))
         self.out("Purpose: %s" % step.purpose)
         self.out("Setup:   %s" % step.describe())
+        if self.console is None or not self.console.connected:
+            # Review M1: no state lines, no Idle check, no Run log, no '#':
+            # refuse every kind, so the R/S/A prompt allows a retry after the
+            # USB cable is back.
+            self.out("Step refused: the Teensy USB console is not connected.")
+            return {"end_reason": "refused: USB console not connected"}
         try:
             if step.kind == "profile":
                 stream = A.build_stream(a, step.profile)
@@ -609,9 +658,6 @@ class PlanRunner(object):
                 return A.do_run(a, stream, self.link, self.console, out=self.out,
                                 banner=banner, session_kw=kw)
             if step.kind == "idle-rates":
-                if self.console is None or not self.console.connected:
-                    return {"end_reason": "refused: the Idle-rates step needs the Teensy USB "
-                                          "console ('#' and 'L' keys)"}
                 kw["dwell_s"] = float(step.raw["dwell_s"])
                 stream = P.CommandStream(idle_profile(kw["dwell_s"]), lookahead=False)
                 return A.do_run(a, stream, self.link, self.console, out=self.out, banner=banner,
@@ -630,9 +676,21 @@ class PlanRunner(object):
         except ValueError as exc:
             self.out("Step refused: %s" % exc)
             return {"end_reason": "refused: %s" % exc}
+        except Exception as exc:          # review L2 (KeyboardInterrupt is not an Exception)
+            self.out("Step stopped: internal error %r" % (exc,))
+            return {"end_reason": "stopped: internal error %r" % (exc,)}
 
-    def store(self, srec, res):
+    def store(self, srec, res, step=None):
         er = res.get("end_reason") or "unknown"
+        if er == "complete" and step is not None:
+            # Review L1: a step is done only when it produced what it is for.
+            rl0 = res.get("run_log") or {}
+            n_rate = len(res.get("rate_lines") or [])
+            if step.raw.get("run_log", True) and not rl0.get("blg_name"):
+                er = "stopped: the Run log did not open (%s)" % (
+                    "; ".join(rl0.get("notes") or []) or "no '[SD] logging' line")
+            elif step.kind == "idle-rates" and n_rate < 2:
+                er = "stopped: %d of 2 '#' rate lines received" % n_rate
         srec["end_reason"] = er
         srec["status"] = ("done" if er == "complete" else
                           "refused" if er.startswith("refused") else "stopped")
@@ -682,7 +740,7 @@ class PlanRunner(object):
                 ran = True
                 while True:
                     res = self.run_step(step)
-                    self.store(srec, res)
+                    self.store(srec, res, step)
                     self.write()
                     if srec["status"] == "done":
                         break
@@ -723,7 +781,9 @@ def start_new(plan, args, link, console, numbers, out=print, runs_dir=None, **ru
             out("Plan %s NOT STARTED: the board's build is not the one the plan needs "
                 "(%s). Use --force to override." % (plan.id, plan.build_text()))
             return None, None
-        out("--force: starting anyway.")
+        out("--force: the [BUILD] check is overridden; every step still keeps the pre-run "
+            "check and the Idle check.")
+        detail = "FORCED (--force) past a mismatch: " + detail
     runs_dir = runs_dir or args.runs_dir or default_runs_dir()
     stamp = time.strftime("%Y%m%d_%H%M%S")
     d = os.path.join(runs_dir, "plan_%s_%s" % (plan.id, stamp))
@@ -747,8 +807,13 @@ def plan_from_record(rec, profs=None):
 def resume(plan_dir, args, link, console, out=print, profs=None, **runner_kw):
     """Continue a plan from its first step that is not done or skipped.
     The record, or None when the build check refuses or nothing is left."""
-    rec = read_record(plan_dir)
-    plan = plan_from_record(rec, profs)
+    try:
+        rec = read_record(plan_dir)
+        plan = plan_from_record(rec, profs)
+    except (PlanError, ValueError, OSError, KeyError, TypeError) as exc:
+        # Review L3: a missing, damaged or out-of-date plan.json.
+        out("Plan folder %s cannot be resumed: %s" % (plan_dir, exc))
+        return "unreadable"
     nxt = next_step(rec)
     if nxt is None:
         out("Plan %s in %s has no step left to run." % (rec["plan_id"], plan_dir))
@@ -758,6 +823,10 @@ def resume(plan_dir, args, link, console, out=print, profs=None, **runner_kw):
     if not ok and not getattr(args, "force", False):
         out("Plan %s NOT RESUMED: build mismatch. Use --force to override." % plan.id)
         return None
+    if not ok:
+        out("--force: the [BUILD] check is overridden; every step still keeps the pre-run "
+            "check and the Idle check.")
+        rec.setdefault("build_forced", []).append(detail)
     out("Resuming plan %s at step %d %s (%s)." % (plan.id, nxt["number"], nxt["id"], plan_dir))
     PlanRunner(plan, args, link, console, plan_dir, rec, out=out, **runner_kw).run()
     return rec
@@ -884,9 +953,13 @@ def plan_menu(args, link, console):
                 getkey("Press any key for the menu: ")
             continue
         try:
-            plan = plans[int(sel) - 1]
-        except (ValueError, IndexError):
+            k = int(sel)
+        except ValueError:
             continue
+        if not 1 <= k <= len(plans):          # review L5: 0 or negative is not a plan
+            out("Type a plan number from 1 to %d." % len(plans))
+            continue
+        plan = plans[k - 1]
         chosen = set(s.number for s in plan.steps)
         while True:
             out("")
@@ -969,6 +1042,11 @@ def main_cli(args):
             if plan_dir is None:
                 out("No plan in %s is waiting to be resumed." % runs_dir)
                 return 0
+        try:                                  # review L3: before the board is touched
+            plan_from_record(read_record(plan_dir))
+        except (PlanError, ValueError, OSError, KeyError, TypeError) as exc:
+            out("Plan folder %s cannot be resumed: %s" % (plan_dir, exc))
+            return 2
         A.repair_bags(plan_dir)
     A.install_console_handler()
     console = A.open_console(args)
@@ -996,6 +1074,8 @@ def main_cli(args):
                                          % os.path.basename(plan_dir)).lower() != "s":
                 return 0
             rec = _guarded(lambda: resume(plan_dir, args, link, console, out=out), out)
+            if rec == "unreadable":
+                return 2
         if rec is None:
             return 1
         return 0 if rec["status"] == "complete" else 3
