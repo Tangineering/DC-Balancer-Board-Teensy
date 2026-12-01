@@ -3615,7 +3615,13 @@ class PiCommander:
 #     I_charge   (19)             V_fc     (23)     I_fc    (27)
 #     V_bus      (31)             V_rgn    (35)     V_chg   (39)
 #     ag105_status (51, raw Table-6 byte)  switch   (52, switch_state bitmask)
-#     fault_flags  (53)
+#     fault_flags  (53) — ONLY PARTLY since fw v39 (WQ-059 Latched Fault
+#                  Telemetry): `fb` carries the observation frame's LIVE word,
+#                  but telemetry offset 53 is 0 until a fault latches, then the
+#                  latching cause bit | 0x8000.  0x8000 (FAULT_ERROR) and the
+#                  latched cause are telemetry-equivalent; the transient bits
+#                  (UV_FC purge dips, OV_BUS, armed-dwell UV_BATT / UV_BUS) and
+#                  causes raised after the latch are HIL-only.
 #
 #   NOT TELEMETRY-EQUIVALENT — simulator/HIL-only, do NOT use in a portable policy:
 #     soc        — PLANT TRUTH from BatterySource's coulomb count.  The real pack

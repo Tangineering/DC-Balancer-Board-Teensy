@@ -119,6 +119,7 @@ static void reset_test_state() {
     ag105HadPower        = false;
     ag105PowerOnMs       = 0;
     fault_flags          = 0;
+    faultFlagsLatched    = 0;   // WQ-059: the telemetry fault word clears with error_code
     error_code           = ERR_NONE;
     error_source_state   = 0;
 
@@ -1180,10 +1181,14 @@ static void test_telemetry_v4_layout() {
           "telemetry: error_source_state == 0 at offset 56");
 
     // Re-test with a non-zero fault_flags and error_code to verify they encode correctly
+    // WQ-059 re-pin (D-136): offset 53 now carries faultFlagsLatched, which only triggerFault()'s
+    // first-cause branch sets, so the fixture latches OC_FC through triggerFault() (state 2 ->
+    // error_source_state 2) instead of writing fault_flags directly. The expected word, the
+    // offset and the tolerance are unchanged: still exactly 0x8001 at offset 53.
     reset_test_state();
-    fault_flags        = FAULT_OC_FC | FAULT_ERROR;   // 0x8001
-    error_code         = ERR_OC_FC;                   // 0x01
-    error_source_state = 2;
+    mainState = 2;
+    triggerFault(FAULT_OC_FC, ERR_OC_FC);             // fault_flags 0x8001, error_code 0x01
+    fault_flags |= FAULT_OV_BUS;                      // post-latch transient: live word 0x8005, wire must stay 0x8001
     Udp.reset();
     sendTelemetry();
     uint16_t read_flt2 = 0;
@@ -31292,6 +31297,210 @@ static void test_wq050_other_grid_writers() {
     check(driveFires == 0 && driveTickSeq == seqW, "writer then drive: the writer fires first in every window, so the drive law never fires and driveTickSeq holds");
 }
 
+// ═════════════════════════════════════════════════════════════════════════════
+// WQ-059 (D-142 Latched Fault Telemetry): the telemetry fault_flags (offset 53) carries ONLY the
+// latch: 0 while nothing is latched, then the latching cause bit | FAULT_ERROR, constant until the
+// latch clears. The live fault_flags, the BLG record and the HIL observation frame keep the full
+// live word. Every test drives the real detectFaults() / triggerFault() / sendTelemetry() paths.
+// Reverting sendTelemetry() to pack fault_flags fails: (a) telemetry==0 on the dip tick, (b)/(c)
+// the exact cause|0x8000 compare once OV_BUS / OV_BATT ride in the live word, (d) the State-99
+// force (live word is 0 there), and (f) the "(telemetry 0x" print.
+// ═════════════════════════════════════════════════════════════════════════════
+static uint16_t wq59_telem_word(bool *wellFormed = nullptr) {
+    Udp.reset();
+    sendTelemetry();
+    uint16_t w = 0xFFFF;
+    bool ok = (Udp.last_written.size() == 58);
+    if (ok) {
+        memcpy(&w, &Udp.last_written[53], 2);
+        uint8_t cs = 0;
+        for (int i = 1; i < 57; i++) cs ^= Udp.last_written[i];
+        ok = (cs == Udp.last_written[57]) && Udp.last_written[0] == 0xAA;
+    }
+    if (wellFormed) *wellFormed = ok;
+    return w;
+}
+
+#if HIL_SIM
+static uint16_t wq59_hil_frame_word() {
+    networkUp = true; hilHaveFrame = true; hilInject.seq = 0x42;
+    Udp.reset();
+    hilSendTick();
+    uint16_t w = 0xFFFF;
+    if (Udp.last_written.size() == HIL_OUTPUT_SIZE) memcpy(&w, &Udp.last_written[13], 2);
+    return w;
+}
+#endif
+
+static void test_wq59_purge_dip_not_in_telemetry() {
+    test_group("WQ-059: a purge-class UV_FC dip that does not latch leaves telemetry fault_flags at 0");
+    uint32_t t;
+    fw30_arm_fc_rail(t);
+    networkUp = true;
+#if !BENCH_TEST
+    logOpenForProfile(LOG_TYPE_PS);
+#endif
+    for (uint32_t i = 0; i < 200; i++) { t++; g_mock_millis = t; V_fc = 1.0f; detectFaults(); }
+    check((fault_flags & FAULT_UV_FC) != 0 && mainState == 2 && error_code == ERR_NONE,
+          "WQ-059 dip: (non-vacuous) the live fault_flags has UV_FC on the dip tick, no latch");
+    bool ok = false;
+    uint16_t w = wq59_telem_word(&ok);
+    check(ok && w == 0,
+          "WQ-059 dip: telemetry offset 53 reads 0 (58 B, checksum valid) while the live word has UV_FC");
+#if HIL_SIM
+    check((wq59_hil_frame_word() & FAULT_UV_FC) != 0,
+          "WQ-059 dip: the HIL observation frame (offset 13) still carries UV_FC");
+#endif
+#if !BENCH_TEST
+    g_mock_micros = 123456;
+    logSampleTick();
+    logDrainTick();
+    const std::string *bf = sd_file("PS0001.BLG");
+    bool have = bf != nullptr && bf->size() >= LOG_HDR_SIZE + LOG_REC_SIZE;
+    check(have, "WQ-059 dip: (setup) one BLG record reached the card");
+    if (have) {
+        uint16_t rf = 0;
+        memcpy(&rf, bf->data() + LOG_HDR_SIZE + REC_OFF_FAULTS, 2);
+        check((rf & FAULT_UV_FC) != 0 && rf == fault_flags,
+              "WQ-059 dip: the BLG record's fault_flags is the full live word with UV_FC");
+    }
+#endif
+    for (uint32_t i = 0; i < 9800; i++) { t++; g_mock_millis = t; V_fc = 8.0f; detectFaults(); }
+    check(wq59_telem_word() == 0 && faultFlagsLatched == 0,
+          "WQ-059 dip: telemetry still 0 after the recovery; faultFlagsLatched never set");
+}
+
+static void test_wq59_latched_cause_only() {
+    test_group("WQ-059: a latched fault sends exactly its cause bit | 0x8000; transients and later causes never reach telemetry");
+    uint32_t t;
+    fw30_arm_fc_rail(t);
+    networkUp = true;
+    const uint32_t latchMs = (uint32_t)UV_FC_DWELL_LATCH_MS;
+    V_fc = 1.0f;
+    for (uint32_t i = 1; i < latchMs; i++) { t++; g_mock_millis = t; detectFaults(); }
+    check(mainState == 2 && error_code == ERR_NONE, "WQ-059 latch: (setup) not yet latched 1 ms short");
+    // Last tick: V_bus over the OV limit (a one-tick transient: OV_BUS is set earlier in the SAME
+    // detectFaults() pass as the UV_FC latch, before its persistence window can latch).
+    t++; g_mock_millis = t; V_bus = LIMIT_V_BUS_MAX + 1.0f;
+    detectFaults();
+    check(mainState == 99 && error_code == ERR_UV_FC, "WQ-059 latch: (setup) UV_FC latched, error_code is the first cause");
+    check((fault_flags & FAULT_OV_BUS) != 0 && (fault_flags & FAULT_UV_FC) != 0,
+          "WQ-059 latch: (non-vacuous) the live word carries the transient OV_BUS beside UV_FC");
+    const uint16_t expect = (uint16_t)(FAULT_UV_FC | FAULT_ERROR);
+    bool allOk = true;
+    for (int n = 0; n < 5; n++) {
+        bool ok = false;
+        uint16_t w = wq59_telem_word(&ok);
+        if (!ok || w != expect) allOk = false;
+        t += 1; g_mock_millis = t; detectFaults();   // State 99: the live word is held, telemetry too
+    }
+    check(allOk, "WQ-059 latch: five consecutive packets carry exactly UV_FC | 0x8000 (no OV_BUS)");
+    check(Udp.last_written[55] == ERR_UV_FC, "WQ-059 latch: error_code byte (offset 55) is the first cause");
+    check(faultFlagsLatched == expect, "WQ-059 latch: faultFlagsLatched is exactly the latching cause | FAULT_ERROR");
+
+    // A second cause after the latch changes the live word and nothing on the wire.
+    triggerFault(FAULT_OV_BATT, ERR_OV_BATT);
+    check((fault_flags & FAULT_OV_BATT) != 0, "WQ-059 second cause: (non-vacuous) the live word gained OV_BATT");
+    check(wq59_telem_word() == expect, "WQ-059 second cause: telemetry unchanged (UV_FC | 0x8000)");
+    check(Udp.last_written[55] == ERR_UV_FC && error_code == ERR_UV_FC,
+          "WQ-059 second cause: error_code remains the first cause");
+#if HIL_SIM
+    check((wq59_hil_frame_word() & (FAULT_OV_BUS | FAULT_OV_BATT)) == (FAULT_OV_BUS | FAULT_OV_BATT),
+          "WQ-059 second cause: the HIL observation frame keeps the full live word");
+#endif
+}
+
+static void test_wq59_state99_force_and_prints() {
+    test_group("WQ-059: State-99 FAULT_ERROR force; 'S' dump and State-99 line print both words");
+    reset_test_state();
+    networkUp = true;
+    mainState = 2;
+    check(telemetryFaultFlags() == 0, "WQ-059 force: nothing latched, state 2 -> 0");
+    mainState = 99;
+    check(telemetryFaultFlags() == FAULT_ERROR && faultFlagsLatched == 0,
+          "WQ-059 force: State 99 with an empty latch word returns 0x8000");
+    bool ok = false;
+    check(wq59_telem_word(&ok) == 0x8000 && ok, "WQ-059 force: packet offset 53 carries 0x8000 in State 99");
+
+    // Prints: live word has an extra transient bit, so the two printed values differ.
+    reset_test_state();
+    mainState = 2;
+    triggerFault(FAULT_UV_FC, ERR_UV_FC);
+    fault_flags |= FAULT_OV_BUS;
+    char want[96];
+    snprintf(want, sizeof(want), "fault_flags=0x%X  (telemetry 0x%X)", (unsigned)fault_flags,
+             (unsigned)(FAULT_UV_FC | FAULT_ERROR));
+    Serial.tx_clear();
+    printTestStatus();
+    check(Serial.tx_contains(want), "WQ-059 'S' dump: prints the live word and the telemetry word");
+    snprintf(want, sizeof(want), "fault_flags=0x%X (telemetry 0x%X)", (unsigned)fault_flags,
+             (unsigned)(FAULT_UV_FC | FAULT_ERROR));
+    Serial.tx_clear();
+    g_mock_millis = 50000;
+    doState99();
+    check(Serial.tx_contains(want), "WQ-059 State-99 line: prints the live word and the telemetry word");
+}
+
+#if HIL_SIM
+static void test_wq59_warm_reset_clears() {
+    test_group("WQ-059: hilWarmReset() clears the telemetry latch; layout unchanged");
+    reset_test_state();
+    networkUp = true;
+    mainState = 2;
+    triggerFault(FAULT_OV_BUS, ERR_OV_BUS);
+    bool ok = false;
+    check(wq59_telem_word(&ok) == (uint16_t)(FAULT_OV_BUS | FAULT_ERROR) && ok,
+          "WQ-059 warm reset: (setup) latched OV_BUS | 0x8000 on the wire, 58 B, checksum valid");
+    hilWarmReset();
+    check(faultFlagsLatched == 0 && fault_flags == 0 && error_code == ERR_NONE,
+          "WQ-059 warm reset: faultFlagsLatched cleared beside fault_flags and error_code");
+    check(wq59_telem_word(&ok) == 0 && ok, "WQ-059 warm reset: telemetry reads 0 again");
+}
+#if HIL_SIM
+// COR-LOW-3: the real dead-link path (updateSensors() past HIL_ZERO_MS) latches FAULT_HIL_LINK.
+static void test_wq59_hil_link_loss_latch() {
+    test_group("WQ-059: the HIL dead-link latch sends 0x8010 / ERR_HIL_STALE through the real path");
+    reset_test_state();
+    networkUp = true;
+    mainState = 2;
+    g_mock_millis = 1000;
+    injectHilFrame(0xF2, 5, 5, 5, 5, 5, 5, 5, 5);
+    updateSensors();
+    g_mock_millis += HIL_ZERO_MS + 1;
+    updateSensors();   // latches FAULT_HIL_LINK / ERR_HIL_STALE
+    check(mainState == 99 && error_code == ERR_HIL_STALE, "WQ-059 link loss: (setup) dead link latched ERR_HIL_STALE");
+    bool ok = false;
+    uint16_t w = wq59_telem_word(&ok);
+    check(ok && w == (uint16_t)(FAULT_HIL_LINK | FAULT_ERROR) && w == 0x8010,
+          "WQ-059 link loss: telemetry offset 53 is 0x8010");
+    check(Udp.last_written[55] == ERR_HIL_STALE, "WQ-059 link loss: error_code byte is ERR_HIL_STALE");
+}
+#endif
+#endif
+
+#if !BENCH_TEST
+// COR-LOW-3: two causes in ONE real detectFaults() pass (OC_FC is checked first, OV_BATT later):
+// the first wins error_code and the wire, the second reaches the live word only.
+static void test_wq59_second_cause_same_pass() {
+    test_group("WQ-059: a second cause in the same detectFaults() pass never reaches telemetry");
+    reset_test_state();
+    networkUp = true;
+    mainState = 1;
+    I_fc = LIMIT_I_FC_MAX + 0.1f;
+    V_batt = LIMIT_V_BATT_MAX + 0.5f;
+    V_bus = 16.0f;
+    detectFaults();
+    check((fault_flags & FAULT_OC_FC) && (fault_flags & FAULT_OV_BATT) && error_code == ERR_OC_FC,
+          "WQ-059 same pass: (non-vacuous) live word has OC_FC and OV_BATT, error_code is OC_FC");
+    bool ok = false;
+    check(wq59_telem_word(&ok) == (uint16_t)(FAULT_OC_FC | FAULT_ERROR) && ok,
+          "WQ-059 same pass: telemetry is OC_FC | 0x8000 only");
+    detectFaults();   // State 99: early return, still unchanged
+    check(wq59_telem_word() == (uint16_t)(FAULT_OC_FC | FAULT_ERROR) && Udp.last_written[55] == ERR_OC_FC,
+          "WQ-059 same pass: unchanged on a later State-99 detectFaults() tick");
+}
+#endif
+
 int main() {
     printf("teensy_controller.ino — unit tests\n");
     printf("===================================\n");
@@ -31342,6 +31551,9 @@ int main() {
     test_fw30_dt_cap_at_new_constants();
     test_fw30_share_cut_holds_dwell_source_depleted();
     test_fw30_fc_only_lockout_and_vfc_escape();
+    test_wq59_purge_dip_not_in_telemetry();
+    test_wq59_latched_cause_only();
+    test_wq59_state99_force_and_prints();
     test_dostate98_g_bringup();
     test_dostate98_bringup_interlocks();
     test_dostate98_bringup_abort();
@@ -31490,6 +31702,16 @@ int main() {
     test_fw30_dt_cap_at_new_constants();
     test_fw30_share_cut_holds_dwell_source_depleted();
     test_fw30_fc_only_lockout_and_vfc_escape();
+    test_wq59_purge_dip_not_in_telemetry();
+    test_wq59_latched_cause_only();
+    test_wq59_state99_force_and_prints();
+#if HIL_SIM
+    test_wq59_warm_reset_clears();
+    test_wq59_hil_link_loss_latch();
+#endif
+#if !BENCH_TEST
+    test_wq59_second_cause_same_pass();
+#endif
     test_fw30_battery_rail_dwell_and_ov_limit();
     test_dostate98_hotplug_guard();
     test_dostate98_bt_bus_fc_charge_guard();

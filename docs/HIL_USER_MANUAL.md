@@ -1431,6 +1431,14 @@ a strategy you intend to move onto the real Pi:
 `V_chg`, `ag105_status`, `switch`, `fault_flags` (plus `t`, since the Pi has a
 clock and the packet carries `timestamp_ms`).
 
+`fault_flags` is only partly telemetry-equivalent since fw v39 (WQ-059 Latched
+Fault Telemetry, D-142). `fb["fault_flags"]` is the observation frame's live
+word. The telemetry word at offset 53 is 0 until a fault latches, then the
+latching cause bit ORed with 0x8000. Only 0x8000 (`FAULT_ERROR`) and the latched
+cause are telemetry-equivalent. The transient bits (UV_FC on H-20 purge dips,
+OV_BUS, the armed-dwell UV_BATT and UV_BUS) and causes raised after the latch
+are HIL-only.
+
 Keys that are **not** — using them makes a strategy simulator-only:
 
 * `soc` — plant truth from the simulator's coulomb count. The real pack has no

@@ -561,7 +561,7 @@ following fields shift +1; the checksum moves from byte 56 to byte 57.
 | 49 | 2 | bt_u16 (droop gain) | — |
 | 51 | 1 | **charger_status** (raw Ag105 Table 6 byte = `ag105_status_raw`) | REINSTATED (v4) — see decode below |
 | 52 | 1 | **switch_state** (bitmask) | shifted +1 (v4) — see bitmask below |
-| 53 | 2 | **fault_flags** (uint16_t LE) | shifted +1 (v4); WIDENED (v3, was 1 byte) |
+| 53 | 2 | **fault_flags** (uint16_t LE) | shifted +1 (v4); WIDENED (v3, was 1 byte); LATCHED faults only since WQ-059 (see 6b-WQ-059) |
 | 55 | 1 | **error_code** (ErrorCode_t) | shifted +1 (v4); NEW (v3) |
 | 56 | 1 | **error_source_state** (mainState at first fault) | shifted +1 (v4); NEW (v3) |
 | 57 | 1 | checksum (XOR of bytes 1–56) | span extended (v4) |
@@ -645,6 +645,40 @@ as follows:
 
 The Pi-side lockstep is the signal-table revision of WQ-053 Look-Ahead Signal Table (D-140),
 which reads this block, the parse code and `test_la_cmd_*` in `test/test_main.cpp`.
+
+#### 6b-WQ-059. Telemetry `fault_flags` carries latched faults only (fw v39 revision)
+
+WQ-059 Latched Fault Telemetry (2026-11-30, fw v39 revision; D-142 Latched Fault Telemetry)
+changes the meaning of the telemetry `fault_flags` field at offset 53. The layout, the length
+(58 bytes), the checksum span (bytes 1–56) and `TELEMETRY_VERSION` (v4) are unchanged.
+
+The telemetry word obeys the following rule:
+
+- While no fault is latched, the word is 0.
+- When a fault latches, the word is the latching cause bit ORed with `FAULT_ERROR` (0x8000).
+- The word stays constant until the latch clears (`hilWarmReset()`, the only site that clears
+  `error_code`; a real board clears it only by reset).
+- In State 99 the word always contains `FAULT_ERROR`.
+
+The firmware implements the rule with the global `faultFlagsLatched`. `triggerFault()` sets it
+once, inside its first-cause branch (`error_code == ERR_NONE`), to `fault_bit | FAULT_ERROR`.
+`telemetryFaultFlags()` returns it with `FAULT_ERROR` forced in State 99, and `sendTelemetry()`
+packs that value. Transient bits that `detectFaults()` set earlier in the same pass are not
+copied. A later cause, which `triggerFault()` ORs into the live word after the latch, does not
+change the telemetry word; `error_code` and `error_source_state` already carry only the first
+cause.
+
+The live `fault_flags` is unchanged. The control and fault logic read it, and it still carries the
+transient indications: UV_FC on an H-20 purge dip, OV_BUS inside its persistence window, and the
+armed-dwell UV_BATT and UV_BUS. The transient bits and the later causes reach only the SD log (BLG
+record `fault_flags`) and the HIL observation frame (offset 13). The serial prints (`[FAULT]`,
+the State-99 1 Hz line, the `S` dump, the profile `FLT=` lines) also print the live word; the
+State-99 line and the `S` dump print the telemetry word beside it.
+
+The Pi safety rule S-11 (SAFE on any `fault_flags` bit) is unchanged and now fires only on a
+latched fault. The Pi-side lockstep is signal-table revision
+`references/FCHEV_Signal_Table_2026-11-30B.xlsx` (`docs/signal_table_changes_2026-11-30B.md`).
+A Pi bag recorded from firmware before this revision carries the live word in `fault_flags`.
 
 ### 6c. Commands
 
@@ -1801,7 +1835,8 @@ implemented in `teensy_controller.ino` unless noted.
 
 - A co-occurring UV bit can be absent from `fault_flags` telemetry if an earlier ungated fault
   trips State 99 first in the same `detectFaults()` pass. `error_code` (primary cause) is still
-  correct; only the secondary diagnostic bit is lost. Accepted.
+  correct; only the secondary diagnostic bit is lost. Accepted. (Since WQ-059 the telemetry word
+  carries the latching cause only, by design.)
 - Ag105 GENSTAT `0x00` (Battery Disconnect) / `0x01` (Low Power) are treated as "not ready"
   rather than faults. Confirmed intentional.
 - `doState3()`'s static `phase` is not defensively reset on abnormal entry: a fault mid-shutdown
