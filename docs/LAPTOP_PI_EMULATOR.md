@@ -10,7 +10,8 @@ and ROS 2 are outside the scope of this tool (WQ-077 Laptop Live EMS).
 1. Use a dedicated USB Ethernet adapter for the Teensy link if you can. The setup removes the normal network
    settings of the adapter that it configures.
 2. Copy the `PiEmulator` folder (or unzip `PiEmulator_<version>.zip`) to the laptop, for example to `C:\PiEmulator`.
-   Keep the `_internal` folder next to `PiEmulator.exe`.
+   Keep the `_internal` folder next to `PiEmulator.exe`. The committed build is
+   `tools/pi_emulator/release/PiEmulator_<version>.zip` in the repository; a `git pull` brings it.
 3. Connect the Ethernet adapter that goes to the Teensy.
 4. Open PowerShell with "Run as administrator".
 5. Run `powershell -ExecutionPolicy Bypass -File C:\PiEmulator\laptop_setup.ps1`.
