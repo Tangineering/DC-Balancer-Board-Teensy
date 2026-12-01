@@ -47,9 +47,6 @@ updated: 2026-11-30
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
 | WQ-003 | Feedforward HIL Legs | Run the HIL drive legs with the drive feedforward enabled | P1 | M | blocked:owner-machine | WQ-068 | hil |
 | WQ-062 | Fw39 HIL Campaign | Run the partial fw v39 HIL campaign and hand the results to the thesis | P1 | M | blocked:owner-machine | WQ-068 | hil |
-| WQ-065 | Fw39 Pending Check Wiring | Score the three PENDING fw v39 HIL checks from BLG v10 data | P2 | M | claimed:round-20261130-5 | — | hil |
-| WQ-066 | Pi Command Cadence Grid | Put the 22-byte HIL Pi command stream on the 20 ms grid | P2 | S | claimed:round-20261130-5 | — | hil |
-| WQ-067 | Fw39 FTP-75 Drive Leg | Add the smoothed 50 Hz FTP-75 drive leg of the fw v39 campaign plan | P2 | S | claimed:round-20261130-5 | — | hil |
 | WQ-009 | Share Noise Bench Capture | Capture the 1 kHz share-noise BLG that settles the open noise questions | P2 | M | blocked:owner-machine | — | bench |
 | WQ-010 | Share Noise Firmware Actions | Implement the fw v37 noise-review firmware actions F1, F3, F4 and F7 | P2 | L | queued | WQ-009 | firmware |
 | WQ-011 | Telemetry Protocol V5 | Add fw_version, loop-rate and boxcar fields as telemetry protocol v5 | P2 | L | queued | — | firmware |
@@ -1187,81 +1184,6 @@ and `driveFf_phErr`).
 hold; the ripple and ramp criteria of section 6.6 are recorded against the FF-off build.
 
 **Verification.** The `benchlog-agent-analysis` skill on the BLG v10 logs; cite the log names.
-
----
-
-### WQ-065 Fw39 Pending Check Wiring — Score the three PENDING fw v39 HIL checks from BLG v10 data
-
-- **Status:** claimed:round-20261130-5 · **Priority:** P2 · **Size:** M · **Track:** hil · **Env:** any
-- **Added:** 2026-11-30 by orchestration session (round-20261130-3 follow-up) from WQ-061 Fw39 HIL Suite Readiness and WQ-005 BLG Version 10
-- **Depends on:** — · **Blocks:** —
-
-**Context.** WQ-061 Fw39 HIL Suite Readiness added three checks to the `fw39` expectation key of `tools/run_hil_suite.py`
-that it could only record as PENDING: `fw39_drive_tick_wq055` (the WQ-055 / WQ-050 mean drive-tick period of 2000 us),
-`fw39_ff_phase_error` (thesis D-623: the FFL-18 phase error within +/- 0.5 frame at every new frame) and
-`fw39_lookahead_rx_rate` (the board-side look-ahead receive rate). No HIL-visible channel carried them. WQ-005 BLG
-Version 10 now logs `loop_period_last_us`, `drive_tick_last_us`, `drive_tick_seq`, `ff_ph_err`, `ff_la_frame` and
-`ff_la_micros` in every BLG v10 record (PLAN.md 9g-WQ-005), but the HIL suite reads only the 18-byte observation frame.
-
-**Scope.**
-- Choose and record the route: (a) read a BLG v10 log written by the HIL Teensy during the leg (check whether a State-2
-  run can be logged under `HIL_SIM`; State-98 profiles and `K 1` are the logged paths today) and score the three checks
-  from it after the run; or (b) report that the route needs a firmware or HIL-frame change, and raise that item. Do
-  not change the HIL frame or the firmware in this item.
-- With route (a), score the three checks with `tools/decode_benchlog.py` (`drive_tick_inherited` excludes the first
-  in-log intervals) and keep their PENDING record when no log is present.
-- Out of scope: the bench criteria (WQ-064 Feedforward Bench Verification, WQ-049 Loop Period Measurement).
-
-**Acceptance.** Either the three checks score from a synthetic BLG v10 log in a test (`make_test_blg.py --v10`), with
-PENDING kept when no log exists, or a written finding names the missing route and a new item carries it; both Python
-suite sets pass with no new failures.
-
-**Verification.** Run both Python suite sets; record the route and the counts.
-
----
-
-### WQ-066 Pi Command Cadence Grid — Put the 22-byte HIL Pi command stream on the 20 ms grid
-
-- **Status:** claimed:round-20261130-5 · **Priority:** P2 · **Size:** S · **Track:** hil · **Env:** any
-- **Added:** 2026-11-30 by orchestration session (round-20261130-3 follow-up) from WQ-061 Fw39 HIL Suite Readiness
-- **Depends on:** — · **Blocks:** —
-
-**Context.** WQ-061 found that the HIL `PiCommander` in `tools/hil_plant_sim.py` re-armed each frame from the wall-clock
-host tick, so the stream ran at 48.6-48.7 frames/s instead of 50. It moved only the 33-byte look-ahead stream to a 20 ms
-deadline grid (50.00 frames/s); the 22-byte stream keeps the old cadence, which changes every existing leg's command
-timing if moved.
-
-**Scope.**
-- Move the 22-byte stream onto the same 20 ms grid; re-pin the WQ-060 digest and any cadence-dependent tests (D-136).
-- Record the change in `docs/HIL_USER_MANUAL.md` section 8.
-- Out of scope: the 33-byte stream (done in WQ-061); firmware.
-
-**Acceptance.** The 22-byte stream measures 50 Hz +/- 1 % in an offline host-plant run; both Python suite sets pass with
-no new failures.
-
-**Verification.** One offline run of a 22-byte leg; both Python suite sets; record the measured rate.
-
----
-
-### WQ-067 Fw39 FTP-75 Drive Leg — Add the smoothed 50 Hz FTP-75 drive leg of the fw v39 campaign plan
-
-- **Status:** claimed:round-20261130-5 · **Priority:** P2 · **Size:** S · **Track:** hil · **Env:** any
-- **Added:** 2026-11-30 by orchestration session (round-20261130-3 follow-up) from WQ-061 Fw39 HIL Suite Readiness
-- **Depends on:** — · **Blocks:** —
-
-**Context.** `docs/hil_campaign_plan_fw39.md` section 4.2 lists a smoothed 50 Hz FTP-75 drive leg (thesis
-`FF_RIPPLE_FIRMWARE_HANDOFF.md` section 7.3.1); WQ-061 did not add it because its scope list did not name it.
-
-**Scope.**
-- Add the leg to `tools/hil_plant_sim.py` and the `fw39` plan of `tools/run_hil_suite.py`, with the feedforward on
-  (`pi_lookahead`) and an FF-off twin, from the thesis smoothed file named in section 7.3.1 (read-only in the thesis
-  repo; copy the profile in with its source commit).
-- Document it in `docs/HIL_SCENARIOS.md` section 12.
-- Out of scope: running the campaign (WQ-062 Fw39 HIL Campaign).
-
-**Acceptance.** The leg runs end to end in the offline host plant; both Python suite sets pass with no new failures.
-
-**Verification.** One offline run; both Python suite sets; record the counts.
 
 ---
 
