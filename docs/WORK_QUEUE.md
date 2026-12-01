@@ -29,7 +29,7 @@ How to use it:
   owner. Rules in `work-queue-add`, "Field rules".
 
 ```yaml
-next_id: WQ-071
+next_id: WQ-072
 updated: 2026-11-30
 ```
 
@@ -44,6 +44,7 @@ updated: 2026-11-30
 | WQ-068 | Feedforward Measurement Logging | Log and observe the fw v39 feedforward in Run, on the bench and on HIL | P1 | L | blocked:owner-machine | — | firmware |
 | WQ-069 | Pack Floor HIL Legs | Make soc-depletion arm UV_BATT and keep handoff-sag above the pack floor | P1 | S | claimed:round-20261130-5 | — | hil |
 | WQ-070 | Look-Ahead Grid Sampling | Sample the HIL look-ahead profile on the 20 ms grid and scope the phase-error check | P1 | S | claimed:round-20261130-5 | — | hil |
+| WQ-071 | HIL Warm Reset Look-Ahead | Clear the look-ahead latch in hilWarmReset() so a 22-byte leg never runs FFL-18 | P1 | S | queued | — | firmware |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | WQ-068 | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
@@ -1237,6 +1238,40 @@ the grid (frame-to-frame setpoint differences equal the profile's grid differenc
 targeted tests pass; D-136 re-pins name old and new values.
 
 **Verification.** Record the offline frame check, the re-scored values, and the test counts.
+
+---
+
+### WQ-071 HIL Warm Reset Look-Ahead — Clear the look-ahead latch in hilWarmReset() so a 22-byte leg never runs FFL-18
+
+- **Status:** queued · **Priority:** P1 · **Size:** S · **Track:** firmware · **Env:** any
+- **Added:** 2026-11-30 by orchestration session (round-20261130-5; WQ-062 Fw39 HIL Campaign Block C board-defect finding, report `HIL Results/hil_report_20261130_225210`)
+- **Depends on:** — · **Blocks:** —
+
+**Context.** On the HIL rig (fw v39 + WQ-068, `c24e4ca`), every 22-byte leg that ran after a look-ahead leg on the same boot
+ran FFL-18: all State-2 rows of the ten Block C legs show `ff_bits` 31 (FFL-18 path in use, look-ahead seen) although those
+legs send only 22-byte packets, and `la_rx_count` stays frozen at the earlier legs' 4400. `driveFfLa_seen` /
+`driveFfLa_laSeen` are latched (`teensy_controller.ino` near 8771 and 8780) and cleared only in `checkPiWatchdog()`
+(near 8626), which runs only in States 2/3; `hilWarmReset()` resets no `driveFf*` state. With no look-ahead arriving, the
+FINDING A hold rule (near 14541) alternates a_ref at 50 Hz and rails the motor at 12 A for about 1.5 ms at each frame
+edge; on `ems-y-b30-v3` that pushed I_fc to 1.4609 A, over the single-sample `LIMIT_I_FC_MAX` 1.4 A, and latched OC_FC at
+16.023 s. The night's campaign worked around it by rebooting the board (re-upload of the same image) before the 22-byte
+legs. The vehicle-side question (FFL-18 latched after a mid-cruise fall-back to 22-byte packets) is Q-31 Look-Ahead
+Fallback Latch.
+
+**Scope.**
+- In `hilWarmReset()` (HIL_SIM only), clear the look-ahead link state a fresh boot has: `driveFfLa_seen`, `driveFfLa_laSeen`,
+  the look-ahead frame/count state the 33-byte receive path keeps, and the FFL-18 phase-clock state, exactly as the State-2/3
+  Pi-watchdog clear does (mirror it; one shared helper if that is cleaner). Do not change production behaviour.
+- Host test: a 33-byte stream, then a warm reset, then a 22-byte stream gives `driveFfPathSelected()` false and `ff_bits`
+  bit0 clear; and a 33-byte stream after the warm reset re-enables FFL-18.
+- Revision block in ledger row 39 (or the row of the next build) and the `.ino` changelog.
+- Out of scope: the production fall-back behaviour (Q-31); the HIL suite precondition (WQ-070 adds it).
+
+**Acceptance.** All four firmware targets pass with the new tests; Teensy 4.1 compiles with 0 warnings in both
+configurations. Owner-verifiable: flashing needs Ricky's approval; after it, a HIL session with a look-ahead leg followed
+by a 22-byte leg shows `ff_bits` bit0 clear on the second leg.
+
+**Verification.** Test counts, compile sizes; after the flash, the `ff_path_clean` check on a mixed-order run.
 
 ---
 
