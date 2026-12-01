@@ -786,7 +786,7 @@ pairing, the encoder/current-noise analysis, the v37 scope), WORK_QUEUE 0j / 0k.
   `D` regen branch - **no regen charging on this board revision**. Tests 5238 / 210 / 5549 / 51. The bench PC now
   has MSYS2 UCRT64 g++ (set TMP/TEMP; g++ cannot write to C:\WINDOWS).
 
-## Status & session addendum (2026-11-30: fw v39 PENDING FLASH; owner-review rulings D-133 to D-143; round-20261130-1 to round-20261130-4)
+## Status & session addendum (2026-11-30: fw v39 PENDING FLASH; owner-review rulings D-133 to D-143; round-20261130-1 to round-20261130-5)
 
 The board runs fw v37 rev 2. fw v38 (ledger row 38) is not flashed on its own: under D-131 Firmware Version Plan its
 revisions ship inside fw v39 (ledger row 39, built by WQ-008 Drive Feedforward Firmware, PENDING FLASH), and the charger
@@ -861,6 +861,17 @@ round (WQ-043 BQ25798 Charger Firmware) takes fw v40, which also enables FC char
   a fault latches, then the latching cause bit | 0x8000 until the clear (`hilWarmReset()`; production: reboot); the live
   word with the transient bits stays on the BLG and the HIL observation frame. Newest signal table:
   `references/FCHEV_Signal_Table_2026-11-30B.xlsx` (S-11 unchanged).
+- **fw v39 revision WQ-068 Feedforward Measurement Logging (round-20261130-5, D-145; FLASHED on the HIL Teensy
+  2026-11-30 from `c24e4ca`, tests 6290 / 732 / 6556 / 51):** a Run log samples BLG v10 through Idle, Run and Finish
+  (bench: State-1 key `L` -> `RLnnnn.BLG`; HIL: 8-byte control frame 0xB7 from the locked host -> `HLnnnn.BLG`, run
+  tag in header bytes 28-31). It opens only in Idle; its finish is held off in States 2/3; under `HIL_SIM` the link age is
+  frozen across Run-log card I/O in States 0/1. The HIL observation frame is 65 B (bytes 0-16 unchanged, checksum at
+  64), so `fw39_drive_tick_wq055`, `fw39_ff_phase_error` and `fw39_lookahead_rx_rate` score inside each leg. HIL suite:
+  `--sd-log`, the A/B pair `drive-ripple-meas-ff` / `sd-log-ab-meas-ff` (fixed roles), `tools/hil_sd_log.py` maps card
+  files to report legs by tag. `LOG_FORMAT_VERSION` stays 10. The open stall is unmeasured on hardware. The USB
+  Teensy on the orchestration PC is always the HIL Teensy; the bench Teensy is flashed from Ricky's laptop. Also this
+  round: WQ-065 (the BLG route finding), WQ-066 (the 22-byte HIL command stream on the 20 ms grid, 50.00 pkt/s),
+  WQ-067 (the smoothed 50 Hz FTP-75 legs `ems-ftp75-smooth` / `-ff`).
 - **D-BT-SQ bridge (D-125, D-133, D-139):** the bridge rework is NOT done. The fuse is the unbranded 5 A ATM mini blade
   of the MuHize 16 AWG MINI in-line holder, bridged with 18 AWG bodge wire; its interrupting rating is
   `TODO(verify: fuse datasheet / T-A-05c)`. The approved bodge record (WQ-048 follow-up, with the D-139 fuse sentence)
