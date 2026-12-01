@@ -22558,6 +22558,8 @@ static void test_wq63_dip_allowance_seam() {
     check(flipAt == 502, "(A1) the flip fires on the 500th counted tick: tick 502 of a run with a 2-tick dip (strict alone: tick 752)");
     check(encDirFlipCount == 1 && encDirSign == -1 && Serial.tx_contains("ENC DIR FLIP #1"),
           "(A1) exactly one flip, through the shared flip path (sign, count, print)");
+    check(Serial.tx_contains("sign now -1 (dip-tolerant)"),
+          "(A1) the flip line names the dip-tolerant window as the one that fired (review LOW-5)");
     check(encDirRunawayTicks == 0 && encDirDipTicks == 0 && encDirDipMisses == 0,
           "(A1) a flip clears BOTH windows (the strict partial count earned under the old sign is dropped)");
     check(encDirStorePending, "(A1) the dip-window flip requests the deferred EEPROM commit like any flip");
@@ -22646,6 +22648,8 @@ static void test_wq63_strict_window_still_flips() {
           "(B) the flip lands on tick 601 = the strict window's 500th tick (opened at 102), exactly the fw v28 rev 2 tick");
     check(encDirFlipCount == 1 && encDirRunawayTicks == 0 && encDirDipTicks == 0,
           "(B) one flip; both windows cleared by it");
+    check(Serial.tx_contains("sign now -1") && !Serial.tx_contains("(dip-tolerant)"),
+          "(B) the strict window's flip line carries no dip-tolerant tag (review LOW-5)");
 }
 
 // (C) Lockout, cap and braking apply to the dip-tolerant window too.
@@ -22660,7 +22664,10 @@ static void test_wq63_lockout_cap_and_braking() {
     wq63_tick(v, -3.0f);                                  // dip: strict resets, dip window absorbs
     for (int i = 0; i < 205; i++) { if (wq63_tick(v, -12.0f)) flips++; v += 0.001f; }
     check(flips == 0 && encDirFlipCount == 1, "(C1) a dip-window completion inside the 5 s lockout takes no flip");
-    check(encDirDipTicks < 10, "(C1) and the completed dip window is cleared, not left armed to fire at lockout expiry");
+    // The dip window completed on the 200th post-dip tick and was cleared; the 5 ticks after it
+    // re-opened a fresh window. The strict window, reset by the dip, holds the 205 post-dip ticks.
+    check(encDirDipTicks == 5 && encDirDipMisses == 0 && encDirRunawayTicks == 205,
+          "(C1) and the completed dip window is cleared (5 ticks since its completion), not left armed to fire at lockout expiry");
     // C2: past the cap, a dip-window completion prints the cap line once and does not flip.
     reset_test_state();
     encDirFlipCount = ENC_DIR_FLIP_MAX;
@@ -22690,6 +22697,29 @@ static void test_wq63_lockout_cap_and_braking() {
     check(encDirFlipCount == 0, "(C4) ten windows at a held 2.0 m/s against the rail, with sub-gate ticks, take no flip (growth condition)");
 }
 
+// (C5) Review LOW-1: the State-98 'Q' exit drops both partial windows at the profile boundary.
+static void test_wq63_q_exit_clears_windows() {
+    test_group("WQ-063: the State-98 'Q' exit drops the strict and the dip-tolerant windows");
+    reset_test_state();
+    mainState          = 98;
+    encDirRunawayTicks = 300;
+    encDirDipTicks     = 300;
+    encDirDipMisses    = 2;
+    Serial.rx_queue.push('Q');
+    doState98();
+    check(mainState == 1, "(C5) setup: 'Q' returns to State 1");
+    check(encDirRunawayTicks == 0, "(C5) 'Q' drops the partial strict window");
+    check(encDirDipTicks == 0 && encDirDipMisses == 0, "(C5) 'Q' drops the partial dip-tolerant window");
+    // Review LOW-5: the State-98 'S' dump reports the dip-tolerant window beside the strict one.
+    reset_test_state();
+    encDirRunawayTicks = 17;
+    encDirDipTicks     = 42;
+    encDirDipMisses    = 1;
+    printTestStatus();
+    check(Serial.tx_contains("window=17/500") && Serial.tx_contains("dipWindow=42+1"),
+          "(C5) 'S' dump: dipWindow=<counted>+<absorbed> is printed beside window=");
+}
+
 #ifdef ENCODER_HARNESS_EMBEDDED   // the harness (run_case, the real plant) is in the production build only
 // (D) Correctly wired closed-loop drives through the real plant (encoder-defect harness): FFL-18
 // (look-ahead stream) and the fw v38 law, ramps, cruise, braking steps and the zero cutoff. No flip,
@@ -22703,6 +22733,10 @@ static void test_wq63_no_false_flip_closed_loop() {
         { "step 0->1.2, hold, step to 0",                 [](double t) { return t < 3.0 ? 1.2 : 0.0; }, 5.0 },
         { "step 0->2.0, hard brake to 0",                 [](double t) { return t < 3.0 ? 2.0 : 0.0; }, 5.0 },
         { "accel/decel cycles 0.4<->2.5",                 [](double t) { return (fmod(t, 2.0) < 1.0) ? 2.5 : 0.4; }, 8.0 },
+        // Review LOW-3: reverse-direction driving and a sign reversal (braking through zero into
+        // reverse drive, where command and velocity oppose until the wheel stops).
+        { "reverse: ramp 0->-1.2, hold, brake to 0",      [](double t) { return t < 2.0 ? -0.6 * t : (t < 4.0 ? -1.2 : 0.0); }, 6.0 },
+        { "sign reversal +1.5 -> -1.5 -> +1.5 -> 0",      [](double t) { return t < 2.5 ? 1.5 : (t < 5.0 ? -1.5 : (t < 7.5 ? 1.5 : 0.0)); }, 9.0 },
     };
     int flipsFf = 0, flipsFb = 0, worstStrict = 0, worstDip = 0;
     for (const Prof& p : profs) {
@@ -22945,6 +22979,8 @@ static void test_fw28r3_clear_key() {
     encDirLoadStoredSign();
     encDirFlipCount    = 2;
     encDirRunawayTicks = 300;
+    encDirDipTicks     = 300;   // WQ-063 review LOW-1: the dip-tolerant window is cleared too
+    encDirDipMisses    = 2;
     check(encDirSign == -1, "(11) precondition: the board is running on a stored -1");
 
     mainState = 98;
@@ -22961,6 +22997,8 @@ static void test_fw28r3_clear_key() {
           "(11) the erased pattern is 0xFF on every cell — indistinguishable from a virgin board");
     check(encDirFlipCount == 0 && encDirRunawayTicks == 0,
           "(11) 'Z' also re-arms the per-boot flip budget and drops the partial window");
+    check(encDirDipTicks == 0 && encDirDipMisses == 0,
+          "(11) WQ-063: 'Z' also drops the partial dip-tolerant window");
     check(Serial.tx_contains("stored record cleared"), "(11) the clear is acknowledged");
     check(mainState == 98, "(11) 'Z' does not leave State 98");
 
@@ -23208,6 +23246,8 @@ static void test_fw28r2_hil_gating() {
     check(encDirRunawayTicks == 0,
           "(5) HIL: the window counter stays at zero (the compiled-out body clears it and "
           "returns)");
+    check(encDirDipTicks == 0 && encDirDipMisses == 0,
+          "(5) HIL: WQ-063: the dip-tolerant window stays at zero too");
     check(!Serial.tx_contains("ENC DIR FLIP"),
           "(5) HIL: nothing is printed — a flip there could change no number but would still "
           "move the operator-facing output");
@@ -31099,6 +31139,7 @@ int main() {
     test_wq63_dip_allowance_seam();         // WQ-063: the dip-tolerant second window
     test_wq63_strict_window_still_flips();
     test_wq63_lockout_cap_and_braking();
+    test_wq63_q_exit_clears_windows();
 #ifdef ENCODER_HARNESS_EMBEDDED
     test_wq63_no_false_flip_closed_loop();
 #endif

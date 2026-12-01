@@ -46,7 +46,8 @@
  *   both. Flip ticks, fw v38 law / FFL-18 at 1.0 / 1.2 m/s: 517 / 517 / 1003 / 517 before, 517 /
  *   517 / 519 / 517 after. The strict window still flips on its own, so no inversion is caught
  *   later; the external-push false-positive bound widens by at most 4 sub-gate ticks per window.
- *   No wire, BLG, HIL-frame or 'S' dump change (window= still reports the strict count).
+ *   No wire, BLG or HIL-frame change. Review fixes: the flip line ends ' (dip-tolerant)' when that
+ *   window fired, and the 'S' dump prints dipWindow=<counted>+<absorbed> beside window=.
  *
  * DRIVE REFERENCE FEEDFORWARD PROTOTYPE (2026-11-23, branch claude/drive-ff on fw v38; NOT A
  *   VERSION, default OFF). USE_DRIVE_FEEDFORWARD 1 adds a reference shaper (rate limit 2.0 m/s^2,
@@ -567,7 +568,10 @@
  *     condition is tested when the window CLOSES: (6) GROWTH — |v_actual| must have risen by
  *     >= 0.10 m/s across the window, because 1-5 also admit a CONSTANT magnitude, i.e. a correctly
  *     wired vehicle held at speed against the rail on an incline or a dyno; a window that
- *     completes without the growth resets and takes no flip. On detection the sign flips, the
+ *     completes without the growth resets and takes no flip. (These are the STRICT window's rules;
+ *     since WQ-063 a dip-tolerant second window runs beside it and absorbs up to
+ *     ENC_DIR_RUNAWAY_DIP_MAX ticks per window that fail only condition (3) - see the fw v39 REV
+ *     (WQ-063) block above.) On detection the sign flips, the
  *     already-published v_actual is negated in place so the correction reaches THIS tick's motor
  *     command, resetDriveControlState() clears the railed Hanus state (the flip steps the error by
  *     2|v|, and carrying a saturated state across it would answer a correct measurement with a
@@ -12849,6 +12853,8 @@ void printTestStatus() {
     Serial.print("  flips=");     Serial.print(encDirFlipCount);
     Serial.print("  window=");    Serial.print(encDirRunawayTicks);
     Serial.print("/");            Serial.print((unsigned)ENC_DIR_RUNAWAY_TICKS);
+    Serial.print("  dipWindow="); Serial.print(encDirDipTicks);   // WQ-063: the dip-tolerant window (+ absorbed sub-gate ticks)
+    Serial.print("+");            Serial.print((unsigned)encDirDipMisses);
     // fw v28 rev 3: the STORED sign beside the live one. stored=none is a virgin or cleared
     // board; a stored value that disagrees with dirSign means the sign was cleared ('Z') or
     // flipped since boot, or — under HIL_SIM — that the record was read but deliberately not
@@ -17604,7 +17610,7 @@ void updateWheelSpeed() {
 // a completed window whose growth test passed; the lockout and the cap are tested here, in the
 // same order as fw v28 rev 2.
 #if !HIL_SIM
-static bool encDirTakeFlip(float vMag) {
+static bool encDirTakeFlip(float vMag, bool dipWindow) {   // dipWindow: the dip-tolerant window completed (review LOW-5)
     if (encDirLockoutMs != 0 && (int32_t)(millis() - encDirLockoutMs) < 0) return false;   // locked out
     encDirLockoutMs = millis() + ENC_DIR_FLIP_LOCKOUT_MS;
     if (encDirLockoutMs == 0) encDirLockoutMs = 1;   // 0 is the "no lockout" sentinel
@@ -17647,7 +17653,8 @@ static bool encDirTakeFlip(float vMag) {
     Serial.print(" m/s vs I=");
     Serial.print(current, 2);
     Serial.print(" A - sign now ");
-    Serial.println((int)encDirSign);
+    Serial.print((int)encDirSign);
+    Serial.println(dipWindow ? " (dip-tolerant)" : "");   // WQ-063 review LOW-5: which window fired
     // fw v28 rev 3 (operator ruling 2026-09-08): persist the corrected sign so that the NEXT power
     // cycle starts from it. The per-boot flip cap bounds this at ENC_DIR_FLIP_MAX requests.
     // fw v28 rev 4 (operator ruling 2026-09-08 evening): the write is REQUESTED here and PERFORMED
@@ -17778,8 +17785,8 @@ void updateEncoderDirectionSense() {
     //    tick where both complete the strict window's decision is the fw v28 rev 2 decision. A
     //    lockout or the cap blocks the second attempt too (the cap path arms the lockout), so a
     //    tick never prints twice or flips twice. ────────────────────────────────────────────────
-    if (strictFlipCandidate && encDirTakeFlip(vMag)) return;
-    if (dipFlipCandidate) (void)encDirTakeFlip(vMag);
+    if (strictFlipCandidate && encDirTakeFlip(vMag, false)) return;
+    if (dipFlipCandidate) (void)encDirTakeFlip(vMag, true);
 #endif
 }
 
