@@ -516,3 +516,14 @@ Items marked `TODO(calibrate)` / `TODO(verify)` in the source still need bench v
   (fw v18+ — this changed from the earlier 120-slot/240-count disc when the operator swapped in
   the 90-tooth wheel; see `docs/firmware-versions.md` row 18)
 - AD5443 SPI timing/word-format verification against `references/Datasheets/ad5426_5432_5443.pdf`
+
+## Laptop Pi emulator (WQ-076)
+
+`tools/pi_emulator/` lets the bench laptop stand in for the Raspberry Pi: it plays fixed profiles (the drive cycles of
+`references/drive_cycles/`, the HIL hold-5050 legs, the HIL share-step timeline and the WQ-064 2.0 -> 1.2 m/s step) as
+the Pi's 22-byte or 33-byte command stream at 50 Hz, receives telemetry v4, applies the Pi's S-11 / S-02 / S-26
+reactions, and writes one run folder per run that correlates with the board's `RLnnnn.BLG`. The command encoder is
+`tools/pi_command.py`, which `tools/hil_plant_sim.py` imports too (one encoder for the HIL rig and the bench).
+Operator checklist: `docs/LAPTOP_PI_EMULATOR.md`. Build the executable and the release zip with
+`tools/pi_emulator/build_exe.ps1`; the code also runs as a stdlib script on Python 3.8 or newer
+(`tools/pi_emulator/run_emulator.py`). Tests: `tools/test_pi_emulator.py` (pytest, or plain `py -3.8` without pytest).

@@ -35,3 +35,8 @@ logs/rail_spectral/
 # used by `run_tests_encoder_ff --ff-lag` (docs/drive_ff_prototype.md section 9).
 test/run_tests_encoder_ff
 test/run_tests_encoder_ff.exe
+
+# WQ-076 Laptop Pi Emulator: build outputs of tools/pi_emulator/build_exe.ps1 (the exe, the release
+# folder and zip, the PyInstaller work files) and the run folders of a script run from tools/.
+tools/pi_emulator/dist/
+tools/runs/
