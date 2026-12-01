@@ -307,7 +307,7 @@ itself to 1e-4 A.
 4. Add a BLG field for the feedforward current before bench evaluation, or accept the offline
    reconstruction.
 5. Run the HIL drive legs (`ems-drive-cycle`, `ems-y-b30-v1`, `drive-ripple-meas`,
-   `drive-ripple-force`, `pi-silence`) with the feature enabled.
+   `drive-ripple-force`, `pi-silence`) with the feature enabled. Closed by Section 11 (WQ-003 Feedforward HIL Legs).
 
 ## 8. Reconciliation with the look-ahead feedforward FFL-18
 
@@ -800,3 +800,58 @@ the feedforward path and uses a cruise of 1.2 m/s there, so that the shaped ramp
 the first detection window ends. The
 WQ-004 `--ff-lag` harness plays the 33-byte look-ahead stream from its profile. The host test of
 FF section 6.6 steps 5 to 9 (`test_drive_ff_lookahead_shaper`) is written separately.
+
+## 11. HIL drive legs with FFL-18 off and on (WQ-003 Feedforward HIL Legs)
+
+### 11.1 Method
+
+The legs ran on the HIL rig with one fw v39 image (`HIL_SIM 1`, `USE_ETHERNET 1`, `USE_DRIVE_FEEDFORWARD 1`). The
+FF-off runs send the 22-byte command stream, on which fw v39 runs the fw v38 feedback law (Section 10.5); the FF-on
+runs send the 33-byte look-ahead stream (`--lookahead on`). The State-2 `ff_bits` value confirms the path in every run:
+22 (0x16, feedback law) for FF off and 31 (0x1F, FFL-18) for FF on, on every State-2 tick. The RMS speed error is
+v_actual - cmd_v_sp over State 2 at t >= 2 s. The overshoot is the peak v_actual against the setpoint of the step.
+Hand-off `docs/HANDOFF_HIL_FW39_20261201.md` sections 4.1 to 4.3 hold the ripple and step detail.
+
+### 11.2 Results
+
+Table 11.1 gives the drive-ripple 1x current lock-in (A) at the four holds (meas leg 0.020 m/s artefact, force leg
+1.0 N), from `HIL Results/hil_report_20261130_235401` (FF off) and `hil_report_20261201_000559` (FF on).
+
+**Table 11.1.** Current 1x lock-in (A).
+
+| Hold (m/s) | meas FF off | meas FF on | force FF off | force FF on |
+|---|---|---|---|---|
+| 1.0 | 0.6535 | 0.6561 | 0.7035 | 0.7047 |
+| 1.5 | 0.6362 | 0.6384 | 0.4568 | 0.4571 |
+| 2.2 | 0.5976 | 0.6005 | 0.2929 | 0.2924 |
+| 2.7 | 0.5652 | 0.5669 | 0.2256 | 0.2252 |
+
+The two paths agree within 0.5 % at every hold, inside the suite's +/-15 % lock-in band, and every value is within
+0.3 % of the `tools/drive_ripple.py` prediction on the repository law. The feedforward does not change the 1x
+response because the ripple is outside its reference path (Section 4.6).
+
+Table 11.2 gives the step and RMS figures per leg.
+
+**Table 11.2.** Step overshoot and Run-window RMS speed error.
+
+| Leg | Quantity | FF off | FF on | Folders (FF off / FF on) |
+|---|---|---|---|---|
+| drive-ripple-meas | 0 to 2.0 m/s step: settle / overshoot | 1.845 s / 8.55 % | 1.229 s / 1.62 % | 235401 / 000559 |
+| drive-ripple-force | 0 to 2.0 m/s step: settle / overshoot | 1.800 s / 9.02 % | 1.256 s / 1.65 % (one-revolution average) | 235401 / 000559 |
+| ems-drive-cycle | RMS speed error | 0.010568 m/s | 0.005165 m/s | 235401 / 000559 |
+| ems-y-b30-v1 | RMS speed error | 0.043317 m/s | 0.036778 m/s | 20261130_230538 / 20261201_093332 |
+| pi-silence | 0 to 1.2 m/s step: peak / overshoot | 1.35061 m/s / 12.55 % | 1.21462 m/s / 1.22 % | 20261130_223358 / 20261201_093332 |
+
+The folder names abbreviate `HIL Results/hil_report_20261130_*` (235401) and `hil_report_20261201_*` (000559). With
+FFL-18 the step overshoot falls from 8.55 to 9.02 % to 1.22 to 1.65 %, below the fw v38 figure on every step leg.
+The RMS speed error falls by 51.1 % on ems-drive-cycle and by 15.1 % on ems-y-b30-v1. The
+pi-silence RMS (0.2528 m/s FF off, 0.2545 m/s FF on) is dominated by the stop after the Pi falls silent and is not a
+tracking figure. The FF-on launch from standstill steps the motor current to 9.52 A in one tick (10.825 A peak on
+ems-drive-cycle); thesis modeling D-710 keeps the launch seed at the measured speed (proposed, pending review).
+
+### 11.3 Scope
+
+The comparison uses one image with the two command streams, not the two `USE_DRIVE_FEEDFORWARD` images of the
+original item text: on fw v39 the 22-byte stream selects the fw v38 law (Section 10.5), so the FF-off runs exercise
+the same law as a `USE_DRIVE_FEEDFORWARD 0` build. The drive stimuli are those of fw v37 and the bench; the suite
+bands were not re-pinned.
