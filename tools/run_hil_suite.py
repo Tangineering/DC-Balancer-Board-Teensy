@@ -552,9 +552,13 @@ BUS_CUT_DARK_A = gov_mod.GOV_CONST["SHARE_HANDOFF_MIN_A"]
 # it is the `ftp75-mpc` frontier's CANDIDATE leg — gating it differently from
 # the reference and bound it is ranked against would produce a frontier that can
 # never assemble, which is the argument that admitted `ems-ftp75-dp`.
+# `ems-ftp75-smooth` / `-smooth-ff` joined 2026-11-30 (WQ-067): the thesis's
+# smoothed 50 Hz FTP-75 bench cycle (FF handoff section 7.3.1), FF off and on;
+# 343 s each, the same cost argument.
 FTP75_SCENARIOS = frozenset({"ems-ftp75-5050", "ems-ftp75-socband",
                              "ems-ftp75-sdp", "ems-ftp75-dp",
-                             "ems-ftp75-mpc"})
+                             "ems-ftp75-mpc", "ems-ftp75-smooth",
+                             "ems-ftp75-smooth-ff"})
 
 # ── The five COMPRESSED FTP-75 legs, opt-in behind --with-ftp75c ────────────
 # A SEPARATE SET AND A SEPARATE FLAG, not an extension of the pair above, for
@@ -663,6 +667,11 @@ FW39_LEG_CLASS = {
     "ems-ftp75-dp": (FW39, "FTP-75 table play-back; opt-in --with-ftp75"),
     "ems-ftp75-mpc": (FW39, "charge-edge census admits 0; opt-in "
                             "--with-ftp75"),
+    "ems-ftp75-smooth": (FW39, "smoothed 50 Hz FTP-75 bench cycle, FF off "
+                               "(thesis 7.3.1, WQ-067); opt-in --with-ftp75"),
+    "ems-ftp75-smooth-ff": (FW39, "smoothed 50 Hz FTP-75 bench cycle, FF on "
+                                  "(thesis 7.3.1, WQ-067); opt-in "
+                                  "--with-ftp75"),
     "ems-ftp75c-5050": (FW39, "regen duty on the compensated plant; opt-in "
                               "--with-ftp75c"),
     "ems-ftp75c-sdp": (FW39, "regen duty; opt-in --with-ftp75c"),
@@ -8546,6 +8555,36 @@ FAULT_EXPECTATIONS["purge-dip"] = {
     ],
     "fw39": {"lookahead_rate": _fw39_la_spec(), "pending": []},
 }
+
+# ems-ftp75-smooth / -smooth-ff (WQ-067). The smoothed 50 Hz FTP-75 bench
+# cycle under `hold-5050`: the EMS never moves the split, so the leg scores the
+# drive loop on a long cycle. Provisional, first registration (no board run):
+# the cycle must run to its 3.5 m/s peak (raw t = 240 s, sim t = 245 s) and the
+# run must stay in Run to 3 s before the profile end (sim t = 338 s).
+# `hold-5050` never commands charge_goal, so no charge-path expectation applies.
+_FTPS_PEAK_W = (240.0, 250.0)
+_FTPS_PEAK_CMD_MIN = 0.95 * 3.5
+for _n, _ff in (("ems-ftp75-smooth", False), ("ems-ftp75-smooth-ff", True)):
+    FAULT_EXPECTATIONS[_n] = {
+        "source": ("hil_plant_sim.SCENARIOS['%s'] + references/drive_cycles/"
+                   "FTP75_smoothed_50Hz_3.5mps.csv (thesis FF handoff "
+                   "7.3.1, tools/gen_ftp75_smooth_profile.py)" % _n),
+        "allow_only": 0,
+        "survive_to": {"t": SCENARIOS[_n]["ems_run_exit_s"] - 4.0,
+                       "states": {2}},
+        "signals_require": [
+            {"name": "ftps_peak_commanded", "column": "cmd_v_sp",
+             "min_value": _FTPS_PEAK_CMD_MIN, "t_window": _FTPS_PEAK_W,
+             "provisional_note": "first registration (WQ-067), no board run",
+             "label": "the smoothed FTP-75 peak (3.5 m/s at t = 245 s) was "
+                      "commanded"},
+        ],
+    }
+    if _ff:
+        FAULT_EXPECTATIONS[_n]["fw39"] = {
+            "lookahead_rate": _fw39_la_spec(),
+            "pending": [_FW39_PENDING_PHASE, _FW39_PENDING_LA_RX]}
+del _n, _ff
 
 
 # ═════════════════════════════════════════════════════════════════════════════

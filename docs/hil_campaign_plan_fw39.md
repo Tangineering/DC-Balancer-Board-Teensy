@@ -74,7 +74,7 @@ look-ahead), except where noted.
 | `drive-ripple-meas`, `drive-ripple-force` | 09R `tab:hil-fw37-ripple` gets fw v39 columns; 06R todo "excess of the fw v39 amplitude over the HIL prediction"; 10R drive table "HIL" column (1.0 and 2.7 m/s ripple) |
 | 0 to 2 m/s step (inside `drive-ripple-*`) | 10R drive table: step settling 2 % and overshoot for fw v39 |
 | `ems-drive-cycle` (58 s two-level cycle) | 10R RMS speed error (0.0106 m/s on fw v37 today) |
-| FTP-75 drive cycle, smoothed 50 Hz file (FF section 7.3.1, thesis D-518) | 10R "Drive Cycle Experiment Data" and the bench FTP-75 comparison; new or adapted leg |
+| FTP-75 drive cycle, smoothed 50 Hz file (FF section 7.3.1, thesis D-518) | 10R "Drive Cycle Experiment Data" and the bench FTP-75 comparison; legs `ems-ftp75-smooth` (FF off) and `ems-ftp75-smooth-ff` (FF on), WQ-067, opt-in `--with-ftp75`, `docs/HIL_SCENARIOS.md` section 12.8 |
 | Phase-clock check (ON only) | D-623 phase error per frame; the thesis bench criterion rehearsed on HIL |
 
 ### 4.3 Block C: simple EMS strategies (goal 1)

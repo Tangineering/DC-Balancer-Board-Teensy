@@ -1411,6 +1411,8 @@ EXPECTED_SCENARIO_NAMES = {
     # drive legs, and four new legs.
     "drive-ripple-meas-ff", "drive-ripple-force-ff", "ems-drive-cycle-ff",
     "exact-tick", "lookahead-fallback", "share-step", "purge-dip",
+    # WQ-067 (2026-11-30): the smoothed 50 Hz FTP-75 bench cycle, FF off / on.
+    "ems-ftp75-smooth", "ems-ftp75-smooth-ff",
 }
 
 
@@ -1553,6 +1555,9 @@ EXPECTED_SCENARIO_DURATIONS_S = {
     "lookahead-fallback": 28.0,
     "share-step": 24.4,
     "purge-dip": 16.0,
+    # WQ-067: profile end 338.0 s + 1 s to the Run exit + 4 s tail.
+    "ems-ftp75-smooth": 343.0,
+    "ems-ftp75-smooth-ff": 343.0,
 }
 
 
@@ -10367,7 +10372,10 @@ def test_preload_tripwire_ftp75_legs_are_exactly_the_non_exempt_set():
         # the `ftp75c` frontier tuple's stimulus-coherence precondition hold
         # by construction.
         "ems-ftp75c-5050", "ems-ftp75c-socband", "ems-ftp75c-sdp",
-        "ems-ftp75c-dp", "ems-ftp75c-mpc"}
+        "ems-ftp75c-dp", "ems-ftp75c-mpc",
+        # WQ-067: the smoothed 50 Hz FTP-75 legs declare FTP75_PRELOAD_A (0.0)
+        # like every other drive-cycle leg.
+        "ems-ftp75-smooth", "ems-ftp75-smooth-ff"}
 
 
 # ── Requirement 2: sidecar aux_preload_a correctness ────────────────────────
