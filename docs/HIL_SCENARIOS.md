@@ -2290,3 +2290,19 @@ The WQ-065 finding of Section 12.8 described the firmware before WQ-068. `logSam
 
 **Offline run.** The host plant with a fake clock and a scripted fake board (65-byte frames; Idle at 0.6 s, Run from the commander's mode byte, the firmware's Run-log flag rules) completed `drive-ripple-meas-ff` and `sd-log-ab-meas-ff` (67 s each). The logged leg sent 6 arm frames (0.0 to 0.5 s, the board in State 0), saw the log active at 0.6 s, and sent one close frame 0.5 s after Run exit (64.5 s); both legs sent 3350 33-byte packets and no control frame was sent on the unlogged leg. The scored checks pass on the fake board's synthetic values; a board measurement belongs to WQ-062 Fw39 HIL Campaign.
 
+
+### 12.11 Look-ahead grid sampling and the phase-error scope (WQ-070 Look-Ahead Grid Sampling)
+
+The look-ahead frames of every FF-on leg are sampled at their 20 ms grid time (`docs/HIL_USER_MANUAL.md` section 8, the WQ-070 block). Successive frames of a ramp now differ by the profile's grid difference, so FFL-18 sees no host-jitter pulses. The legs `lookahead-fallback`, `exact-tick`, `purge-dip`, `share-step`, `ems-drive-cycle-ff`, `drive-ripple-meas-ff`, `drive-ripple-force-ff`, `sd-log-ab-meas-ff` and `ems-ftp75-smooth-ff` send changed 33-byte streams. A Block A reading of `la_faulted_ramp_smooth` before WQ-070 is not comparable with one after it.
+
+`fw39_ff_phase_error` is scored only while the board is on the 33-byte path. `_fw39_phase_scope()` reads the run's `config.pi_lookahead_faults` from the sidecar:
+
+- A frame whose CSV row lies inside a declared 22-byte fallback window [from, until) is not scored. In that window a dropped 22-byte packet is invisible to the board, so the next one counts as d = 1 with a phase error of about -1 frame.
+- The read-position criterion (`ff_x_read` below `DRIVE_FF_X_HOLD`) skips the rows that precede a d >= 2 arrival. A dropped frame leaves a 40 ms gap, and the reference runs toward the hold by design.
+- A leg that delays frames on purpose (`late_every` with `late_ms`) gets the bound late_ms / 20 + 0.1 frame, never below the 0.5 frame of thesis D-623. On `lookahead-fallback` (8 ms) the bound is 0.5 frame. Every other leg keeps 0.5 frame.
+
+The detail line names the excluded windows, the number of excluded frames and the number of skipped read positions. `la_faulted_ramp_smooth` keeps its 0.50 A bound.
+
+**Re-scored Block A (`hil_report_20261130_223358`, read-only).** `lookahead-fallback` `fw39_ff_phase_error` PASS: 668 new frames, max |ff_ph_err| 0.4673 frame, max read position 1.8807 (180 frames in the 12.0 to 16.0 s window and 3054 read positions before a d >= 2 arrival not scored). Before WQ-070 the check failed at 1.0975 frame with 180 violations, all in the window. `exact-tick` PASS (0.0616 frame) and `share-step` PASS (0.0936 frame). `la_faulted_ramp_smooth` is a property of the stimulus and stays 1.1099 A on the old CSV; it needs a new board run.
+
+**`ff_path_clean`.** Every leg whose Pi stream is 22-byte only (sidecar `config.pi_lookahead` False, not a `--pi-live` run) gets the precondition check `ff_path_clean` (`scan_ff_path_clean()`, `ff_path_clean_check()`). It FAILs when any State-2 frame of a 65-byte board shows `ff_bits` bit0 (the FFL-18 path), and its detail names the count and the first time. On an 18-byte board the check is absent. Reason: the fw v39 look-ahead latch (`driveFfLa_seen`, `driveFfLa_laSeen`) survives `hilWarmReset()`, so a 22-byte leg run after a look-ahead leg on the same boot runs FFL-18 with the hold rule (`ff_bits` 31 instead of 22). The firmware fix is a separate item. Read-only re-score: every completed 22-byte leg of `hil_report_20261130_225210` FAILs (bit0 on every State-2 frame from about 3.00 s), and `charge-regen` of `hil_report_20261130_223358` PASSes (0 of 38692 State-2 frames).

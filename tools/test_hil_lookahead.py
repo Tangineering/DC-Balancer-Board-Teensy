@@ -509,3 +509,106 @@ def test_suite_forces_lookahead_mode(mode):
 def test_suite_parser_has_lookahead_option():
     src = open(os.path.join(HERE, "run_hil_suite.py"), encoding="utf-8").read()
     assert re.search(r'"--lookahead", default="scenario"', src)
+
+
+# ─────────────────────────────────────────────────────────────────────────
+# WQ-070 Look-Ahead Grid Sampling: frames sampled on the 20 ms grid
+# ─────────────────────────────────────────────────────────────────────────
+
+def _jittered_stream(cmd, prof, t_end_s, seed=3):
+    """Drive a commander at a jittered ~1 kHz host tick (each tick 1 ms plus
+    0..0.9 ms, as the real host loop); return [(t, packet)]."""
+    import random
+    rnd = random.Random(seed)
+    clock = {"t": 0.0}
+
+    def fb():
+        return {"t": clock["t"], "v_profile": hil.piecewise(prof, clock["t"])}
+    out, t = [], 0.0
+    while t <= t_end_s:
+        clock["t"] = t
+        if cmd.lookahead:
+            late = cmd.release_late(t)
+            if late is not None:
+                out.append((t, late))
+        p = cmd.tick(t, fb if cmd.policy is not None else None)
+        if p is not None:
+            out.append((t, p))
+        t = round(t + 0.001 + rnd.uniform(0.0, 0.0009), 7)
+    return out
+
+
+def _f32(x):
+    return struct.unpack("<f", struct.pack("<f", x))[0]
+
+
+WQ070_PROF = [(0.0, 0.0), (3.0, 0.0), (6.0, 1.5), (22.0, 1.5), (22.0, 0.0),
+              (28.0, 0.0)]
+
+
+def test_wq070_policy_frames_sit_on_the_grid_under_host_jitter():
+    cmd = hil.PiCommander(None, policy=hil.ems_hold_5050, lookahead=True,
+                          v_profile=WQ070_PROF)
+    out = _jittered_stream(cmd, WQ070_PROF, 8.0)
+    rows = [_la_fields(p) for _, p in out]
+    assert len(rows) == 400 and [r[1] for r in rows] == list(range(400))
+    for (n, j, v0, v1, v2) in rows:
+        assert v0 == _f32(hil.piecewise(WQ070_PROF, j * 0.02))
+    run = [r for r in rows if r[1] * 0.02 >= hil.EMS_RUN_ENTRY_S + 0.02]
+    for a, b in zip(run, run[1:]):
+        assert a[3] == b[2]                       # j+1 slot == next frame's present
+    for a, b, c in zip(run, run[1:], run[2:]):
+        assert a[4] == c[2]                       # j+2 slot == the frame after
+    # the ramp's frame-to-frame step is the profile's grid step (0.01 m/s)
+    ramp = [r for r in run if 3.1 <= r[1] * 0.02 <= 5.9]
+    steps = {round(b[2] - a[2], 6) for a, b in zip(ramp, ramp[1:])}
+    assert steps == {0.01}
+
+
+def test_wq070_lookahead_fallback_faults_keep_frames_on_the_grid():
+    meta = hil.SCENARIOS["lookahead-fallback"]
+    cmd = hil.PiCommander(None, policy=hil.ems_hold_5050, lookahead=True,
+                          v_profile=meta["ems_v_profile"],
+                          la_faults=meta["pi_lookahead_faults"])
+    out = _jittered_stream(cmd, meta["ems_v_profile"], 17.0)
+    la = [_la_fields(p) for _, p in out if len(p) == 33]
+    assert la and all(v0 == _f32(hil.piecewise(meta["ems_v_profile"], j * 0.02))
+                      for (_, j, v0, _v1, _v2) in la)
+    # the 22-byte window is decided on the grid time: no 33-byte frame in [12, 16)
+    assert not [j for (_, j, *_x) in la if 12.0 <= j * 0.02 < 16.0]
+    n22 = sum(1 for _, p in out if len(p) == 22)
+    assert 150 <= n22 <= 200                     # 200 frames, minus drops
+
+
+def test_wq070_22_byte_policy_stream_still_samples_at_send_time():
+    # Lookahead off: the packet content is unchanged by WQ-070 (v at the send t).
+    cmd = hil.PiCommander(None, policy=hil.ems_hold_5050, v_profile=WQ070_PROF)
+    out = _jittered_stream(cmd, WQ070_PROF, 6.0)
+    assert all(len(p) == 22 for _, p in out)
+    off_grid = 0
+    for t, p in out:
+        (v0,) = struct.unpack_from("<f", p, 7)
+        assert v0 == _f32(hil.piecewise(WQ070_PROF, t))
+        if 3.0 < t < 6.0 and v0 != _f32(hil.piecewise(WQ070_PROF, round(t / 0.02) * 0.02)):
+            off_grid += 1
+    assert off_grid > 100                        # the send-time sample is jittered
+
+
+def test_wq070_timeline_ramp_lookahead_chains_exactly():
+    # share-step's ramp is one timeline entry per 20 ms grid point; before
+    # WQ-070, 98 of its frames peeked t + 0.02 = 4.039999... and missed the
+    # 4.04 entry, so the j+1 slot disagreed with the next frame's present.
+    cmd = hil.PiCommander(hil.SCENARIOS["share-step"]["pi_timeline"], lookahead=True)
+    rows = [_la_fields(p) for _, p in _stream(cmd, t_end_ms=9000)]
+    pairs = [(a, b) for a, b in zip(rows, rows[1:]) if a[2] > 0.0]
+    assert len(pairs) > 250
+    assert all(a[3] == b[2] for a, b in pairs)
+
+
+def test_wq070_due_time_reanchors_after_a_stall():
+    cmd = hil.PiCommander(TL, lookahead=True)
+    assert cmd._la_due(0.0) == 0.0
+    cmd.tick(0.0)
+    assert cmd._la_due(0.0205) == 0.02           # on the grid
+    assert cmd._la_due(0.019) == 0.019           # not due: t
+    assert cmd._la_due(0.0731) == 0.0731         # a whole period late: re-anchor at t

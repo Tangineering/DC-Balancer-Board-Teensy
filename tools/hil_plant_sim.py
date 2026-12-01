@@ -3783,6 +3783,7 @@ class PiCommander:
         self.la_dropped = 0           # frames not transmitted (drop_every / stale late)
         self.la_late = 0              # frames transmitted late
         self._late_queue = []         # [(release_t, packet)], oldest first
+        self._la_on_profile = False   # WQ-070: this frame follows v_profile
 
     def muted(self, t):
         """True once this commander has gone permanently silent (`mute_after`)."""
@@ -3813,7 +3814,16 @@ class PiCommander:
                 self.la_dropped += len(self._late_queue)
                 self._late_queue = []
             return None
-        while self.idx < len(self.timeline) and self.timeline[self.idx][0] <= t:
+        # WQ-070 Look-Ahead Grid Sampling: in look-ahead mode a due frame is
+        # sampled at its DEADLINE-GRID time `due`, not at the jittered host
+        # time t (see _la_due()).  The timeline is walked up to `due` on a due
+        # tick, so the frame carries the state the timeline holds at the grid
+        # instant; entries in (due, t] apply on the next tick.  The 22-byte
+        # mode (lookahead False) walks to t exactly as before.
+        due = self._la_due(t) if self.lookahead else None
+        walk_to = t if due is None else due
+        while (self.idx < len(self.timeline)
+               and self.timeline[self.idx][0] <= walk_to):
             self.state.update(self.timeline[self.idx][1])
             self.last_applied = self.timeline[self.idx]
             self.idx += 1
@@ -3839,6 +3849,17 @@ class PiCommander:
                                    "(allowed: %s)"
                                    % (k, ", ".join(sorted(POLICY_ALLOWED_FIELDS))))
                 self.state[k] = v
+        # WQ-070: a policy frame that follows the scenario v_profile at t is
+        # re-sampled at the grid time `due` (the real Pi sends grid-exact
+        # 50 Hz table values, thesis D-547).  Successive frames then differ by
+        # the profile's grid differences, so FFL-18's discrete slope sees no
+        # host-jitter pulses.  A strategy that sets its own speed is left alone.
+        self._la_on_profile = False
+        if (due is not None and self.policy is not None and self.v_profile
+                and float(self.state["v_setpoint"])
+                == piecewise(self.v_profile, t)):
+            self._la_on_profile = True
+            self.state["v_setpoint"] = piecewise(self.v_profile, due)
         # WQ-061 / WQ-066: THE COMMAND CADENCE IS A DEADLINE GRID, for both
         # the 33-byte look-ahead stream (WQ-061) and the 22-byte stream
         # (WQ-066). `t` is wall-clock time sampled at the ~1 kHz host tick, so
@@ -3857,7 +3878,7 @@ class PiCommander:
             self.next_tx = t + self.period
         self.counter = (self.counter + 1) & 0xFFFF
         if self.lookahead:
-            return self._la_frame(t)
+            return self._la_frame(t, due)
         self.sent += 1
         return pack_pi_command(
             int(t * 1000.0), self.counter, self.state["v_setpoint"],
@@ -3865,6 +3886,21 @@ class PiCommander:
             self.state["mode_cmd"], self.state["droop_enable"])
 
     # ── Look-ahead helpers (WQ-060) ──────────────────────────────────────────
+    def _la_due(self, t):
+        """WQ-070: the deadline-grid time of the frame due at t, or t when no
+        frame is due (t < next_tx).  The grid is the one tick() advances:
+        `next_tx` before it moves.  When tick() re-anchors (a whole period
+        late: a stall or a comm-loss gap), the new grid starts at t, so the
+        frame is sampled at t and the next one at t + period.  Rounded to
+        1 ns so an accumulated float grid point (e.g. 3.0199999999) still
+        meets a timeline entry written at 3.02."""
+        if t < self.next_tx:
+            return t
+        due = self.next_tx
+        if due + self.period <= t:
+            due = t
+        return round(due, 9)
+
     def _timeline_v_at(self, tf):
         """v_setpoint the timeline will hold at time tf (a peek: no state moves)."""
         v = self.state["v_setpoint"]
@@ -3875,13 +3911,22 @@ class PiCommander:
             i += 1
         return v
 
-    def future_setpoints(self, t):
-        """(v of frame j + 1, v of frame j + 2) for the frame sent at t.
+    def future_setpoints(self, t, on_profile=None):
+        """(v of frame j + 1, v of frame j + 2) for the frame whose grid time
+        is t.
 
         See the FUTURE-SETPOINT RULE in __init__.  Returned as floats; the
-        present value is self.state["v_setpoint"]."""
+        present value is self.state["v_setpoint"].  WQ-070: tick() passes the
+        frame's deadline-grid time (_la_due) and `on_profile` (whether the
+        policy's frame followed v_profile before the grid re-sample); None
+        keeps the pre-WQ-070 test `present == piecewise(v_profile, t)`."""
         present = float(self.state["v_setpoint"])
-        t1, t2 = t + self.period, t + 2.0 * self.period
+        # WQ-070: rounded to 1 ns, as _la_due(), so the peek at the next grid
+        # point meets a timeline entry written there (4.02 + 0.02 is
+        # 4.039999999999999 in binary and missed the 4.04 entry: 98 of the
+        # share-step ramp's frames disagreed with the next frame's present).
+        t1 = round(t + self.period, 9)
+        t2 = round(t + 2.0 * self.period, 9)
         # WQ-061 (2026-11-30): THE BRIDGE'S SAFE AND PROFILE-END RULE (thesis
         # D-546 Bridge Held Command Rule, D-547 Look-Ahead Frame Source). The
         # Pi bridge sends 0.0 in both future slots while the held mode is
@@ -3897,7 +3942,9 @@ class PiCommander:
             return (float(self._timeline_v_at(t1)),
                     float(self._timeline_v_at(t2)))
         if self.policy is not None and self.v_profile:
-            if present == piecewise(self.v_profile, t):
+            if on_profile is None:
+                on_profile = present == piecewise(self.v_profile, t)
+            if on_profile:
                 t_first = float(self.v_profile[0][0])
                 t_last = float(self.v_profile[-1][0])
 
@@ -3908,8 +3955,13 @@ class PiCommander:
                 return _at(t1), _at(t2)
         return present, present
 
-    def _la_frame(self, t):
-        """Produce frame `self.frame_index` at t; return the packet or None."""
+    def _la_frame(self, t, due=None):
+        """Produce frame `self.frame_index` at t; return the packet or None.
+
+        WQ-070: `due` is the frame's deadline-grid time (_la_due); the
+        fallback window and the future setpoints are evaluated at it.  The
+        timestamp field and the drop / late hooks stay on the send time t."""
+        tg = t if due is None else due
         k = self.la_frames
         frame = self.frame_index & 0xFFFF
         self.frame_index = (self.frame_index + 1) & 0xFFFF
@@ -3917,15 +3969,16 @@ class PiCommander:
         f = self.la_faults
         fb_from = f.get("fallback_from_s")
         fb_until = f.get("fallback_until_s")
-        fallback = (fb_from is not None and t >= fb_from
-                    and (fb_until is None or t < fb_until))
+        fallback = (fb_from is not None and tg >= fb_from
+                    and (fb_until is None or tg < fb_until))
         if fallback:
             pkt = pack_pi_command(
                 int(t * 1000.0), self.counter, self.state["v_setpoint"],
                 self.state["power_share_setpoint"], self.state["charge_goal"],
                 self.state["mode_cmd"], self.state["droop_enable"])
         else:
-            v1, v2 = self.future_setpoints(t)
+            v1, v2 = self.future_setpoints(
+                tg, self._la_on_profile if due is not None else None)
             pkt = pack_pi_command_la(
                 int(t * 1000.0), self.counter, self.state["v_setpoint"],
                 self.state["power_share_setpoint"], self.state["charge_goal"],
