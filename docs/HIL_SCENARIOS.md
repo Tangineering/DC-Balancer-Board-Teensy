@@ -2120,13 +2120,86 @@ Legs whose subject is the velocity loop itself, not energy management. They borr
 
 The suite's replay half (27 curated BLG replays, including the synthetic SY0001
 entry) is documented in `docs/HIL_REPLAY_LOGS.md` and is deliberately not duplicated
-here.
+here. The replay half is deprecated (D-144 Replay Suite Deprecated, 2026-11-30):
+`--plan fw39` does not run it.
 
 ## 11. Look-ahead scenario keys (WQ-060)
 
-Two optional scenario keys select the command packet of a leg. WQ-060 HIL Look-Ahead Frame Send adds the keys and the mechanism only; no shipped scenario sets them. The legs and their expectations belong to WQ-061 Fw39 HIL Suite Readiness.
+Two optional scenario keys select the command packet of a leg. WQ-060 HIL Look-Ahead Frame Send added the keys and the mechanism; WQ-061 Fw39 HIL Suite Readiness sets them on the fw v39 legs (section 12).
 
 - `pi_lookahead` (bool): the emulated Pi sends the 33-byte look-ahead command packet (command protocol 2) instead of the 22-byte packet. Absent means off. `--lookahead on|off` on `hil_plant_sim.py` or `run_hil_suite.py` overrides it.
 - `pi_lookahead_faults` (dict): fault hooks of the look-ahead stream, with the keys `fallback_from_s`, `fallback_until_s`, `drop_every`, `late_every` and `late_ms`. The key needs `pi_lookahead`. Any `--la-*` flag replaces it as a whole.
 
 `docs/HIL_USER_MANUAL.md` Section 8 gives the frame-index rule, the future-setpoint rule and the fault semantics. The CSV meta sidecar records the mode in `config.pi_lookahead` on every run.
+
+## 12. The fw v39 legs (WQ-061 Fw39 HIL Suite Readiness)
+
+This section documents the legs and checks that WQ-061 adds for the fw v39 campaign (WQ-062 Fw39 HIL Campaign). The plan selector `--plan fw39` runs them (`docs/HIL_USER_MANUAL.md` section 5); the leg classification is in `docs/hil_campaign_plan_fw39.md` section 7.
+
+### 12.1 Feedforward off and on
+
+fw v39 runs the FFL-18 look-ahead feedforward only for a Pi stream that has sent a valid 33-byte packet (`driveFfPathSelected()`); a 22-byte-only stream runs the fw v38 feedback law. Each drive leg therefore runs twice:
+
+| Feedforward off (22-byte) | Feedforward on (33-byte, `pi_lookahead` True) |
+|---|---|
+| `drive-ripple-meas` | `drive-ripple-meas-ff` |
+| `drive-ripple-force` | `drive-ripple-force-ff` |
+| `ems-drive-cycle` | `ems-drive-cycle-ff` |
+
+Each `-ff` twin is a copy of its parent with the same profile object and one added key, `pi_lookahead`. The stimuli are those of fw v37 and of the bench (thesis writing requirement W4): the 0 to 2 m/s step, the four 10 s holds and the 58 s cycle are unchanged.
+
+### 12.2 Drive-ripple predictions and step bands for fw v39
+
+The ripple predictions come from the generated `teensy_controller/drive_controller_coeffs.h` (fw v39, sha256 prefix `bd68a3b258b34410`) through `tools/drive_ripple.py`, as on fw v37. Table 12-1 gives the predicted motor-current 1x amplitude.
+
+Table 12-1. Predicted `current` 1x amplitude, fw v39 law, rig road load.
+
+| Hold [m/s] | `drive-ripple-meas` (0.020 m/s) [A] | `drive-ripple-force` (1.0 N) [A] |
+|---|---|---|
+| 1.0 | 0.6543 | 0.7024 |
+| 1.5 | 0.6371 | 0.4560 |
+| 2.2 | 0.5991 | 0.2923 |
+| 2.7 | 0.5663 | 0.2252 |
+
+The predictions are the same with the feedforward on. The feedforward current reads the reference only (`driveFeedforwardCurrent()`), and at a constant hold the delayed reference is constant, so a ripple on the measured speed or in the plant force passes through the same C S and T as on the feedback path. The scored tolerance stays `PREDICTION_TOL_FRAC` 0.15.
+
+The 0 to 2 m/s step is scored since WQ-061 (`ripple_step_settle`, `ripple_step_overshoot`). `drive_ripple.predict_step()` simulates the step through `simulate_profile()`, which is `simulate_hold()`'s plant and pipeline with an optional port of the FFL-18 shaper (`Ffl18Shaper`: the frame buffer and frame rules, the phase clock, the B-spline, the tick rate limit, the model-inverse feedforward and the feedback against the reference delayed by Td_est(v)). The prediction is computed per run from the repo header and the stimulus in the run sidecar. Table 12-2 gives the values at the nominal pipeline.
+
+Table 12-2. Predicted 2 % settle and overshoot of the 0 to 2 m/s step.
+
+| Path | Hook | Settle [s] | Overshoot [%] |
+|---|---|---|---|
+| Feedback (22-byte) | meas | 1.820 | 8.67 |
+| Feedback (22-byte) | force | 1.835 | 9.09 |
+| FFL-18 (33-byte) | meas | 1.225 | 1.67 |
+| FFL-18 (33-byte) | force | 1.235 | 1.57 |
+
+The bands are the prediction +/- 0.15 s (`STEP_SETTLE_TOL_S`) and +/- 1.0 percentage point (`STEP_OVERSHOOT_TOL_PP`). Calibration: the same simulation on the fw v37 header (`db59fb7`) at the fw v37 plant mass (3.5 kg) gives 1.810 s / 8.81 % (meas) and 1.825 s / 9.21 % (force), against the fw v37 HIL measurement of 1.82 s and 8.59 % / 9.18 % (`hil_report_20261104_125053`). The settle agrees to 0.01 s and the overshoot to 0.22 percentage point; the bands are 15 and 4.5 times these errors. The FFL-18 band has no board calibration yet and is marked PROVISIONAL in the check detail.
+
+### 12.3 exact-tick (26 s, any engine, EMS `hold-5050`, feedforward on)
+
+The leg holds 1.5 m/s from 5 s to 20 s with the drive-ripple-meas measurement ripple (0.020 m/s, 1x), so the drive output changes at every drive tick. `fw39_drive_tick` counts the changes of `current` over the State-2 rows of 8 to 20 s and scores the mean period against 2000 us +/- 2 % (WQ-050 Exact Drive Tick). A host stall that merges two ticks into one CSV row hides a change, so the reading can only be long. A row at the 12 A rail refuses the check. On the model the leg gives 6000 changes in 12 s (2000 us). This is a HIL proxy; the firmware's own WQ-055 loop-timing fields are the scored source once a HIL-visible channel carries them (`fw39_drive_tick_wq055`, PENDING on WQ-005 BLG Version 10 or WQ-011 Telemetry Protocol V5).
+
+### 12.4 lookahead-fallback (28 s, any engine, EMS `hold-5050`, feedforward on)
+
+The leg ramps 0 to 1.5 m/s from 3 to 6 s and holds 1.5 m/s to 22 s, with the WQ-060 fault hooks for the whole run: every 10th frame dropped, every 5th frame 8 ms late, and 22-byte packets from 12 to 16 s. The 22-byte window lies inside the hold, because a 22-byte stream on a ramp gives 50 Hz a_ref pulses (WQ-008 FINDING A). Three `fw39` no-step checks score the largest row-to-row change of `current`:
+
+| Check | Window [s] | Bound [A] | Model value [A] |
+|---|---|---|---|
+| `la_fallback_enter_no_step` | 11.5 to 12.5 | 0.10 | 0.0000 |
+| `la_fallback_exit_no_step` | 15.5 to 16.5 | 0.10 | 0.0000 |
+| `la_faulted_ramp_smooth` | 3.5 to 6.0 | 0.50 | 0.031 |
+
+The model values come from `simulate_profile()` with this leg's faults at the pipeline delays d = (0,0) to (2,2). The ramp window starts at 3.5 s (0.25 m/s), past the Coulomb sign ramp of the feedforward (`DRIVE_FF_V_EPS` 0.1 m/s). The late frames are every 5th, not every 7th, so that a drop is never followed by a late frame: a dropped frame followed by a late one leaves a 48 ms gap, longer than the 40 ms that the two look-ahead frames cover, and the model then gives a 2.36 A dip (the reference holds at `DRIVE_FF_X_HOLD` for a few ticks). `fw39_lookahead_rate` checks that every frame is accounted for (33-byte + 22-byte + dropped = frames).
+
+### 12.5 share-step (24.4 s, any engine, `pi_timeline`, feedforward on)
+
+A timeline ramps the speed 0 to 2.7 m/s from 3.0 to 8.4 s (one entry per 20 ms, 0.5 m/s^2) and holds it to 18.4 s; the share setpoint steps 0.5 to 0.7 at 13.4 s, 5 s into the 10 s hold (thesis writing reply, plan section 4.5). The checks: the commanded share before and after the step, an `I_fc` rise of at least 0.08 A across 12.4 to 15.4 s (half the stated-arithmetic rise of 0.17 A at a ~0.85 A bus load; PROVISIONAL), and `v_actual` >= 2.6 m/s after the step.
+
+### 12.6 purge-dip (16 s, any engine, EMS `hold-5050`, feedforward on)
+
+The leg cruises at 1.2 m/s in hybrid Run and holds the SENSED V_fc at 1.0 V for 200 ms at 10.0 s (`Plant.v_fc_sense_override`; the CSV and the injection frame carry it, the source and the node do not). This isolates the fw v30 UV_FC detector (`LIMIT_V_FC_MIN` 4.5 V, `UV_FC_DWELL_LATCH_MS` 1000 ms). The checks: the stimulus was applied, the rail was armed before the dip (V_fc >= 7.0 V), the transient `FAULT_UV_FC` bit covered 180 to 220 ticks of the dip window (the dwell read), the bit cleared after the dip, and no latch (`allow_only` = UV_FC, without the ERROR bit; the run stays in State 2). The physical purge (source collapse, share-loop cut) is WQ-045 HIL Purge Scenarios' subject.
+
+### 12.7 The `fw39` expectation key
+
+An entry-level key, like `drive_ripple`: `scan_fw39()` reads the CSV and the run sidecar, and `judge_fw39()` scores the output. Its parts are `drive_tick`, `lookahead_rate` (host send rate 50 Hz +/- 1 %, from `results.pi_lookahead_counts`; every frame 33-byte on a leg without faults), `no_step`, and `pending`. A pending check renders as a PASS whose detail starts "PENDING" and names the missing input. Three are pending: `fw39_drive_tick_wq055` (WQ-055 fields), `fw39_ff_phase_error` (thesis D-623, `driveFf_phErr` within +/- 0.5 frame at every new frame) and `fw39_lookahead_rx_rate` (the board-side receive count). All three need fields that only WQ-005 BLG Version 10 (SD card) or WQ-011 Telemetry Protocol V5 carry; the 18-byte observation frame carries none of them.

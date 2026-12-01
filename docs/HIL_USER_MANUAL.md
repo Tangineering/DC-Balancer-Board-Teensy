@@ -7,7 +7,8 @@ material lives elsewhere and is cited rather than repeated:
 |---|---|
 | Wire formats, link-loss staging, H1–H5 test plan | `docs/HIL_MODE.md` |
 | The plant model itself (equations, constants, fidelity boundaries) | `docs/HIL_PLANT.md` |
-| The curated replay-log ledger | `docs/HIL_REPLAY_LOGS.md` |
+| The curated replay-log ledger (deprecated, D-144) | `docs/HIL_REPLAY_LOGS.md` |
+| The fw v39 campaign plan and leg classification | `docs/hil_campaign_plan_fw39.md` |
 
 Everything below was checked against `teensy_controller/teensy_controller.ino`
 (fw v21) at the line anchors given; the fw v22 amendments (State-0 injection wait
@@ -1671,10 +1672,31 @@ gap at the boundary. On a non-HIL build nothing clears a latch except a board re
 
 ## 5. Suite runs
 
+> **The fw v39 campaign plan (WQ-061, 2026-11-30).** Run the fw v39 campaign
+> with `--plan fw39`. This plan runs the legs that `FW39_LEG_CLASS` in
+> `tools/run_hil_suite.py` marks fw39 (table in `docs/hil_campaign_plan_fw39.md`
+> section 7). It records the fw v40 legs (FC charging, D-143 FC Charging In
+> Fw40) and the dropped legs as SKIP records with their reason, and it runs no
+> replay entry. The `--with-ftp75` and `--with-ftp75c` gates still apply.
+> `--lookahead on|off` and `--replay-only` are refused with `--plan fw39`.
+>
+> ```
+> .venv_hil\Scripts\python.exe tools\run_hil_suite.py --teensy-ip 192.168.1.50 --plan fw39 --list
+> .venv_hil\Scripts\python.exe tools\run_hil_suite.py --teensy-ip 192.168.1.50 --plan fw39
+> ```
+>
+> The plan has 57 scenario slots, 36 of which execute (about 36 min with the
+> 5 s settle pauses); `--with-ftp75` adds four FTP-75 legs (the fifth,
+> `ems-ftp75-socband`, is fw v40).
+>
+> **The replay half is deprecated (D-144 Replay Suite Deprecated).** The
+> default `--plan full` still runs it unchanged, but its bands are no longer
+> maintained, and `--plan fw39` does not run it.
+
 ```powershell
-# the default plan (`--list`, 2026-11-04): 50 scenario slots + 27 replays = 77.
-# 36 scenarios execute; 14 are SKIP records by default (`drive`, see below, plus
-# the --with-ftp75 / --with-ftp75c / --with-alpha opt-in sets). ~53.5 min.
+# the default plan (`--list`, 2026-11-30, WQ-061): 57 scenario slots + 27 replays = 84.
+# 43 scenarios execute; 14 are SKIP records by default (`drive`, see below, plus
+# the --with-ftp75 / --with-ftp75c / --with-alpha opt-in sets). ~59 min.
 .venv_hil\Scripts\python.exe tools\run_hil_suite.py --teensy-ip 192.168.1.50
 
 # with the live dashboard on each child (needs a real terminal)
@@ -2042,9 +2064,12 @@ With the option on, each 50 Hz commander tick is one 20 ms frame and sends one 3
 - A timeline scenario supplies the future setpoints from its own `pi_timeline`: the value that the timeline holds at t + 20 ms and t + 40 ms.
 - An EMS strategy supplies them from the scenario's `ems_v_profile` at the same two times, but only when the present setpoint of the frame equals the profile value at t.
 - In every other case (a strategy that generates its own speed, a strategy without a profile, `--replay-commands`), both slots hold the present setpoint. This is the "no look-ahead" rule of FF section 6.3.
-- Past the end of a profile or timeline, both slots hold the present setpoint, because `piecewise()` clamps at the last point and a timeline holds its last value.
+- While the held `mode_cmd` is SAFE, both slots are 0.0 (thesis D-546 Bridge Held Command Rule).
+- For an EMS strategy on a profile, a future time before the first or after the last point of `ems_v_profile` gives 0.0 (thesis D-547 Look-Ahead Frame Source). A timeline has no end: past its last entry it holds its last value.
 
-The Pi bridge sends 0.0 in both slots past the end of a drive cycle and while the held mode is SAFE (D-546, D-547). The simulator holds the present value instead. A HIL leg that depends on that difference must state it.
+Until WQ-061 the simulator held the present setpoint in both cases. WQ-061 Fw39 HIL Suite Readiness aligned it with the Pi bridge, because no leg needs the hold: the firmware runs no drive law outside Run, and every registered profile ends at 0.0. The present setpoint (bytes 0 to 20) is unchanged.
+
+**Cadence (WQ-061).** The look-ahead stream sends on a 20 ms deadline grid: each frame is due exactly one period after the previous one, and the grid re-anchors only after a whole period is missed (a host stall or a `comm-loss` window). The 22-byte stream keeps its historical cadence, which re-arms from the wall-clock tick at which a packet left: on the offline host plant that cadence measured 48.6 to 48.7 packets per second (20.55 ms), 2.7 % slower than the 20 ms that the firmware's phase clock assumes. The Pi bridge sends one packet per 50 Hz `/drive_cycle` frame. The suite scores the look-ahead rate on every look-ahead leg (`fw39_lookahead_rate`, `docs/HIL_SCENARIOS.md` section 12).
 
 `pi-silence` and `comm-loss` behave identically in both modes. A muted commander sends no packet, and its frame index does not advance. During a `comm-loss` window the commander is not ticked, so the frame index also stops; after the window it continues from the next value.
 

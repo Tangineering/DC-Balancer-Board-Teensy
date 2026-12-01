@@ -23,6 +23,19 @@ They score the board against the REPO drive_controller_coeffs.h, so the repo
 must match what was flashed, and tools/drive_ripple.py must sit beside this
 file.
 
+THE fw v39 CAMPAIGN (WQ-061, 2026-11-30) IS `--plan fw39`:
+
+    python3 tools/run_hil_suite.py --teensy-ip 192.168.1.50 --plan fw39
+
+It runs the legs FW39_LEG_CLASS marks fw39 (docs/hil_campaign_plan_fw39.md
+section 7), records the fw v40 (FC-charging, D-143) and dropped legs as SKIP
+records with their reason, and runs NO replay entry. Add --with-ftp75 for the
+full plan of thesis requirement W7; --lookahead must stay `scenario`, because
+the FF-off and FF-on legs are separate scenarios.
+
+THE REPLAY HALF IS DEPRECATED (D-144 Replay Suite Deprecated): the default
+`--plan full` still runs it unchanged, but no replay band is maintained.
+
 Confirm the plan before starting a long run:
 
     python3 tools/run_hil_suite.py --list --with-ftp75 --with-ftp75c --with-alpha
@@ -164,6 +177,10 @@ from hil_plant_sim import (                                        # noqa: E402
     # analysis windows and predictions are DERIVED from the stimulus.
     DRIVE_RIPPLE_SCENARIOS, DRIVE_RIPPLE_HOLDS, DRIVE_RIPPLE_SETTLE_S,
     DRIVE_RIPPLE_STEP, drive_ripple_analysis_windows,
+    # WQ-061 Fw39 HIL Suite Readiness: the fw v39 legs' stimulus geometry.
+    DRIVE_RIPPLE_FF_SCENARIOS, EXACT_TICK_WINDOW, LOOKAHEAD_FALLBACK_WINDOW,
+    LOOKAHEAD_FALLBACK_RAMP, SHARE_STEP_HOLD, SHARE_STEP_T, SHARE_STEP_V,
+    SHARE_STEP_FROM, SHARE_STEP_TO, PURGE_DIP_T, PURGE_DIP_S, PURGE_DIP_V,
     M_EFF as PLANT_M_EFF, B_EFF as PLANT_B_EFF, K_F as PLANT_K_F,
     # The boost-stage efficiency the plant refers bus power through to reach
     # STACK power, and the aux bit that mirrors FC_REG_ENABLE. Both are read by
@@ -456,7 +473,7 @@ from hil_replay_suite import (                                      # noqa: E402
     # Fault bits — imported rather than re-declared so there is ONE table.  Values
     # are cited against teensy_controller.ino:1149-1166 at their definitions there.
     FAULT_OC_FC, FAULT_UV_BATT, FAULT_UV_BUS, FAULT_MOT_HOTPLUG,
-    FAULT_PI_TIMEOUT, FAULT_ERROR,
+    FAULT_PI_TIMEOUT, FAULT_ERROR, FAULT_UV_FC,
     # .ino:1305 — the firmware's own bus OV limit (V_BUS_NOMINAL + 1.5 = 17.5 V).
     # Used only to decide whether a sub-abs-max ring is still worth reporting.
     LIMIT_V_BUS_MAX_V,
@@ -571,6 +588,123 @@ assert not (FTP75_SCENARIOS & FTP75C_SCENARIOS)
 # A SET, not a name prefix, for the reason spelled out above FTP75_SCENARIOS.
 ALPHA_SCENARIOS = frozenset({"ems-sdp-alpha-greedy", "ems-sdp-alpha-cal",
                              "ems-sdp-alpha-charge"})
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# WQ-061 Fw39 HIL Suite Readiness (2026-11-30): THE LEG CLASSIFICATION and the
+# `--plan fw39` selector.
+#
+# D-141 HIL Campaign Goals Fw39 makes the fw v39 campaign partial: every leg
+# except those that need FC charging, which run on fw v40 (D-143 FC Charging
+# In Fw40). fw v39 keeps `FC_CHARGE_ALLOWED 0`: chargingControl()'s cruise
+# branch never calls assertFcChargeEnable(true), so FC_CHARGE never opens and
+# the Ag105 is never powered from the FC path. The REGEN path is not FC
+# charging: under HIL_SIM `AG105_VBATN_ISOLATED` is 1 and the regen branch
+# still opens REGEN with charge_goal > 0 and a braking command, so the regen
+# legs stay in the fw v39 set.
+#
+# Each leg was checked against its own FAULT_EXPECTATIONS entry: a leg is
+# FW40 when a scored check REQUIRES the FC charge path (an FC_CHARGE switch
+# minimum, an I_charge floor in a non-braking window, an Ag105 state reached
+# only through it); a check that merely admits zero FC-charge edges (the MPC
+# censuses (0, N), `charge_path_never_opens`) does not move a leg. DROPPED is a
+# leg no campaign goal of D-141 uses. The table is also printed in
+# docs/hil_campaign_plan_fw39.md section 7; the import-time assert below makes
+# every registered scenario carry exactly one class.
+# ═════════════════════════════════════════════════════════════════════════════
+FW39 = "fw39"
+FW40 = "fw40"
+DROPPED = "dropped"
+FW39_LEG_CLASS = {
+    # Block A: firmware validation
+    "steady": (FW39, "quiescent baseline"),
+    "step-load": (FW39, "share-loop load rejection"),
+    "sag": (FW39, "bus UV path"),
+    "v-bus-sense-offset": (FW39, "UV_BUS dwell from both sides (thesis W8)"),
+    "comm-loss": (FW39, "link loss and warm recovery"),
+    "bringup": (FW39, "staged bring-up"),
+    "scp-inrush": (FW39, "MOT_PWR pre-charge and SCP"),
+    "handoff-sag": (FW39, "selector handoff under a load step"),
+    "share-staircase": (FW39, "governor rails and the share cut"),
+    "fw26-clamp-cruise": (FW39, "current-ceiling governor"),
+    "fw26-clamp-sweep": (FW39, "current-ceiling governor"),
+    "fw26-clamp-joint": (FW39, "current-ceiling governor, joint transient"),
+    "soc-depletion": (FW39, "battery floor and UV_BATT latch (thesis W7)"),
+    "pi-silence": (FW39, "Pi watchdog"),
+    "charge-regen": (FW39, "regen path only: charge_goal inside braking "
+                           "windows, REGEN opens on a braking command"),
+    "regen-harvest-true": (FW39, "regen path only (REGEN + MOT_PWR)"),
+    "exact-tick": (FW39, "WQ-050 mean drive tick (new, WQ-061)"),
+    "lookahead-fallback": (FW39, "frame rules and fallback hold (new, WQ-061)"),
+    "share-step": (FW39, "share 0.5 -> 0.7 in a 2.7 m/s hold (new, WQ-061)"),
+    "purge-dip": (FW39, "UV_FC dwell without a latch (new, WQ-061)"),
+    # Block B: drive control and feedforward (FF off = 22-byte, FF on = -ff)
+    "drive-ripple-meas": (FW39, "ripple and step, FF off (thesis W1, W2)"),
+    "drive-ripple-force": (FW39, "ripple and step, FF off (thesis W1, W2)"),
+    "drive-ripple-meas-ff": (FW39, "ripple and step, FF on (thesis W4)"),
+    "drive-ripple-force-ff": (FW39, "ripple and step, FF on (thesis W4)"),
+    "ems-drive-cycle": (FW39, "58 s cycle, FF off (thesis W3)"),
+    "ems-drive-cycle-ff": (FW39, "58 s cycle, FF on (thesis W4)"),
+    # Block C: simple EMS strategies, and the full-plan EMS legs (W6, W7)
+    "ems-sdp": (FW39, "sdp-v6; `charge_path_never_opens` already expects no "
+                      "FC charge"),
+    "ems-dp-replay": (FW39, "table play-back; no FC-charge requirement"),
+    "ems-mpc": (FW39, "thesis W6; the charge-edge census admits 0"),
+    "ems-mpc-det": (FW39, "charge-edge census admits 0"),
+    "ems-mpc-single": (FW39, "charge-edge census admits 0"),
+    "ems-mpc-cross": (FW39, "charge-edge census admits 0"),
+    "ems-y-b30-v1": (FW39, "combined drive + share table"),
+    "ems-y-b30-v3": (FW39, "combined drive + share table"),
+    "ems-y-b00-v1": (FW39, "combined drive + share table"),
+    "ems-y-b00-v3": (FW39, "combined drive + share table"),
+    "ems-ftp75-5050": (FW39, "FTP-75, opt-in --with-ftp75"),
+    "ems-ftp75-sdp": (FW39, "FTP-75 SDP, the FC cut count of thesis W7; "
+                            "opt-in --with-ftp75"),
+    "ems-ftp75-dp": (FW39, "FTP-75 table play-back; opt-in --with-ftp75"),
+    "ems-ftp75-mpc": (FW39, "charge-edge census admits 0; opt-in "
+                            "--with-ftp75"),
+    "ems-ftp75c-5050": (FW39, "regen duty on the compensated plant; opt-in "
+                              "--with-ftp75c"),
+    "ems-ftp75c-sdp": (FW39, "regen duty; opt-in --with-ftp75c"),
+    "ems-ftp75c-dp": (FW39, "regen duty and regen charge; opt-in "
+                            "--with-ftp75c"),
+    "ems-ftp75c-mpc": (FW39, "regen duty and regen charge, census admits 0; "
+                             "opt-in --with-ftp75c"),
+    # FC charging (D-143): fw v40
+    "charge-cruise": (FW40, "FC_CHARGE opens on intent; the required OC_FC "
+                            "latch is an FC-charge-window latch"),
+    "charge-fault": (FW40, "`charging_established` needs I_charge >= 0.5 A "
+                           "from the FC path before the fault"),
+    "charge-to-full": (FW40, "standstill FC-path charge to Fully Charged"),
+    "ems-soc-band": (FW40, "`charge_window` needs I_charge >= 0.5 A in "
+                           "44-54 s from the FC path"),
+    "ems-ftp75-socband": (FW40, "`socband_ftp_charge_opened` needs FC_CHARGE "
+                                ">= 200 ticks"),
+    "ems-ftp75c-socband": (FW40, "`ftp75c_socband_charged_at_all` needs "
+                                 "FC_CHARGE >= 200 ticks"),
+    "ems-sdp-cross": (FW40, "`sdpx_charge_cycled` needs FC_CHARGE >= 23000 "
+                            "ticks"),
+    "ems-sdp-braking": (FW40, "`sdpb_charge_in_low_windows` needs FC_CHARGE "
+                              ">= 45000 ticks"),
+    # Not used by any D-141 goal
+    "drive": (DROPPED, "operator-only; unattended drive coverage is "
+                       "ems-drive-cycle"),
+    "mppt-tracking": (DROPPED, "the Ag105 reg-0x02 MPPT threshold needs a "
+                               "powered charger (FC path, fw v40), and fw v40 "
+                               "replaces the Ag105 with the BQ25798 (D-116)"),
+    "ems-sdp-alpha-greedy": (DROPPED, "alpha sweep; D-141 excludes alpha "
+                                      "studies"),
+    "ems-sdp-alpha-cal": (DROPPED, "alpha sweep; D-141 excludes alpha "
+                                   "studies"),
+    "ems-sdp-alpha-charge": (DROPPED, "alpha sweep; D-141 excludes alpha "
+                                      "studies (and needs FC charge edges)"),
+}
+assert set(FW39_LEG_CLASS) == set(SCENARIOS), (
+    "FW39_LEG_CLASS must classify every scenario exactly once; missing %s, "
+    "unknown %s" % (sorted(set(SCENARIOS) - set(FW39_LEG_CLASS)),
+                    sorted(set(FW39_LEG_CLASS) - set(SCENARIOS))))
+assert all(c in (FW39, FW40, DROPPED) for c, _ in FW39_LEG_CLASS.values())
+PLAN_CHOICES = ("full", "fw39")
 
 # ── The charger-era provisional qualifier ───────────────────────────────────
 # WP-1C (2026-09-02).  Every band below that depends on the charger's BUS DRAW,
@@ -8151,8 +8285,11 @@ FAULT_EXPECTATIONS["pi-silence"] = {
 # i and v_inj phasors - is REPORTED, not scored (judge_drive_ripple() notes,
 # metrics["drive_ripple"]["holds"][k]["bus_signature"]).
 # ═════════════════════════════════════════════════════════════════════════════
-def _drive_ripple_expectation(variant):
-    name = "drive-ripple-%s" % variant
+def _drive_ripple_expectation(variant, name=None):
+    """`variant` is the hook ("meas" / "force"); `name` the scenario (default
+    "drive-ripple-<variant>"; WQ-061 adds the "-ff" twins, whose scenario sets
+    `pi_lookahead`, so the board runs FFL-18 and the step band is FFL-18's)."""
+    name = name or ("drive-ripple-%s" % variant)
     meta = SCENARIOS[name]
     return {
         "source": ("tools/drive_ripple.py predictor (repo "
@@ -8169,14 +8306,246 @@ def _drive_ripple_expectation(variant):
         "survive_to": {"t": DRIVE_RIPPLE_STEP[1] - 0.5, "states": {2}},
         "drive_ripple": {"variant": variant,
                          "meas_a": float(meta["drive_ripple"]["meas_a"]),
-                         "force_n": float(meta["drive_ripple"]["force_n"])},
+                         "force_n": float(meta["drive_ripple"]["force_n"]),
+                         # WQ-061: the scenario the stimulus is read from, and
+                         # the drive path the step band is predicted for.
+                         "scenario": name,
+                         "lookahead": bool(meta.get("pi_lookahead"))},
     }
 
 
 for _v in ("meas", "force"):
     FAULT_EXPECTATIONS["drive-ripple-%s" % _v] = _drive_ripple_expectation(_v)
+    FAULT_EXPECTATIONS["drive-ripple-%s-ff" % _v] = _drive_ripple_expectation(
+        _v, name="drive-ripple-%s-ff" % _v)
 del _v
-assert set(DRIVE_RIPPLE_SCENARIOS) == {"drive-ripple-meas", "drive-ripple-force"}
+assert set(DRIVE_RIPPLE_SCENARIOS) == {"drive-ripple-meas", "drive-ripple-force",
+                                       "drive-ripple-meas-ff",
+                                       "drive-ripple-force-ff"}
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# WQ-061 Fw39 HIL Suite Readiness (2026-11-30): the `fw39` entry key.
+#
+# An ENTRY-LEVEL key, like `drive_ripple`: scan_fw39() reads the CSV and the
+# run's sidecar, judge_fw39() is pure over its output. Its parts:
+#
+#   drive_tick      the WQ-050 mean drive-tick period, from the HIL frames.
+#                   The board writes `current` once per drive tick, and the
+#                   observation frame samples it at 1 kHz, so the number of
+#                   value changes in a moving, unsaturated window is the
+#                   drive-tick count. Scored: mean period within
+#                   +/- tol_frac of 2000 us. A host stall that merges two
+#                   ticks into one CSV row hides a change, so the estimate can
+#                   only read LONG, never short. This is a HIL proxy; the
+#                   firmware's own WQ-055 fields are the scored source once a
+#                   HIL-visible channel carries them (pending below).
+#   lookahead_rate  the 33-byte frame rate the commander delivered, from the
+#                   run's sidecar `pi_lookahead_counts` (WQ-060): frames per
+#                   second within +/- tol_frac of 50 Hz (FF section 7.3.3),
+#                   and, on a leg without faults, every frame a 33-byte packet.
+#                   The board-side receive rate (driveFfLa_*) is pending.
+#   no_step         [{name, t_window, max_delta_a, label}]: the largest
+#                   row-to-row change of `current` inside the window (State 2
+#                   rows only) stays under max_delta_a.
+#   pending         [{name, needs}]: a check the item asks for whose input is
+#                   not on any HIL-visible channel yet. Rendered as a PASS whose
+#                   detail starts "PENDING", never as a measurement.
+# ═════════════════════════════════════════════════════════════════════════════
+LIMIT_V_FC_MIN_V = 4.5            # teensy_controller.ino `#define LIMIT_V_FC_MIN 4.5f` (fw v30)
+FW39_DRIVE_TICK_US = 2000.0       # MOTOR_CTRL_PERIOD_US == DRIVE_CTRL_TS_US (WQ-050)
+FW39_DRIVE_TICK_TOL = 0.02        # +/- 2 % (40 us) on the mean
+FW39_LA_RATE_HZ = 50.0            # PiCommander.PI_CMD_HZ, thesis D-545 t_sp 20 ms
+FW39_LA_RATE_TOL = 0.01
+
+# The two checks that need firmware fields no HIL frame carries today.
+_FW39_PENDING_WQ055 = {
+    "name": "fw39_drive_tick_wq055",
+    "needs": ("the WQ-055 loop-timing fields (driveTickOnExecute() mean "
+              "interval) on a HIL-visible channel: the 18-byte observation "
+              "frame does not carry them; WQ-005 BLG Version 10 logs them to "
+              "the SD card and WQ-011 Telemetry Protocol V5 to the Pi. "
+              "Until one of them is merged and read here, `drive_tick` above "
+              "is the HIL proxy")}
+_FW39_PENDING_PHASE = {
+    "name": "fw39_ff_phase_error",
+    "needs": ("driveFf_phErr at every new frame (thesis D-623: within "
+              "+/- 0.5 frame) and driveFf_x below DRIVE_FF_X_HOLD: WQ-005 BLG "
+              "Version 10 logs them; the 18-byte observation frame does not "
+              "carry them. Offline, drive_ripple.simulate_profile() gives the "
+              "model value for the leg's own frame stream")}
+_FW39_PENDING_LA_RX = {
+    "name": "fw39_lookahead_rx_rate",
+    "needs": ("the board-side look-ahead receive count (driveFfLa_* , "
+              "WQ-005 BLG Version 10); `lookahead_rate` scores the host send "
+              "side only")}
+
+
+def _fw39_la_spec(faulted=False):
+    return {"tol_frac": FW39_LA_RATE_TOL, "hz": FW39_LA_RATE_HZ,
+            "faulted": bool(faulted)}
+
+
+for _n in ("drive-ripple-meas-ff", "drive-ripple-force-ff"):
+    FAULT_EXPECTATIONS[_n]["fw39"] = {
+        "lookahead_rate": _fw39_la_spec(),
+        "pending": [_FW39_PENDING_PHASE, _FW39_PENDING_LA_RX]}
+del _n
+
+FAULT_EXPECTATIONS["ems-drive-cycle-ff"] = {
+    "source": ("WQ-061: the ems-drive-cycle stimulus with the 33-byte "
+               "look-ahead frame (fw v39 FFL-18). Expected clean, as "
+               "ems-drive-cycle (unlisted = clean)."),
+    "allow_only": 0,
+    # Still in Run at the end of the 2.0 m/s cruise (profile 32-40 s).
+    "survive_to": {"t": 40.0, "states": {2}},
+    "fw39": {"lookahead_rate": _fw39_la_spec(),
+             "pending": [_FW39_PENDING_PHASE, _FW39_PENDING_LA_RX]},
+}
+
+FAULT_EXPECTATIONS["exact-tick"] = {
+    "source": ("WQ-050 Exact Drive Tick (deadlineDue(), MOTOR_CTRL_PERIOD_US "
+               "2000 us) on the HIL build; thesis D-613 asks for the tick on "
+               "hardware and HIL. hil_plant_sim.SCENARIOS['exact-tick']."),
+    "allow_only": 0,
+    "survive_to": {"t": EXACT_TICK_WINDOW[1] - 0.5, "states": {2}},
+    "fw39": {
+        "drive_tick": {"t_window": EXACT_TICK_WINDOW,
+                       "nominal_us": FW39_DRIVE_TICK_US,
+                       "tol_frac": FW39_DRIVE_TICK_TOL},
+        "lookahead_rate": _fw39_la_spec(),
+        "pending": [_FW39_PENDING_WQ055, _FW39_PENDING_PHASE],
+    },
+}
+
+# lookahead-fallback. The no-step bounds come from drive_ripple.simulate_profile()
+# on this leg's own frame stream and faults with the repo law (WQ-061): the
+# largest row-to-row `current` change is 0.0000 A at both fallback edges (the
+# 22-byte frames keep FFL-18 on the present setpoint: driveFfLa_laSeen is
+# latched) at every pipeline delay d = (0,0)..(2,2), and on the ramp from
+# 3.5 s (v >= 0.25 m/s, past the Coulomb sign ramp V_EPS 0.1 m/s) it is
+# 0.031 A faulted and 0.14-0.19 A clean (the ramp-end corner). The bounds are
+# 0.10 A at the edges and 0.50 A on the ramp: a
+# FINDING-A-class pulse (a_ref ~ a_max, M_EFF * 2.0 / K_F ~ 9.4 A) or a path
+# reset (the feedforward ~3.5 A dropping out) exceeds both by an order of
+# magnitude. PROVISIONAL: first registration, no board run yet.
+_LA_FB_EDGE_MAX_A = 0.10
+_LA_FB_RAMP_MAX_A = 0.50
+FAULT_EXPECTATIONS["lookahead-fallback"] = {
+    "source": ("WQ-060 fault hooks (drop_every 10, late_every 5 / 8 ms, a "
+               "22-byte window %.1f-%.1f s) against fw v39's frame rules "
+               "(thesis D-533 / D-621) and the latched driveFfLa_laSeen "
+               "fallback hold; bounds from drive_ripple.simulate_profile()"
+               % LOOKAHEAD_FALLBACK_WINDOW),
+    "allow_only": 0,
+    "survive_to": {"t": 21.5, "states": {2}},
+    "fw39": {
+        "lookahead_rate": _fw39_la_spec(faulted=True),
+        "no_step": [
+            {"name": "la_fallback_enter_no_step",
+             "t_window": (LOOKAHEAD_FALLBACK_WINDOW[0] - 0.5,
+                          LOOKAHEAD_FALLBACK_WINDOW[0] + 0.5),
+             "max_delta_a": _LA_FB_EDGE_MAX_A,
+             "label": "no motor-current step where the stream falls back to "
+                      "22-byte packets inside the 1.5 m/s hold"},
+            {"name": "la_fallback_exit_no_step",
+             "t_window": (LOOKAHEAD_FALLBACK_WINDOW[1] - 0.5,
+                          LOOKAHEAD_FALLBACK_WINDOW[1] + 0.5),
+             "max_delta_a": _LA_FB_EDGE_MAX_A,
+             "label": "no motor-current step where the 33-byte frames return"},
+            {"name": "la_faulted_ramp_smooth",
+             "t_window": (LOOKAHEAD_FALLBACK_RAMP[0] + 0.5,
+                          LOOKAHEAD_FALLBACK_RAMP[1]),
+             "max_delta_a": _LA_FB_RAMP_MAX_A,
+             "label": "no motor-current pulse on the ramp with dropped and "
+                      "late frames (the d = 2 shift and the late-frame phase "
+                      "error)"},
+        ],
+        "pending": [_FW39_PENDING_PHASE, _FW39_PENDING_LA_RX],
+    },
+}
+
+# share-step. Provisional bounds by stated arithmetic (no board run yet): at
+# 2.7 m/s on the rig road load the drive takes ~(F_c + B v)/K_F ~ 4.6 A at the
+# VESC, ~0.8-0.9 A on the bus with the aux load, so the FC share 0.5 -> 0.7
+# moves I_fc by ~+0.17 A. The scored rise is half that, +0.08 A, over a window
+# 1 s before to 2 s after the step (the share loop settles in ~1 s).
+_SHARE_STEP_DI_FC_MIN_A = 0.08
+FAULT_EXPECTATIONS["share-step"] = {
+    "source": ("hil_plant_sim.SCENARIOS['share-step'] (thesis writing reply, "
+               "docs/hil_campaign_plan_fw39.md section 4.5); provisional "
+               "I_fc rise by stated arithmetic, see _SHARE_STEP_DI_FC_MIN_A"),
+    "allow_only": 0,
+    "survive_to": {"t": SHARE_STEP_HOLD[1] - 0.4, "states": {2}},
+    "signals_require": [
+        {"name": "share_step_before", "column": "cmd_share_sp",
+         "max_value": SHARE_STEP_FROM + 0.01,
+         "t_window": (SHARE_STEP_HOLD[0] + 0.5, SHARE_STEP_T - 0.1),
+         "label": "the commanded share sat at %.2f before the step"
+                  % SHARE_STEP_FROM},
+        {"name": "share_step_after", "column": "cmd_share_sp",
+         "min_value": SHARE_STEP_TO - 0.01,
+         "t_window": (SHARE_STEP_T + 0.1, SHARE_STEP_HOLD[1] - 0.1),
+         "label": "the commanded share sat at %.2f after the step"
+                  % SHARE_STEP_TO},
+        {"name": "share_step_fc_rises", "column": "I_fc",
+         "delta_min_value": _SHARE_STEP_DI_FC_MIN_A,
+         "t_window": (SHARE_STEP_T - 1.0, SHARE_STEP_T + 2.0),
+         "provisional_note": "first registration (WQ-061), stated arithmetic",
+         "label": "I_fc rose by at least %.2f A across the share step"
+                  % _SHARE_STEP_DI_FC_MIN_A},
+        {"name": "share_step_drive_held", "column": "v_actual",
+         "min_value": SHARE_STEP_V - 0.1,
+         "t_window": (SHARE_STEP_T, SHARE_STEP_HOLD[1] - 0.1),
+         "label": "the 2.7 m/s hold was not disturbed by the share step "
+                  "(v_actual >= %.1f m/s)" % (SHARE_STEP_V - 0.1)},
+    ],
+    "fw39": {"lookahead_rate": _fw39_la_spec(),
+             "pending": [_FW39_PENDING_PHASE]},
+}
+
+# purge-dip. The transient FAULT_UV_FC bit is set on every detectFaults() pass
+# while the armed V_fc is under LIMIT_V_FC_MIN (teensy_controller.ino, the
+# FAULT_UV_FC block: "transient indication - not yet a latch"), and the HIL
+# frame carries the transient bits (D-142 keeps them on the observation
+# frame). A 200 ms sensed dip therefore shows the bit on ~200 frames; the
+# band [180, 220] allows the round trip and tick phase at both edges.
+_PURGE_BIT_TICKS = (180, 220)
+_PURGE_WIN = (PURGE_DIP_T - 0.1, PURGE_DIP_T + PURGE_DIP_S + 0.1)
+FAULT_EXPECTATIONS["purge-dip"] = {
+    "source": ("fw v30 UV_FC shape (LIMIT_V_FC_MIN 4.5 V, UV_FC_DWELL_LATCH_MS "
+               "1000 ms, docs/fw30_fc_purge_uv.md) against "
+               "hil_plant_sim.SCENARIOS['purge-dip'] (%d ms sensed dip to "
+               "%.1f V)" % (round(PURGE_DIP_S * 1000), PURGE_DIP_V)),
+    # The transient bit is EXPECTED; the latch (FAULT_ERROR) is not.
+    "allow_only": FAULT_UV_FC,
+    "survive_to": {"t": 12.5, "states": {2}},
+    "signals_require": [
+        {"name": "purge_stimulus_applied", "column": "V_fc",
+         "max_value": LIMIT_V_FC_MIN_V - 1.0,
+         "t_window": (PURGE_DIP_T + 0.005, PURGE_DIP_T + PURGE_DIP_S - 0.005),
+         "label": "the sensed V_fc was below LIMIT_V_FC_MIN for the dip"},
+        {"name": "purge_rail_armed", "column": "V_fc",
+         "min_value": 7.0, "t_window": (PURGE_DIP_T - 2.0, PURGE_DIP_T - 0.05),
+         "label": "V_fc sat above V_FC_ARM_THRESH 7.0 V before the dip, so "
+                  "the detector was armed"},
+        {"name": "purge_uv_fc_dwell_min", "column": "fault_flags",
+         "value_mask": FAULT_UV_FC, "value_equals": FAULT_UV_FC,
+         "min_ticks": _PURGE_BIT_TICKS[0], "t_window": _PURGE_WIN,
+         "label": "the transient UV_FC bit covered the dip (the dwell read "
+                  ">= %d ms)" % _PURGE_BIT_TICKS[0]},
+        {"name": "purge_uv_fc_dwell_max", "column": "fault_flags",
+         "value_mask": FAULT_UV_FC, "value_equals": FAULT_UV_FC,
+         "max_ticks": _PURGE_BIT_TICKS[1], "t_window": _PURGE_WIN,
+         "label": "the transient UV_FC bit cleared with the dip (<= %d ms)"
+                  % _PURGE_BIT_TICKS[1]},
+        {"name": "purge_bit_cleared_after", "column": "fault_flags",
+         "value_mask": FAULT_UV_FC, "value_equals": FAULT_UV_FC,
+         "max_ticks": 0, "t_window": (PURGE_DIP_T + PURGE_DIP_S + 0.2, 12.5),
+         "label": "no UV_FC bit after the dip"},
+    ],
+    "fw39": {"lookahead_rate": _fw39_la_spec(), "pending": []},
+}
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -11133,8 +11502,30 @@ def build_plan(args):
         with_operator = getattr(args, "with_operator", False)
         with_ftp75 = getattr(args, "with_ftp75", False)
         with_ftp75c = getattr(args, "with_ftp75c", False)
+        plan_sel = getattr(args, "plan", "full") or "full"
         for name, meta in SCENARIOS.items():
             need = meta.get("electrical", "any")
+            if plan_sel == "fw39" and FW39_LEG_CLASS[name][0] != FW39:
+                # WQ-061: the fw v39 plan selector. A FW40 leg needs FC
+                # charging (D-143); a DROPPED leg serves no D-141 goal. Same
+                # skip-record mechanism as the gates below, so the report
+                # shows every leg the plan left out and why.
+                _cls, _why = FW39_LEG_CLASS[name]
+                plan.append({
+                    "kind": "scenario", "name": name,
+                    "mode": need if need in ("simple", "hifi") else args.electrical_pref,
+                    "electrical_required": need,
+                    "description": meta.get("description", ""),
+                    "duration_s": 0.0, "csv": None, "events": None, "log": None,
+                    "argv": None, "timeout_s": 0.0,
+                    "skip_reason": (
+                        ("--plan fw39: FW40 LEG (needs FC charging, D-143 FC "
+                         "Charging In Fw40; fw v39 keeps FC_CHARGE_ALLOWED 0): %s"
+                         % _why) if _cls == FW40 else
+                        ("--plan fw39: DROPPED (no D-141 goal uses it): %s"
+                         % _why)),
+                })
+                continue
             if meta.get("operator_required") and not with_operator:
                 # SKIPPED, not scored (HIL_FINDINGS 'drive'): this scenario's
                 # stimulus is an operator at the USB serial console. Run
@@ -11433,7 +11824,9 @@ def build_plan(args):
                 "timeout_s": dur + TIMEOUT_GRACE_S,
             })
 
-    if not args.scenarios_only:
+    # D-144 Replay Suite Deprecated: the fw v39 plan runs no replay entries.
+    # The full plan keeps the (deprecated) replay half unchanged.
+    if not args.scenarios_only and (getattr(args, "plan", "full") or "full") != "fw39":
         for entry in REPLAY_SUITE:
             if pi_live:
                 # F5: skip the ENTIRE replay half under --pi-live, per-entry
@@ -14074,8 +14467,9 @@ def scan_drive_ripple(csv_path, spec, run_meta=None):
             # USE the run's own amplitudes for the prediction.
             a_meas = float(sc.get("meas_a") or 0.0)
             f_rip = float(sc.get("force_n") or 0.0)
-        exp_drag = (SCENARIOS.get("drive-ripple-%s" % spec.get("variant")) or {}
-                    ).get("drag")
+        exp_drag = (SCENARIOS.get(spec.get("scenario")
+                                  or "drive-ripple-%s" % spec.get("variant"))
+                    or {}).get("drag")
         if drag is not None and exp_drag is not None and drag != exp_drag:
             out["config_mismatch"].append(
                 "config.drag = %r but the scenario declares %r" % (drag, exp_drag))
@@ -14220,6 +14614,18 @@ def scan_drive_ripple(csv_path, spec, run_meta=None):
     if step["t"]:
         out["step"] = drive_ripple.step_metrics(step["t"], step["v"], step["cur"],
                                                 ts_, vs_, repo["I_MAX"], t_end=te_)
+    # WQ-061: the fw v39 step prediction for THIS leg's drive path (FEEDBACK on
+    # a 22-byte stream, FFL-18 with the look-ahead), from the repo header and
+    # the stimulus actually run. judge_drive_ripple() scores the band.
+    try:
+        out["step_lookahead"] = bool(spec.get("lookahead"))
+        out["step_pred"] = drive_ripple.predict_step(
+            repo, v_target=vs_, lookahead=out["step_lookahead"],
+            plant=drive_ripple.hil_plant_params(drag_mode=drag, v_mps=vs_),
+            a_meas=a_meas, f_rip=f_rip, t_hold_s=te_ - ts_)
+    except (OSError, RuntimeError, ValueError) as exc:
+        out["step_pred"] = None
+        out["step_pred_error"] = str(exc)
     return out
 
 
@@ -14232,6 +14638,50 @@ def drive_ripple_law_verdict(checks):
         if c.get("name") == "ripple_drive_law_identified":
             return c.get("verdict") or "unmeasured"
     return "unmeasured"
+
+
+def _judge_ripple_step(st, m):
+    """WQ-061: the step's 2 % settle and overshoot against the fw v39
+    prediction for the leg's drive path (drive_ripple.predict_step(), bands
+    STEP_SETTLE_TOL_S / STEP_OVERSHOOT_TOL_PP; calibration in drive_ripple.py).
+    PROVISIONAL on the FFL-18 path: first registration, no board run yet."""
+    pred = m.get("step_pred")
+    path = ("FFL-18 (33-byte look-ahead)" if m.get("step_lookahead")
+            else "FEEDBACK (22-byte stream, the fw v38 law)")
+    if pred is None:
+        return [{"name": "ripple_step_settle", "passed": False,
+                 "detail": "no step prediction: %s"
+                           % (m.get("step_pred_error") or "not computed")}]
+    if not st:
+        return [{"name": "ripple_step_settle", "passed": False,
+                 "detail": "the 0->%.1f m/s step was not observed (no rows in "
+                           "its window)" % DRIVE_RIPPLE_STEP[2]}]
+    out = []
+    tol_s = drive_ripple.STEP_SETTLE_TOL_S
+    tol_pp = drive_ripple.STEP_OVERSHOOT_TOL_PP
+    prov = (" PROVISIONAL (first registration on the FFL-18 path)"
+            if m.get("step_lookahead") else "")
+    s_meas, s_pred = st.get("settle_2pct_s"), pred.get("settle_2pct_s")
+    ok = (s_meas is not None and s_pred is not None
+          and abs(s_meas - s_pred) <= tol_s)
+    out.append({"name": "ripple_step_settle", "passed": ok,
+                "detail": "%s: 2 %% settle %s against the prediction %s "
+                          "+/- %.2f s%s" % (
+                              path,
+                              "never" if s_meas is None else "%.3f s" % s_meas,
+                              "never" if s_pred is None else "%.3f s" % s_pred,
+                              tol_s, prov)})
+    o_meas, o_pred = st.get("overshoot_pct"), pred.get("overshoot_pct")
+    ok = (o_meas is not None and o_pred is not None
+          and abs(o_meas - o_pred) <= tol_pp)
+    out.append({"name": "ripple_step_overshoot", "passed": ok,
+                "detail": "%s: overshoot %s against the prediction %s "
+                          "+/- %.1f pp%s" % (
+                              path,
+                              "n/a" if o_meas is None else "%.2f %%" % o_meas,
+                              "n/a" if o_pred is None else "%.2f %%" % o_pred,
+                              tol_pp, prov)})
+    return out
 
 
 def judge_drive_ripple(spec, m):
@@ -14443,8 +14893,9 @@ def judge_drive_ripple(spec, m):
                                      closer_repo, closer_alt,
                                      ", ".join(_devs) or "none"))})
     st = m.get("step")
+    checks.extend(_judge_ripple_step(st, m))
     if st:
-        notes.append("drive-ripple 0->%.1f m/s step (report only; TRUE speed, "
+        notes.append("drive-ripple 0->%.1f m/s step (scored since WQ-061; TRUE speed, "
                      "which still carries the 1x ripple: one 1x amplitude is "
                      "+0.25-0.76 %% of 2.0 m/s depending on law and hook, and "
                      "it rides on the overshoot figure): 2 %% settle %s, overshoot %s, peak "
@@ -14459,8 +14910,169 @@ def judge_drive_ripple(spec, m):
     return checks, notes
 
 
+def scan_fw39(csv_path, spec, run_meta=None, duration_s=None):
+    """WQ-061: measure one run for its `fw39` expectation. Returns a JSON-
+    serializable dict; judge_fw39() scores it. Pure apart from reading the CSV.
+
+    drive_tick: counts the State-2 rows inside t_window whose `current`
+    differs from the previous OBSERVED row (rows without an observation frame
+    are skipped, not counted as changes), and returns the window length per
+    change as the mean drive-tick period. A window with a row at the drive
+    rail is refused (the clamp repeats the value)."""
+    out = {"error": None}
+    dt_spec = spec.get("drive_tick")
+    ns_specs = spec.get("no_step") or []
+    if dt_spec or ns_specs:
+        try:
+            fh = open(csv_path, newline="")
+        except (OSError, TypeError) as exc:
+            out["error"] = "could not open %r: %s" % (csv_path, exc)
+            return out
+        dt_acc = {"n_rows": 0, "n_changes": 0, "t_first": None, "t_last": None,
+                  "prev": None, "max_abs_a": 0.0}
+        ns_acc = [{"prev": None, "max_delta_a": None, "n_rows": 0}
+                  for _ in ns_specs]
+        with fh:
+            for row in csv.DictReader(fh):
+                t = _fnum(row.get("t"))
+                cur = _fnum(row.get("current"))
+                st = _fnum(row.get("state"))
+                if t is None or cur is None or st is None or int(st) != 2:
+                    continue
+                if dt_spec:
+                    w = dt_spec["t_window"]
+                    if w[0] <= t <= w[1]:
+                        a = dt_acc
+                        a["n_rows"] += 1
+                        a["max_abs_a"] = max(a["max_abs_a"], abs(cur))
+                        if a["t_first"] is None:
+                            a["t_first"] = t
+                        a["t_last"] = t
+                        if a["prev"] is not None and cur != a["prev"]:
+                            a["n_changes"] += 1
+                        a["prev"] = cur
+                for k, ns in enumerate(ns_specs):
+                    w = ns["t_window"]
+                    if w[0] <= t <= w[1]:
+                        a = ns_acc[k]
+                        a["n_rows"] += 1
+                        if a["prev"] is not None:
+                            d = abs(cur - a["prev"])
+                            if a["max_delta_a"] is None or d > a["max_delta_a"]:
+                                a["max_delta_a"] = d
+                        a["prev"] = cur
+        if dt_spec:
+            a = dt_acc
+            span = ((a["t_last"] - a["t_first"])
+                    if a["t_first"] is not None else 0.0)
+            out["drive_tick"] = {
+                "n_rows": a["n_rows"], "n_changes": a["n_changes"],
+                "span_s": span, "max_abs_current_a": a["max_abs_a"],
+                "mean_period_us": ((span / a["n_changes"]) * 1e6
+                                   if a["n_changes"] else None)}
+        out["no_step"] = [{"name": ns["name"], "n_rows": a["n_rows"],
+                           "max_delta_a": a["max_delta_a"]}
+                          for ns, a in zip(ns_specs, ns_acc)]
+    if spec.get("lookahead_rate") is not None:
+        res = (run_meta or {}).get("results") or {}
+        cfg = (run_meta or {}).get("config") or {}
+        out["lookahead"] = {
+            "counts": res.get("pi_lookahead_counts"),
+            "mode": cfg.get("pi_lookahead"),
+            "faults": cfg.get("pi_lookahead_faults"),
+            "duration_s": duration_s}
+    return out
+
+
+def judge_fw39(spec, m):
+    """Checks for a `fw39` expectation from scan_fw39() output. Pure."""
+    checks = []
+    m = m or {}
+    if m.get("error"):
+        checks.append({"name": "fw39_scan", "passed": False,
+                       "detail": "fw39 NOT MEASURED: %s" % m["error"]})
+        return checks
+    dt_spec = spec.get("drive_tick")
+    if dt_spec:
+        d = m.get("drive_tick") or {}
+        nom = float(dt_spec.get("nominal_us", FW39_DRIVE_TICK_US))
+        tol = float(dt_spec.get("tol_frac", FW39_DRIVE_TICK_TOL))
+        mp = d.get("mean_period_us")
+        rail = (d.get("max_abs_current_a") or 0.0) >= 11.95
+        ok = (mp is not None and not rail and d.get("n_changes", 0) >= 1000
+              and abs(mp - nom) <= tol * nom)
+        checks.append({
+            "name": "fw39_drive_tick", "passed": ok,
+            "detail": ("HIL proxy for the WQ-050 mean drive-tick period: %s "
+                       "changes of `current` over %.3f s of State-2 rows in "
+                       "%s -> mean %s against %.0f us +/- %.0f %%%s (a merged "
+                       "host row can only make the reading LONG)"
+                       % (d.get("n_changes"), d.get("span_s") or 0.0,
+                          tuple(dt_spec["t_window"]),
+                          "n/a" if mp is None else "%.1f us" % mp,
+                          nom, tol * 100.0,
+                          "; REFUSED: a row sat at the drive rail" if rail
+                          else ""))})
+    la_spec = spec.get("lookahead_rate")
+    if la_spec is not None:
+        la = m.get("lookahead") or {}
+        c = la.get("counts")
+        dur = la.get("duration_s")
+        if not c or not la.get("mode") or not dur:
+            checks.append({
+                "name": "fw39_lookahead_rate", "passed": False,
+                "detail": ("the run's sidecar carries no look-ahead counts "
+                           "(mode %r, counts %r): the 33-byte frame was not "
+                           "sent, or the sidecar was unreadable"
+                           % (la.get("mode"), c))})
+        else:
+            hz = float(la_spec.get("hz", FW39_LA_RATE_HZ))
+            tol = float(la_spec.get("tol_frac", FW39_LA_RATE_TOL))
+            rate = float(c.get("frames", 0)) / float(dur)
+            accounted = (int(c.get("sent_33", 0)) + int(c.get("sent_22", 0))
+                         + int(c.get("dropped", 0)))
+            ok = abs(rate - hz) <= tol * hz
+            if la_spec.get("faulted"):
+                # sent_33 + sent_22 + dropped = frames (a late frame is
+                # counted once, as sent, when it is released).
+                ok = ok and abs(accounted - int(c.get("frames", 0))) <= 1
+                shape = ("faulted leg: %d x 33 B + %d x 22 B + %d dropped "
+                         "(%d late) of %d frames"
+                         % (c.get("sent_33", 0), c.get("sent_22", 0),
+                            c.get("dropped", 0), c.get("late", 0),
+                            c.get("frames", 0)))
+            else:
+                ok = (ok and int(c.get("sent_33", 0)) == int(c.get("frames", 0))
+                      and not c.get("dropped") and not c.get("sent_22"))
+                shape = ("every frame a 33-byte packet: %d of %d"
+                         % (c.get("sent_33", 0), c.get("frames", 0)))
+            checks.append({
+                "name": "fw39_lookahead_rate", "passed": ok,
+                "detail": ("host send side: %.2f frames/s against %.0f Hz "
+                           "+/- %.0f %% (FF section 7.3.3); %s"
+                           % (rate, hz, tol * 100.0, shape))})
+    for ns in spec.get("no_step") or []:
+        r = next((x for x in (m.get("no_step") or [])
+                  if x.get("name") == ns["name"]), {})
+        md = r.get("max_delta_a")
+        ok = md is not None and r.get("n_rows", 0) >= 100 \
+            and md <= float(ns["max_delta_a"])
+        checks.append({
+            "name": ns["name"], "passed": ok,
+            "detail": ("%s: largest row-to-row `current` change %s over %d "
+                       "State-2 rows in %s, bound %.2f A (PROVISIONAL)"
+                       % (ns.get("label", ns["name"]),
+                          "n/a" if md is None else "%.4f A" % md,
+                          r.get("n_rows", 0), tuple(ns["t_window"]),
+                          float(ns["max_delta_a"])))})
+    for pd in spec.get("pending") or []:
+        checks.append({"name": pd["name"], "passed": True, "pending": True,
+                       "detail": "PENDING (not scored): needs %s" % pd["needs"]})
+    return checks
+
+
 def judge_scenario(name, metrics, events, child, pi_live=False, duration_s=None,
-                   signals=None, drive_ripple_m=None):
+                   signals=None, drive_ripple_m=None, fw39_m=None):
     """Scenario pass/fail. Returns (passed, checks[]) — pure over the inputs."""
     checks = []
 
@@ -14695,6 +15307,14 @@ def judge_scenario(name, metrics, events, child, pi_live=False, duration_s=None,
         if _dr_spec is not None:
             _dr_checks, _ = judge_drive_ripple(_dr_spec, drive_ripple_m)
             checks.extend(_dr_checks)
+
+        # `fw39` (WQ-061): the fw v39 drive-tick, look-ahead and no-step
+        # checks, and the PENDING records. `fw39_m` is scan_fw39()'s output.
+        _fw_spec = expect.get("fw39")
+        if _fw_spec is not None:
+            checks.extend(judge_fw39(
+                _fw_spec, fw39_m if fw39_m is not None else
+                {"error": "the caller did not run scan_fw39()"}))
 
         # child_tx_healthy: declared by a scenario whose objective is a
         # COMMAND-side fault, where the same 0x0010 bit could equally have come
@@ -17303,6 +17923,14 @@ def main(argv=None):
                          "'on' / 'off' force the 33-byte look-ahead packet or "
                          "the 22-byte packet on every scenario leg. The replay "
                          "half is never passed this flag.")
+    ap.add_argument("--plan", default="full", choices=list(PLAN_CHOICES),
+                    help="run plan (WQ-061): 'full' (default) is every "
+                         "scenario plus the deprecated replay half; 'fw39' is "
+                         "the fw v39 campaign set of FW39_LEG_CLASS "
+                         "(docs/hil_campaign_plan_fw39.md section 7): FC-charging "
+                         "legs (fw v40) and dropped legs become SKIP records, "
+                         "and no replay entry runs (D-144). The opt-in gates "
+                         "(--with-ftp75 / --with-ftp75c) still apply.")
     ap.add_argument("--settle-s", type=float, default=DEFAULT_SETTLE_S,
                     help="pause between runs so the board unbinds the host (default %.0f s)"
                          % DEFAULT_SETTLE_S)
@@ -17376,6 +18004,16 @@ def main(argv=None):
     # --replay-only + --pi-live has NOTHING left to run once the whole replay
     # half is skipped for that reason, so refuse the combination up front
     # rather than producing an empty, confusing plan.
+    # WQ-061: the fw v39 plan pairs FF-off (22-byte) and FF-on (33-byte) legs
+    # through each leg's own `pi_lookahead` key; forcing one mode on every leg
+    # would collapse each pair into two copies of one run.
+    if args.plan == "fw39" and args.lookahead != "scenario":
+        ap.error("--plan fw39 sets the look-ahead per leg (FF-off / FF-on "
+                 "pairs); drop --lookahead %s" % args.lookahead)
+    if args.plan == "fw39" and args.replay_only:
+        ap.error("--plan fw39 runs no replay entries (D-144 Replay Suite "
+                 "Deprecated), so --replay-only would leave nothing to run")
+
     if args.pi_live and args.replay_only:
         ap.error("--replay-only and --pi-live are mutually exclusive: under "
                  "--pi-live the entire replay half is skipped (a real Pi is an "
@@ -17703,11 +18341,20 @@ def _run_plan(plan, args, problems, results, write_outputs):
                         run_meta=read_run_meta(item["csv"],
                                                child_launched_at(child)))
                     if dr_spec else None)
+            fw_spec = expect.get("fw39")
+            fw_m = (scan_fw39(item["csv"], fw_spec,
+                              run_meta=read_run_meta(item["csv"],
+                                                     child_launched_at(child)),
+                              duration_s=item.get("duration_s"))
+                    if fw_spec else None)
             passed, checks = judge_scenario(item["name"], metrics, events, child,
                                             pi_live=getattr(args, "pi_live", False),
                                             duration_s=item.get("duration_s"),
                                             signals=signals,
-                                            drive_ripple_m=dr_m)
+                                            drive_ripple_m=dr_m,
+                                            fw39_m=fw_m)
+            if fw_m is not None:
+                metrics["fw39"] = fw_m
             if dr_m is not None:
                 # Report-only figures ride the metrics dict (results.json).
                 metrics["drive_ripple"] = dr_m

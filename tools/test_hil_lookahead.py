@@ -175,14 +175,26 @@ def test_explicit_off_stream_is_byte_identical_to_captured_constant():
 
 
 def test_lookahead_keeps_cadence_and_mute_instants():
-    """Same send instants and same packet count in both modes; the first 21
-    bytes of every packet are identical (only the tail differs)."""
+    """WQ-061: the look-ahead stream sends on a 20 ms deadline grid (one frame
+    per period, as the Pi bridge's 50 Hz timer), the 22-byte stream keeps its
+    re-arm-from-now cadence. Both stop at the mute; the look-ahead packets
+    are all 33 bytes, and their bytes 7-20 (setpoints, mode, droop) equal the
+    22-byte packet the same commander state would send."""
     off = _stream(hil.PiCommander(TL, mute_after=10.0))
     on = _stream(hil.PiCommander(TL, mute_after=10.0, lookahead=True))
-    assert [t for t, _ in off] == [t for t, _ in on]
     assert all(len(p) == 33 for _, p in on)
-    assert all(a[:21] == b[:21] for (_, a), (_, b) in zip(off, on))
+    for t, _ in on:
+        assert abs(t - round(t / 0.02) * 0.02) <= 0.0011, t
+    assert len(on) >= len(off)
     assert max(t for t, _ in on) < 10.0          # nothing after the mute
+    assert max(t for t, _ in off) < 10.0
+    # same commanded content at the same commander state
+    tl_cmd = hil.PiCommander(TL, lookahead=True)
+    ref = hil.PiCommander(TL)
+    for t in (0.0, 3.0, 5.0):
+        a, b = tl_cmd.tick(t), ref.tick(t)
+        if a is not None and b is not None:
+            assert a[7:21] == b[7:21]
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -237,7 +249,9 @@ def test_timeline_end_holds_present_setpoint():
 
 
 def test_policy_on_profile_reads_the_profile():
-    prof = [(0.0, 0.0), (1.0, 1.0)]
+    # hold-5050 enters Run (MODE_HYBRID) at EMS_RUN_ENTRY_S 3.0; the profile
+    # is placed inside Run so the SAFE rule (WQ-061) does not apply.
+    prof = [(0.0, 0.0), (4.0, 0.0), (5.0, 1.0), (6.0, 1.0)]
     clock = {"t": 0.0}
 
     def fb():
@@ -245,15 +259,45 @@ def test_policy_on_profile_reads_the_profile():
 
     cmd = hil.PiCommander(None, policy=hil.ems_hold_5050, lookahead=True,
                           v_profile=prof)
-    clock["t"] = 0.5
-    _, _, v0, v1, v2 = _la_fields(cmd.tick(0.5, fb))
+    clock["t"] = 4.5
+    _, _, v0, v1, v2 = _la_fields(cmd.tick(4.5, fb))
     assert v0 == pytest.approx(0.5)
     assert v1 == pytest.approx(0.52, abs=1e-6)
     assert v2 == pytest.approx(0.54, abs=1e-6)
-    # Past the profile end: hold.
-    clock["t"] = 2.0
-    _, _, v0, v1, v2 = _la_fields(cmd.tick(2.0, fb))
-    assert v0 == v1 == v2 == 1.0
+    # Inside the profile, at its last flat point: the profile value.
+    clock["t"] = 5.98
+    _, _, v0, v1, v2 = _la_fields(cmd.tick(5.98, fb))
+    assert v0 == v1 == 1.0
+    # WQ-061 (thesis D-547): a future time after the profile end is 0.0.
+    assert v2 == 0.0
+
+
+def test_future_slots_are_zero_in_safe_d546():
+    # WQ-061: while the held mode is SAFE the bridge sends 0.0 in both future
+    # slots (thesis D-546); the present setpoint is unchanged.
+    prof = [(0.0, 1.0), (10.0, 1.0)]
+
+    def fb():
+        return {"t": 0.5, "v_profile": 1.0}
+
+    cmd = hil.PiCommander(None, policy=hil.ems_hold_5050, lookahead=True,
+                          v_profile=prof)
+    _, _, v0, v1, v2 = _la_fields(cmd.tick(0.5, fb))
+    assert cmd.state["mode_cmd"] == hil.MODE_SAFE
+    assert v0 == pytest.approx(1.0)
+    assert v1 == 0.0 and v2 == 0.0
+
+
+def test_future_slots_timeline_in_safe_are_zero():
+    tl = [(0.0, {"v_setpoint": 1.0}), (0.05, {"v_setpoint": 2.0})]
+    cmd = hil.PiCommander(tl, lookahead=True)
+    _, _, v0, v1, v2 = _la_fields(cmd.tick(0.0))
+    assert v0 == 1.0 and v1 == 0.0 and v2 == 0.0
+    tl2 = [(0.0, {"v_setpoint": 1.0, "mode_cmd": hil.MODE_HYBRID}),
+           (0.03, {"v_setpoint": 2.0})]
+    cmd2 = hil.PiCommander(tl2, lookahead=True)
+    _, _, v0, v1, v2 = _la_fields(cmd2.tick(0.0))
+    assert (v0, v1, v2) == (1.0, 1.0, 2.0)
 
 
 def test_policy_off_profile_holds_present():
@@ -276,6 +320,7 @@ def test_policy_without_profile_holds_present():
 def test_replay_commands_holds_present():
     cmd = hil.PiCommander(None, always_active=True, lookahead=True)
     cmd.state["v_setpoint"] = 2.25
+    cmd.state["mode_cmd"] = hil.MODE_HYBRID      # SAFE zeroes the futures (WQ-061)
     _, _, v0, v1, v2 = _la_fields(cmd.tick(0.0))
     assert v0 == v1 == v2 == 2.25
 

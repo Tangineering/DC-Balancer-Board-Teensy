@@ -38,8 +38,8 @@ campaign is partial: every leg except those that need FC charging, which run on 
 | P3 | WQ-005 BLG Version 10 | Feedforward / phase-clock fields for the D-623 criterion; thesis FW-0 | After WQ-008 |
 | P4 | WQ-060 HIL Look-Ahead Frame Send (was FW-6; thesis WQ-144) | Without the 33-byte frame every 20 ms, a HIL run never exercises the look-ahead feedforward | Queued (M) |
 | P5 | WQ-023 HIL Tooling Housekeeping | `TARGET_FW_VERSION` still 28; one failing `dp_results_db` test | Queued (S) |
-| P6 | Suite expectations for fw v39 | Re-pin the drive legs' expected values (ripple predictions from the fw v39 header via `tools/drive_ripple.py`, step settling and overshoot bands), and a feedforward on/off switch per leg | WQ-061 Fw39 HIL Suite Readiness |
-| P7 | Scored phase-error and packet-rate checks | D-623 (phase error within +/- 0.5 frame at every new frame) and FF section 7.3.3 (packet rate) as suite checks | WQ-061 Fw39 HIL Suite Readiness |
+| P6 | Suite expectations for fw v39 | Re-pin the drive legs' expected values (ripple predictions from the fw v39 header via `tools/drive_ripple.py`, step settling and overshoot bands), and a feedforward on/off switch per leg | Done by WQ-061 Fw39 HIL Suite Readiness: `-ff` twins, scored step bands (section 7, `docs/HIL_SCENARIOS.md` section 12) |
+| P7 | Scored phase-error and packet-rate checks | D-623 (phase error within +/- 0.5 frame at every new frame) and FF section 7.3.3 (packet rate) as suite checks | WQ-061: the host packet rate is scored; the phase error and the board-side receive rate are PENDING on WQ-005 BLG Version 10 (the HIL observation frame does not carry them) |
 
 ## 4. Campaign legs
 
@@ -125,6 +125,10 @@ Consequences for this plan: Block B legs W1-W3 must keep the fw v37 stimuli unch
 of the ripple scenarios); W6 and W7 bring `ems-mpc` and the full plan back (W7 needs `--with-ftp75`);
 add the share-step and purge-dip legs to Block A (new scenarios, small tooling items).
 
+W7 gets no fw v39 replay counts (D-144 Replay Suite Deprecated): the fw v39 plan runs no replay
+entry, so JR `tab:hil-replay-groups` keeps its earlier counts or is cut by the writing session. The
+"27 replays" of W7 do not apply to fw v39.
+
 ### 4.6 Thesis modeling requirements (reply from the modeling orchestration session, 2026-11-30)
 
 - **FW-6 / thesis WQ-144 HIL PiCommander Frame Send has no procedure or code yet** (queued, P2, M).
@@ -181,3 +185,73 @@ add the share-step and purge-dip legs to Block A (new scenarios, small tooling i
 5. Cross-repo dependency: the power-share replay (M3) waits on modeling retargeting its procedure to
    fw v39; the fw v39 ripple prediction rows wait on modeling WQ-155.
 6. Budget: blocks A to C are about 30 to 40 min of suite time; the FTP-75 legs add about 6 min each.
+
+## 7. Leg classification (WQ-061 Fw39 HIL Suite Readiness)
+
+Each registered scenario carries exactly one class in `FW39_LEG_CLASS` (`tools/run_hil_suite.py`; an import-time assert covers the registry). A leg is fw v40 when a scored check of its `FAULT_EXPECTATIONS` entry requires the FC charge path: an FC_CHARGE switch minimum, a charge-edge census with a non-zero floor, an `I_charge` floor outside a braking window, or a latch that only an FC-charge window produces. fw v39 keeps `FC_CHARGE_ALLOWED` 0, so `chargingControl()` never opens FC_CHARGE (D-143 FC Charging In Fw40). A check that admits zero FC-charge edges (the MPC censuses, `charge_path_never_opens`) does not move a leg. The regen legs stay in the fw v39 set: under `HIL_SIM` the build sets `AG105_VBATN_ISOLATED` 1, and the regen branch opens REGEN with `charge_goal` > 0 and a braking command. A dropped leg serves no D-141 goal.
+
+`tools/run_hil_suite.py --plan fw39` runs the fw v39 set: 57 scenario slots, 36 legs execute, about 36 min with the 5 s settle pauses. `--with-ftp75` adds four FTP-75 legs (W7), `--with-ftp75c` four compressed-cycle legs. The fw v40 and dropped legs appear as SKIP records with the reason below.
+
+| Leg | Class | Reason |
+|---|---|---|
+| `steady` | fw v39 | quiescent baseline |
+| `step-load` | fw v39 | share-loop load rejection |
+| `sag` | fw v39 | bus UV path |
+| `v-bus-sense-offset` | fw v39 | UV_BUS dwell from both sides (thesis W8) |
+| `comm-loss` | fw v39 | link loss and warm recovery |
+| `drive` | dropped | operator-only; unattended drive coverage is ems-drive-cycle |
+| `charge-cruise` | fw v40 | FC_CHARGE opens on intent; the required OC_FC latch is an FC-charge-window latch |
+| `charge-regen` | fw v39 | regen path only: charge_goal inside braking windows, REGEN opens on a braking command |
+| `regen-harvest-true` | fw v39 | regen path only (REGEN + MOT_PWR) |
+| `charge-fault` | fw v40 | `charging_established` needs I_charge >= 0.5 A from the FC path before the fault |
+| `soc-depletion` | fw v39 | battery floor and UV_BATT latch (thesis W7) |
+| `ems-drive-cycle` | fw v39 | 58 s cycle, FF off (thesis W3) |
+| `ems-soc-band` | fw v40 | `charge_window` needs I_charge >= 0.5 A in 44-54 s from the FC path |
+| `handoff-sag` | fw v39 | selector handoff under a load step |
+| `bringup` | fw v39 | staged bring-up |
+| `scp-inrush` | fw v39 | MOT_PWR pre-charge and SCP |
+| `ems-dp-replay` | fw v39 | table play-back; no FC-charge requirement |
+| `ems-sdp` | fw v39 | sdp-v6; `charge_path_never_opens` already expects no FC charge |
+| `ems-sdp-alpha-greedy` | dropped | alpha sweep; D-141 excludes alpha studies |
+| `ems-sdp-alpha-cal` | dropped | alpha sweep; D-141 excludes alpha studies |
+| `ems-sdp-alpha-charge` | dropped | alpha sweep; D-141 excludes alpha studies (and needs FC charge edges) |
+| `ems-y-b30-v1` | fw v39 | combined drive + share table |
+| `ems-y-b30-v3` | fw v39 | combined drive + share table |
+| `ems-y-b00-v1` | fw v39 | combined drive + share table |
+| `ems-y-b00-v3` | fw v39 | combined drive + share table |
+| `ems-ftp75-5050` | fw v39 | FTP-75, opt-in --with-ftp75 |
+| `ems-ftp75-socband` | fw v40 | `socband_ftp_charge_opened` needs FC_CHARGE >= 200 ticks |
+| `ems-ftp75-mpc` | fw v39 | charge-edge census admits 0; opt-in --with-ftp75 |
+| `ems-ftp75-sdp` | fw v39 | FTP-75 SDP, the FC cut count of thesis W7; opt-in --with-ftp75 |
+| `ems-ftp75-dp` | fw v39 | FTP-75 table play-back; opt-in --with-ftp75 |
+| `ems-ftp75c-5050` | fw v39 | regen duty on the compensated plant; opt-in --with-ftp75c |
+| `ems-ftp75c-socband` | fw v40 | `ftp75c_socband_charged_at_all` needs FC_CHARGE >= 200 ticks |
+| `ems-ftp75c-sdp` | fw v39 | regen duty; opt-in --with-ftp75c |
+| `ems-ftp75c-dp` | fw v39 | regen duty and regen charge; opt-in --with-ftp75c |
+| `ems-ftp75c-mpc` | fw v39 | regen duty and regen charge, census admits 0; opt-in --with-ftp75c |
+| `ems-sdp-cross` | fw v40 | `sdpx_charge_cycled` needs FC_CHARGE >= 23000 ticks |
+| `ems-sdp-braking` | fw v40 | `sdpb_charge_in_low_windows` needs FC_CHARGE >= 45000 ticks |
+| `ems-mpc` | fw v39 | thesis W6; the charge-edge census admits 0 |
+| `ems-mpc-det` | fw v39 | charge-edge census admits 0 |
+| `ems-mpc-single` | fw v39 | charge-edge census admits 0 |
+| `ems-mpc-cross` | fw v39 | charge-edge census admits 0 |
+| `mppt-tracking` | dropped | the Ag105 reg-0x02 MPPT threshold needs a powered charger (FC path, fw v40), and fw v40 replaces the Ag105 with the BQ25798 (D-116) |
+| `charge-to-full` | fw v40 | standstill FC-path charge to Fully Charged |
+| `fw26-clamp-cruise` | fw v39 | current-ceiling governor |
+| `fw26-clamp-sweep` | fw v39 | current-ceiling governor |
+| `fw26-clamp-joint` | fw v39 | current-ceiling governor, joint transient |
+| `pi-silence` | fw v39 | Pi watchdog |
+| `share-staircase` | fw v39 | governor rails and the share cut |
+| `drive-ripple-meas` | fw v39 | ripple and step, FF off (thesis W1, W2) |
+| `drive-ripple-force` | fw v39 | ripple and step, FF off (thesis W1, W2) |
+| `drive-ripple-meas-ff` | fw v39 | ripple and step, FF on (thesis W4) |
+| `drive-ripple-force-ff` | fw v39 | ripple and step, FF on (thesis W4) |
+| `ems-drive-cycle-ff` | fw v39 | 58 s cycle, FF on (thesis W4) |
+| `exact-tick` | fw v39 | WQ-050 mean drive tick (new, WQ-061) |
+| `lookahead-fallback` | fw v39 | frame rules and fallback hold (new, WQ-061) |
+| `share-step` | fw v39 | share 0.5 -> 0.7 in a 2.7 m/s hold (new, WQ-061) |
+| `purge-dip` | fw v39 | UV_FC dwell without a latch (new, WQ-061) |
+
+The fw v40 set is therefore `charge-cruise`, `charge-fault`, `charge-to-full`, `ems-soc-band`, `ems-ftp75-socband`, `ems-ftp75c-socband`, `ems-sdp-cross` and `ems-sdp-braking` (parking lot: Fw40 FC Charging HIL Legs). Several of them exercise the Ag105 (GENSTAT decode, Fully-Charged branch); on fw v40 their expectations must be re-derived for the BQ25798. Block C keeps `ems-drive-cycle` (`hold-5050`) and `ems-sdp` (`sdp-v6`); `ems-soc-band` and its FTP-75 variants move to fw v40, because the soc-band rule charges from the fuel cell.
+
+The legs, the fw v39 expectations (ripple predictions, step bands, the drive-tick, look-ahead-rate and no-step checks, and the pending checks) and the look-ahead cadence and SAFE rule are documented in `docs/HIL_SCENARIOS.md` section 12 and `docs/HIL_USER_MANUAL.md` sections 5 and 8.

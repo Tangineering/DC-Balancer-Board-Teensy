@@ -1407,6 +1407,10 @@ EXPECTED_SCENARIO_NAMES = {
     # 2026-11-04 (the drive-ripple round): the once-per-revolution ripple
     # A/B legs for the fw v37 drive law. ORDINARY runs (default plan).
     "drive-ripple-meas", "drive-ripple-force",
+    # WQ-061 (2026-11-30): the fw v39 legs - the FF-on twins of the three
+    # drive legs, and four new legs.
+    "drive-ripple-meas-ff", "drive-ripple-force-ff", "ems-drive-cycle-ff",
+    "exact-tick", "lookahead-fallback", "share-step", "purge-dip",
 }
 
 
@@ -1541,6 +1545,14 @@ EXPECTED_SCENARIO_DURATIONS_S = {
     # (hil_plant_sim DRIVE_RIPPLE_DURATION_S).
     "drive-ripple-meas": 67.0,
     "drive-ripple-force": 67.0,
+    # WQ-061: the twins carry their parent's duration; the four new legs.
+    "drive-ripple-meas-ff": 67.0,
+    "drive-ripple-force-ff": 67.0,
+    "ems-drive-cycle-ff": 58.0,
+    "exact-tick": 26.0,
+    "lookahead-fallback": 28.0,
+    "share-step": 24.4,
+    "purge-dip": 16.0,
 }
 
 
@@ -14800,8 +14812,12 @@ def test_ripple_replay_never_carries_the_columns(tmp_path):
 
 def test_ripple_key_is_registered_on_exactly_the_two_scenarios():
     have = {n for n, m in hil.SCENARIOS.items() if "drive_ripple" in m}
-    assert have == {"drive-ripple-meas", "drive-ripple-force"}
-    assert set(hil.DRIVE_RIPPLE_SCENARIOS) == have
+    # WQ-061: the two FF-on twins carry their parent's hook, and exact-tick
+    # carries the meas hook so the drive output moves every tick.
+    assert have == {"drive-ripple-meas", "drive-ripple-force",
+                    "drive-ripple-meas-ff", "drive-ripple-force-ff",
+                    "exact-tick"}
+    assert set(hil.DRIVE_RIPPLE_SCENARIOS) == have - {"exact-tick"}
     m, f = (hil.SCENARIOS["drive-ripple-meas"]["drive_ripple"],
             hil.SCENARIOS["drive-ripple-force"]["drive_ripple"])
     assert m["meas_a"] == 0.020 and m["force_n"] == 0.0 and m["meas2_a"] == 0.0

@@ -2,6 +2,15 @@
 """
 hil_replay_suite.py — the replay-based scenario class for the Teensy HIL rig.
 
+DEPRECATED (D-144 Replay Suite Deprecated, 2026-11-30; WQ-061 Fw39 HIL Suite
+Readiness). The recorded-log replay suite is no longer maintained: the fw v39
+campaign (`run_hil_suite.py --plan fw39`) runs no replay entry, no replay band
+is re-pinned, and COMPARABLE_FW_MIN stays 18 without further review. The code,
+the logs and the tests stay in the tree as a record, and the full plan
+(`--plan full`, the default) still runs the replay half unchanged. A future
+replay analysis uses new logs recorded on the current firmware, under a new
+work item.
+
 A curated set of bench logs (logs/*.BLG) is replayed at the firmware through
 `tools/hil_plant_sim.py --replay`, and the resulting per-tick CSV is evaluated
 here against declarative, firmware-version-aware checks.
