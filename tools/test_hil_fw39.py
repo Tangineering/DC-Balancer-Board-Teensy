@@ -453,3 +453,65 @@ def test_lookahead_cadence_reanchors_after_a_gap():
     # one long gap, no burst afterwards
     assert sum(g > 0.5 for g in gaps) == 1
     assert min(gaps) >= 0.0189
+
+
+# ─────────────────────────────────────────────────────────────────────────
+# WQ-065 Fw39 Pending Check Wiring: the route finding
+# ─────────────────────────────────────────────────────────────────────────
+# The three checks stay PENDING because no BLG v10 log can cover a Run leg on
+# the committed firmware. These tests pin the firmware facts the finding rests
+# on, so a firmware change that opens a State-2 log path (or moves FFL-18 into
+# State 98) fails here and sends the reader back to the pending records.
+
+_PENDING_NAMES = ("fw39_drive_tick_wq055", "fw39_ff_phase_error",
+                  "fw39_lookahead_rx_rate")
+
+
+def _function_body(src, signature):
+    """Text of the top-level function opened by `signature` (column 0) up to
+    its closing brace at column 0."""
+    i = src.index("\n" + signature) + 1
+    j = src.index("\n}\n", i)
+    return src[i:j + 2]
+
+
+def test_wq065_bench_log_is_sampled_only_in_state_98():
+    src = _ino()
+    calls = [m.start() for m in re.finditer(r"^\s*logSampleTick\(\);", src,
+                                            re.M)]
+    assert len(calls) == 1, "logSampleTick() call sites changed: revisit WQ-065"
+    body = _function_body(src, "void doState98() {")
+    assert "logSampleTick();" in body
+    # and loop() only drains (no sampling outside State 98)
+    loop_body = _function_body(src, "void loop() {")
+    assert "logDrainTick();" in loop_body
+    assert "logSampleTick();" not in loop_body
+    for st in ("void doState1() {", "void doState2() {"):
+        assert "logSampleTick" not in _function_body(src, st), st
+
+
+def test_wq065_ffl18_is_off_in_state_98():
+    # A State-98 'D'/'Y' log runs the fw v38 law: no D-623 phase error to score.
+    assert re.search(r"driveFfLa_laSeen\s*&&\s*mainState\s*!=\s*98;", _ino())
+
+
+def test_wq065_pending_records_stay_pending_and_name_the_route():
+    seen = set()
+    for name, spec in rhs.FAULT_EXPECTATIONS.items():
+        fw = spec.get("fw39") if isinstance(spec, dict) else None
+        if not isinstance(fw, dict):
+            continue
+        for pd in fw.get("pending", []):
+            seen.add(pd["name"])
+            assert "WQ-065 finding" in pd["needs"], (name, pd["name"])
+            assert "BLG v10 is no route" in pd["needs"]
+    assert seen == set(_PENDING_NAMES)
+    spec = rhs.FAULT_EXPECTATIONS["exact-tick"]["fw39"]
+    good = {"drive_tick": {"n_changes": 6000, "span_s": 12.0,
+                           "mean_period_us": 2000.0, "max_abs_current_a": 5.0},
+            "lookahead": {"counts": {"frames": 1300, "sent_33": 1300},
+                          "mode": True, "duration_s": 26.0}}
+    for c in rhs.judge_fw39(spec, good):
+        if c["name"] in _PENDING_NAMES:
+            assert c["passed"] and c["pending"]
+            assert c["detail"].startswith("PENDING (not scored)")
