@@ -42,7 +42,7 @@ updated: 2026-12-01
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-075 | MPC Release Preview | Make the MPC single-source release preview and HOLD state source-aware | P1 | M | claimed:round-20261201-1 | — | ems |
-| WQ-078 | Build Line Key | Print the firmware version and build flags on demand in Idle | P1 | S | queued | — | firmware |
+| WQ-078 | Build Line Key | Print the firmware version and build flags on demand in Idle | P1 | S | claimed:round-20261201-1 | — | firmware |
 | WQ-076 | Laptop Pi Emulator | Let the bench laptop stand in for the Pi with fixed profiles, one launcher and the exact Pi wire behaviour | P1 | L | claimed:round-20261201-1 | — | tooling |
 | WQ-077 | Laptop Live EMS | Run the Pi's EMS and ROS 2 nodes live on the bench laptop | P1 | L | queued | WQ-076 | tooling |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
@@ -1042,7 +1042,7 @@ leg that drops to 22-byte packets mid-ramp (a new `lookahead-fallback` variant) 
 
 ### WQ-078 Build Line Key — Print the firmware version and build flags on demand in Idle
 
-- **Status:** queued · **Priority:** P1 · **Size:** S · **Track:** firmware · **Env:** any
+- **Status:** claimed:round-20261201-1 · **Priority:** P1 · **Size:** S · **Track:** firmware · **Env:** any
 - **Added:** 2026-12-01 by orchestration session (WQ-076 Laptop Pi Emulator review finding B1)
 - **Depends on:** — · **Blocks:** —
 
