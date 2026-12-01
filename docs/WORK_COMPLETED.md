@@ -35,6 +35,26 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-062 Fw39 HIL Campaign — Run the partial fw v39 HIL campaign and hand the results to the thesis
+
+- **Closed:** 2026-12-01 · **Outcome:** done-with-deviations
+- **Executed by:** HIL campaign manager session "HIL Campaign Fw39" (Opus; live analysis with `hil-agent-analysis`, Opus analysis agents); orchestration session on Opus (flash, tooling fixes, adjudication) · **Round:** round-20261130-5
+- **Commits / PR:** hand-off `docs/HANDOFF_HIL_FW39_20261201.md` and the CLAUDE.md addendum (this archive commit); firmware flashed from `c24e4ca`; tooling `d18ed10` / `ec78147` / `0015aed`
+
+**What was done.** The HIL Teensy was flashed with fw v39 + WQ-068 (`c24e4ca`, HIL configuration) with Ricky's approval, and the campaign of `docs/hil_campaign_plan_fw39.md` ran overnight 2026-11-30/12-01: Block A, A-sdlog, Block C, A2a, C-ftp75, Block D (the thesis power-share replay), Block B FF-off, A2b and Block B FF-on with the SD-logging A/B pair, eleven report folders listed in Table 1 of the hand-off. Every FAIL of the valid folders is classified (Table 2): simulator artefacts (comm-loss; ems-mpc and ems-ftp75-mpc, the planner HOLD gap of I-18 MPC Release Preview; the pre-WQ-070 look-ahead ramp), stale expectations (handoff-sag, fw26-clamp-sweep and soc-depletion, fixed by WQ-069; ems-dp-replay's retired 0.95 A floor) and scoring defects (the phase-error scope, fixed by WQ-070; drive-ripple-force-ff's phase-blind settle prediction). Headlines: the fw v29 share-span fix validated on the board (ems-ftp75-sdp 0 FC_BUS falls in [205, 295] s against 69 in campaign II); FFL-18 halves the ems-drive-cycle RMS speed error (0.010568 -> 0.005165 m/s) and cuts the 0 -> 2 m/s step overshoot from 8.55 % to 1.62 %; the drained-pack UV_BATT latch at 239.339 s; SD logging opens in 32-35 ms and closes in 33 ms with no drive-tick change. The hand-off carries per-requirement notes W1-W11 and M1-M3 with folder, leg, window and value.
+
+**Why.** D-141 HIL Campaign Goals Fw39: simple EMS strategies shown to run safely, general firmware validation, and HIL results for the thesis.
+
+**Deviations.** (1) A BOARD DEFECT was found: the FFL-18 look-ahead latch (`driveFfLa_seen` / `driveFfLa_laSeen`) survives `hilWarmReset()`, so 22-byte legs after a look-ahead leg ran FFL-18 (Block C, `hil_report_20261130_225210`, kept as the defect record; ems-y-b30-v3 latched OC_FC). The campaign rebooted the board (re-upload of the same approved image) and ran every 22-byte leg before any look-ahead leg; the fix is WQ-071 HIL Warm Reset Look-Ahead and the vehicle question Q-31 Look-Ahead Fallback Latch. (2) The campaign paused after Block A's first partial (`hil_report_20261130_200312`) for WQ-068 (D-145) and re-ran Block A whole. (3) Tooling changed between blocks: WQ-069 Pack Floor HIL Legs and WQ-070 Look-Ahead Grid Sampling, with three Block A legs re-run as A2a and four look-ahead legs as A2b. (4) Block B is split across an FF-off and an FF-on folder. (5) The four W7 FTP-75 EMS legs (C-ftp75) and an SD-logged steady leg (A-sdlog) were added. (6) The SD-logging A/B loop mean is provisional (u8 `loop_seq` wrap; WQ-072 Loop Counter Unwrap).
+
+**Verification.** Report folders (all under `HIL Results/`): 223358, 225118, 225210 (defect record), 230538, 231911, 232631, `fw39_campaign/blockD/`, 235401, 000356, 000559 (dates 20261130 / 20261201); `HIL_FINDINGS.md` in each, `HIL Results/fw39_campaign/CAMPAIGN_NOTES.md` and `HIL_SUMMARY.md`. No host stall in any leg (worst tick gap 20.9 ms, an MPC solve). Host tests at the flashed commit: 6290 / 732 / 6556 / 51, stdlib 2842, numpy 3636. Not done here: the modeling comparison of the power-share replay (thesis procedure sections 5-6), the decode of the HIL card's BLG files (card pull, WQ-068).
+
+**Follow-ups.** WQ-071 HIL Warm Reset Look-Ahead (firmware, needs a flash approval); Q-31 Look-Ahead Fallback Latch (owner); WQ-072 Loop Counter Unwrap (running); proposals for the owner: un-park I-18 MPC Release Preview; re-derive the ems-dp-replay floor from the H-20 table; a phase-aware `predict_step()` or a one-revolution settle; the FTP75S_ prefix in `CONSTANTS_EXCLUDE_PREFIXES`; `loop_period_max_us` not showing the SD-open stall; the FFL-18 standstill launch pulse (D-138, to the modeling session). WQ-003 Feedforward HIL Legs stays open for its `docs/drive_ff_prototype.md` record and the two legs not run with FF on (ems-y-b30-v1, pi-silence).
+
+---
+
+---
+
 ### WQ-069 Pack Floor HIL Legs — Make soc-depletion arm UV_BATT and keep handoff-sag above the pack floor
 
 - **Closed:** 2026-11-30 · **Outcome:** done-with-deviations

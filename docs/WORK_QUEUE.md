@@ -49,7 +49,6 @@ updated: 2026-12-01
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
 | WQ-003 | Feedforward HIL Legs | Run the HIL drive legs with the drive feedforward enabled | P1 | M | blocked:owner-machine | WQ-068 | hil |
-| WQ-062 | Fw39 HIL Campaign | Run the partial fw v39 HIL campaign and hand the results to the thesis | P1 | M | blocked:owner-machine | WQ-068 | hil |
 | WQ-009 | Share Noise Bench Capture | Capture the 1 kHz share-noise BLG that settles the open noise questions | P2 | M | blocked:owner-machine | — | bench |
 | WQ-010 | Share Noise Firmware Actions | Implement the fw v37 noise-review firmware actions F1, F3, F4 and F7 | P2 | L | queued | WQ-009 | firmware |
 | WQ-011 | Telemetry Protocol V5 | Add fw_version, loop-rate and boxcar fields as telemetry protocol v5 | P2 | L | queued | — | firmware |
@@ -338,7 +337,7 @@ ruled that it defines the charger fields of BLG v10 (D-118 BLG Version 10 Conten
 ### WQ-003 Feedforward HIL Legs — Run the HIL drive legs with the drive feedforward enabled
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** hil · **Env:** hil-rig
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-1) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119) · **Updated:** 2026-11-30 by orchestration session (D-141 HIL Campaign Goals Fw39: the hold no longer applies; this item runs as block B of WQ-062 Fw39 HIL Campaign, with the 33-byte frame send from WQ-060 HIL Look-Ahead Frame Send and the fw v39 expectations from WQ-061; the drive stimuli stay identical to fw v37 and the bench) · **Updated:** 2026-11-30 by orchestration session (WQ-008 archived: fw v39 runs FFL-18 only after a valid 33-byte frame (`--lookahead on`, WQ-060); a 22-byte HIL stream runs the fw v38 law, so the feedforward-off comparison can be the same image with `--lookahead off`) · **Updated:** 2026-11-30 by orchestration session (depends on WQ-068 Feedforward Measurement Logging, D-145)
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-1) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119) · **Updated:** 2026-11-30 by orchestration session (D-141 HIL Campaign Goals Fw39: the hold no longer applies; this item runs as block B of WQ-062 Fw39 HIL Campaign, with the 33-byte frame send from WQ-060 HIL Look-Ahead Frame Send and the fw v39 expectations from WQ-061; the drive stimuli stay identical to fw v37 and the bench) · **Updated:** 2026-11-30 by orchestration session (WQ-008 archived: fw v39 runs FFL-18 only after a valid 33-byte frame (`--lookahead on`, WQ-060); a 22-byte HIL stream runs the fw v38 law, so the feedforward-off comparison can be the same image with `--lookahead off`) · **Updated:** 2026-11-30 by orchestration session (depends on WQ-068 Feedforward Measurement Logging, D-145) · **Updated:** 2026-12-01 by orchestration session (WQ-062 ran block B on fw v39 + WQ-068 with one image, FF off on 22-byte packets and FF on with `--lookahead on`: ems-drive-cycle, drive-ripple-meas, drive-ripple-force and ems-ftp75-smooth in `HIL Results/hil_report_20261130_235401` (FF off) and `hil_report_20261201_000559` (FF on); figures in `docs/HANDOFF_HIL_FW39_20261201.md` sections 4.1-4.3 and 4.9. Remaining: ems-y-b30-v1 and pi-silence with FF on, and the `docs/drive_ff_prototype.md` section 6 record)
 - **Depends on:** WQ-068 · **Blocks:** —
 
 **Context.** Commit `adc47c1` (merged in `68ca745`, 2026-11-23) added a 2-DOF drive reference feedforward on top of
@@ -1041,50 +1040,11 @@ outputs are committed; the cause is stated with the commit that introduced it.
 
 ---
 
-### WQ-062 Fw39 HIL Campaign — Run the partial fw v39 HIL campaign and hand the results to the thesis
-
-- **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** hil · **Env:** hil-rig
-- **Added:** 2026-11-30 by orchestration session (round-20261130-1 follow-up; D-141 to D-143 rulings) · **Updated:** 2026-11-30 by orchestration session (WQ-008 archived: FFL-18 runs only on a `--lookahead on` stream; build the HIL image with WQ-059 and WQ-063 merged) · **Updated:** 2026-11-30 by orchestration session (D-144 Replay Suite Deprecated answers Q-30: no replay half) · **Updated:** 2026-11-30 by orchestration session (thesis modeling WQ-189 Power-Share HIL Fw39 Retarget merged at `647526cc`: the power-share replay is in scope) · **Updated:** 2026-11-30 by orchestration session (depends on WQ-068 Feedforward Measurement Logging, D-145)
-- **Depends on:** WQ-068 · **Blocks:** —
-
-**Context.** D-141 HIL Campaign Goals Fw39 lifts the D-115 hold with three goals (simple EMS strategies shown to work,
-general firmware validation, HIL results for the thesis) and makes the fw v39 campaign partial: the FC-charging legs
-wait for fw v40 (D-143 FC Charging In Fw40). The plan is `docs/hil_campaign_plan_fw39.md`. WQ-003 Feedforward HIL Legs is
-its block B (feedforward off and on).
-
-**Scope.**
-- Build the HIL image of fw v39 (`HIL_SIM 1`, `USE_ETHERNET 1`, `BENCH_TEST 0`) as its own commit naming the mode, and
-  flash the HIL Teensy (owner).
-- Run blocks A to D of the plan with the WQ-061 fw v39 plan selector; block B is WQ-003 Feedforward HIL Legs.
-- Do not run the replay half (D-144 Replay Suite Deprecated); tell the thesis writing session that W7 has no fw v39
-  replay counts.
-- Analyse each report folder with the `hil-agent-analysis` skill (two live agents at most).
-- Write a committed hand-off document with every number the thesis cites (leg, window, source file), in the form of
-  `docs/HANDOFF_H2_MAP_20260909.md`, and a CLAUDE.md campaign addendum; send the report paths to the thesis writing
-  session (TW-112, TW-144) and the modeling session.
-- Run the power-share replay of block D (thesis writing W5) on the same fw v39 HIL image: thesis modeling WQ-189 Power-Share HIL Fw39 Retarget, merged on thesis `main` `647526cc`: the four profiles
-  `modeling/data/hil-profiles/power-share-{low,typical,intermediate,max}.json` (format 2) run through
-  `run_power_share_hil.py`, which targets fw v39 on the simulator at `M_EFF` 3.54873559723 kg (bench `a0b924b` or
-  later) with `--lookahead off` (22-byte packets; FFL-18 never latches); it refuses any other `--fw-version` and a
-  simulator `M_EFF` more than 1e-9 kg off. Procedure `modeling/docs/HIL_POWER_SHARE_PROCEDURE.md` (fw v39 flag
-  checks; do not use the FF-off build 1039; section 7 bands: share +/- 0.0011, plateau currents within 1 mA, bus
-  about 35 mV below the model).
-- Out of scope: the FC-charging legs (fw v40); EMS evaluation.
-
-**Acceptance.**
-- Agent-verifiable: the hand-off document and the addendum exist; every FAIL is classified (board defect, simulator
-  artefact, stale expectation).
-- Owner-verifiable: the campaign ran on the rig at the fw v39 HIL build.
-
-**Verification.** The `hil-agent-analysis` ledgers; cite the report folders in the completion entry.
-
----
-
 ### WQ-068 Feedforward Measurement Logging — Log and observe the fw v39 feedforward in Run, on the bench and on HIL
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
 - **Added:** 2026-11-30 by orchestration session (round-20261130-5; WQ-065 Fw39 Pending Check Wiring finding; D-145 Feedforward Measurement Revision) · **Updated:** 2026-11-30 by orchestration session (agent-verifiable half landed: commits d8e1005, 5e678cd, f6936ea, 2ba50b9, 2efc2e0, c429371, merged in c24e4ca; firmware 6290 / 732 / 6556 / 51, stdlib 2842, numpy 3636, Teensy HIL 0 warnings code 337112; flashed on the HIL Teensy 2026-11-30 with Ricky's approval. Owner-verifiable remaining: the `sd-log-ab-meas-ff` A/B result from the WQ-062 campaign, and a pulled card decoded and correlated with `tools/hil_sd_log.py`)
-- **Depends on:** — · **Blocks:** WQ-064, WQ-003, WQ-062
+- **Depends on:** — · **Blocks:** WQ-064, WQ-003
 
 **Context.** WQ-065 Fw39 Pending Check Wiring found that fw v39 cannot measure its own feedforward (`docs/HIL_SCENARIOS.md`
 section 12.8): `logSampleTick()` has one call site, inside `doState98()` (`teensy_controller/teensy_controller.ino`, the

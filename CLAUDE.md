@@ -879,3 +879,34 @@ round (WQ-043 BQ25798 Charger Firmware) takes fw v40, which also enables FC char
   `bat_path_fault` clear only on a later 0x6B ACK under the Idle-probe conditions; regen charging stays refused.
 - **Standing rules:** D-136 Test Re-pin Rule (a test re-pin forced by a parameter change needs no owner ruling; never
   widen a tolerance to hide a change); D-137 CLAUDE.md Edit Authority.
+
+## Status & session addendum (2026-12-01: fw v39 HIL campaign, WQ-062; fw v39 + WQ-068 on the HIL Teensy)
+
+The HIL Teensy runs fw v39 with WQ-068 Feedforward Measurement Logging (main `c24e4ca`, 65-byte observation frame);
+the vehicle Teensy still runs fw v37 rev 2. Hand-off with every cited number: `docs/HANDOFF_HIL_FW39_20261201.md`;
+ledgers under `HIL Results/hil_report_20261130_*` / `_20261201_*` and `HIL Results/fw39_campaign/`.
+
+- **Board defect (open): the FFL-18 look-ahead latch survives `hilWarmReset()`.** `driveFfLa_seen` /
+  `driveFfLa_laSeen` (set latched at .ino 8771/8780) are cleared only in `checkPiWatchdog()` (State 2/3); a 22-byte
+  leg after any look-ahead leg on the same boot runs FFL-18 with the FINDING A hold rule, so a ramp rails the motor at
+  12 A on each 20 ms frame edge (ems-y-b30-v3: I_fc 1.4609 A > LIMIT_I_FC_MAX, OC_FC). Until fixed, run every 22-byte
+  leg before any look-ahead leg after a reboot; `ff_path_clean` (WQ-070) fails a contaminated 22-byte leg. Folder
+  `hil_report_20261130_225210` is the defect record, not EMS evidence. Fix queued as WQ-071 HIL Warm Reset Look-Ahead (needs a flash approval); the vehicle
+  question is Q-31 Look-Ahead Fallback Latch.
+- **fw v29 share-span fix validated on the board:** ems-ftp75-sdp 0 FC_BUS falls in [205, 295] s (campaign II 69,
+  78 whole-run); the controller parks on DROOP_R_MIN (delivered FC share 0.1741). This closes the fw v29 "board
+  validation = the next campaign's ems-ftp75-sdp" note and is thesis W7's FC cut count.
+- **FFL-18 on the HIL plant:** ems-drive-cycle RMS speed error 0.010568 -> 0.005165 m/s, ems-ftp75-smooth 0.005925 ->
+  0.003595 m/s, step 0 -> 2 m/s 1.845 s / 8.55 % -> 1.229 s / 1.62 %; ripple 1x within 0.3 % of the repo-law
+  prediction on both paths. A standstill launch steps the current 0 -> 9.5247 A in one tick (10.8 A peak, about
+  40 ms; drive_ff_prototype.md section 2 item 4), a D-138 question.
+- **SD logging (WQ-068) on hardware:** rlog_open_ms 32-35, rlog_close_ms 33; the blocking open stalls the loop about
+  35 ms in Idle (allowed outside Run; not visible in loop_period_max_us); the drive tick and the control behaviour are
+  unchanged with logging on. loop_seq is u8 and wraps after about 3 ms, so frame loop means are provisional until WQ-072 Loop Counter Unwrap.
+- **Tooling fixed during the campaign:** WQ-066 (22-byte stream on the 20 ms grid), WQ-069 (soc-depletion now
+  latches UV_BATT at 239.34 s as required; handoff-sag soc0 0.90; fw26-clamp-sweep window inset 4.0 s for the fw v39
+  law's post-rail recovery), WQ-070 (look-ahead sampled on the 20 ms grid, removing about 1 A one-tick pulses;
+  fw39_ff_phase_error scoped to the 33-byte path; `ff_path_clean`).
+- **Standing classified FAILs:** comm-loss (simulator artefact); ems-mpc / ems-ftp75-mpc (planner HOLD gap, I-18);
+  ems-dp-replay (stale 0.95 A floor of the retired table); drive-ripple-force-ff ripple_step_settle (phase-blind
+  prediction; scoring defect). No board defect outside the FFL-18 warm-reset latch; no host stall.
