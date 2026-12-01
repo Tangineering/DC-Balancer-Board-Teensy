@@ -42,13 +42,13 @@ updated: 2026-11-30
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-059 | Latched Fault Telemetry | Send only latched faults to the Pi; keep transient bits on the SD log | P1 | L | queued | — | firmware |
-| WQ-063 | Runaway Detector FF Delay | Keep the encoder runaway detector prompt with FFL-18 in use | P1 | M | queued | — | firmware |
+| WQ-063 | Runaway Detector FF Delay | Keep the encoder runaway detector prompt with FFL-18 in use | P1 | M | claimed:round-20261130-3 | — | firmware |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | WQ-005, WQ-063 | bench |
-| WQ-005 | BLG Version 10 | Define and ship the interim BLG v10 record in fw v39 | P1 | L | queued | — | firmware |
+| WQ-005 | BLG Version 10 | Define and ship the interim BLG v10 record in fw v39 | P1 | L | claimed:round-20261130-3 | — | firmware |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | WQ-005 | bench |
 | WQ-003 | Feedforward HIL Legs | Run the HIL drive legs with the drive feedforward enabled | P1 | M | blocked:owner-machine | WQ-061 | hil |
-| WQ-061 | Fw39 HIL Suite Readiness | Prepare the HIL suite expectations and new legs for the fw v39 campaign | P1 | M | queued | — | hil |
+| WQ-061 | Fw39 HIL Suite Readiness | Prepare the HIL suite expectations and new legs for the fw v39 campaign | P1 | M | claimed:round-20261130-3 | — | hil |
 | WQ-062 | Fw39 HIL Campaign | Run the partial fw v39 HIL campaign and hand the results to the thesis | P1 | M | blocked:owner-machine | WQ-005, WQ-059, WQ-061 | hil |
 | WQ-009 | Share Noise Bench Capture | Capture the 1 kHz share-noise BLG that settles the open noise questions | P2 | M | blocked:owner-machine | — | bench |
 | WQ-010 | Share Noise Firmware Actions | Implement the fw v37 noise-review firmware actions F1, F3, F4 and F7 | P2 | L | queued | WQ-009 | firmware |
@@ -336,7 +336,7 @@ ruled that it defines the charger fields of BLG v10 (D-118 BLG Version 10 Conten
 
 ### WQ-005 BLG Version 10 — Define and ship the interim BLG v10 record in fw v39
 
-- **Status:** queued · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
+- **Status:** claimed:round-20261130-3 · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
 - **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-2 and the BLG v10 part of 0k-3) · **Updated:** 2026-11-24 by orchestration session (owner-review intake: D-116 Ag105 Item Retirement) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-118) · **Updated:** 2026-11-25 by orchestration session (thesis hand-off intake: D-128 adds four FFL-18 fields; depends on WQ-008) · **Updated:** 2026-11-25 by orchestration session (D-130 Loop Period Tracking: loop-period fields from WQ-055) · **Updated:** 2026-11-25 by orchestration session (D-134 Interim BLG In Fw39: ships in fw v39 without the charger fields; no longer depends on WQ-043; title changed from "Define and ship one BLG v10 record for the feedforward and diagnostic fields") · **Updated:** 2026-11-30 by orchestration session (WQ-007 Feedforward Constant Generation follow-up: FF section 6.6 step 13 logs `driveFf_x` (before the increment) and `driveFf_phErr` for the D-623 bench criterion, but thesis D-609 and D-128 BLG V10 Feedforward Fields list only `driveFf_vRef`, `driveFf_aRef`, `driveFfLa_micros` and `driveFfLa_frame`; settle with the modeling session which fields the record carries) · **Updated:** 2026-11-30 by orchestration session (WQ-008 archived (a0b924b): the FFL-18 state is `driveFf_x` (it holds the NEXT tick's position after a step: log `driveFf_x - driveFf_xInc`, the position the B-spline read, for the D-623 criterion), `driveFf_xInc`, `driveFf_phErr`, `driveFf_frame`, `driveFfLa_frame`, `driveFfLa_micros`; also log `driveFfPathLast` (FFL-18 in use) so a log shows which law ran; the FF-off build stamps 1039 at header offset 18; blocks WQ-064)
 - **Depends on:** — (WQ-008 archived) · **Blocks:** WQ-049, WQ-062, WQ-064
 
@@ -1140,7 +1140,7 @@ the counts and the signal-table file name in the completion entry.
 
 ### WQ-061 Fw39 HIL Suite Readiness — Prepare the HIL suite expectations and new legs for the fw v39 campaign
 
-- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** hil · **Env:** any
+- **Status:** claimed:round-20261130-3 · **Priority:** P1 · **Size:** M · **Track:** hil · **Env:** any
 - **Added:** 2026-11-30 by orchestration session (round-20261130-1 follow-up; D-141 to D-143 rulings) · **Updated:** 2026-11-30 by orchestration session (WQ-060 HIL Look-Ahead Frame Send archived: `PiCommander(lookahead=..., la_faults=...)`, `--lookahead`, `--la-*` flags and scenario keys `pi_lookahead` / `pi_lookahead_faults` exist (`docs/HIL_USER_MANUAL.md` section 8); also settle the profile-end / SAFE rule: the simulator holds the present setpoint in the future slots past the profile end and in SAFE, while the Pi bridge sends 0.0 (thesis D-546 / D-547); align the simulator with the bridge unless a leg needs otherwise, and record the choice) · **Updated:** 2026-11-30 by orchestration session (D-144 Replay Suite Deprecated answers Q-30: no replay half)
 - **Depends on:** — (WQ-060 archived) · **Blocks:** WQ-062, WQ-003
 
@@ -1215,7 +1215,7 @@ its block B (feedforward off and on).
 
 ### WQ-063 Runaway Detector FF Delay — Keep the encoder runaway detector prompt with FFL-18 in use
 
-- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
+- **Status:** claimed:round-20261130-3 · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
 - **Added:** 2026-11-30 by orchestration session (round-20261130-2, WQ-008 Drive Feedforward Firmware follow-up)
 - **Depends on:** — · **Blocks:** WQ-064
 
