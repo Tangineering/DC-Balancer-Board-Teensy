@@ -1747,6 +1747,73 @@ def test_v5_real_log_regression(tmpdir):
           out.splitlines()[0] if out else "<empty>")
 
 
+def test_fw_version_parts_and_ff_off_variant(tmpdir):
+    """WQ-008: the FF-off reference build logs fw_version 1039 (FW_VERSION +
+    1000). fw_version_parts() splits it into (39, variant name); the banner
+    names the variant, keeps "fw_version=<n>" as its first token, and the
+    header dict gains no key."""
+    sys.path.insert(0, str(HERE))
+    import decode_benchlog as db
+
+    check("fw_version_parts(None) == (None, None)",
+          db.fw_version_parts(None) == (None, None), repr(db.fw_version_parts(None)))
+    check("fw_version_parts(38) == (38, None)",
+          db.fw_version_parts(38) == (38, None), repr(db.fw_version_parts(38)))
+    check("fw_version_parts(39) == (39, None)",
+          db.fw_version_parts(39) == (39, None), repr(db.fw_version_parts(39)))
+    check("fw_version_parts(1039) == (39, 'USE_DRIVE_FEEDFORWARD 0')",
+          db.fw_version_parts(1039) == (39, "USE_DRIVE_FEEDFORWARD 0"),
+          repr(db.fw_version_parts(1039)))
+    check("fw_version_parts(999) is below the variant offset: (999, None)",
+          db.fw_version_parts(999) == (999, None), repr(db.fw_version_parts(999)))
+    check("fw_version_parts(1000) == (0, variant) at the offset itself",
+          db.fw_version_parts(1000) == (0, "USE_DRIVE_FEEDFORWARD 0"),
+          repr(db.fw_version_parts(1000)))
+
+    keys = {"version", "record_size", "profile_type", "start_millis",
+            "start_micros", "k_droop_ohm", "fw_version", "profile_amp",
+            "profile_b", "hil_build"}
+    n = 5
+    # v1 header: pre-versioning.
+    d1 = pack_header(profile_type=2)
+    for i in range(n):
+        d1 += pack_record(i * 1000)
+    d1 += pack_trailer(records_written=n, dropped=0, close_reason=1)
+    r1 = db.decode_blg(d1)
+    check("v1 header: fw_base_version / fw_variant are None",
+          r1.fw_base_version is None and r1.fw_variant is None,
+          repr((r1.fw_base_version, r1.fw_variant)))
+    check("v1 header: banner says pre-versioning",
+          any("fw_version=pre-versioning " in l for l in r1.report_lines), repr(r1.report_lines))
+    check("v1 header dict keeps exactly its keys", set(r1.header) == keys, repr(sorted(r1.header)))
+
+    d = b""
+    for fw, base, var, frag in ((39, 39, None, "fw_version=39 profile_type="),
+                                (1039, 39, "USE_DRIVE_FEEDFORWARD 0",
+                                 "fw_version=1039 (v39, USE_DRIVE_FEEDFORWARD 0 variant) profile_type=")):
+        d = pack_header_v9(profile_type=8, fw_version=fw, param_flags=0x00)
+        for i in range(n):
+            d += pack_record_v9(t_us=i * 1000)
+        d += pack_trailer(records_written=n, dropped=0, close_reason=1,
+                          record_size=RECORD_SIZE_V9)
+        r = db.decode_blg(d)
+        check(f"fw {fw}: header fw_version carried unchanged",
+              r.header["fw_version"] == fw, repr(r.header))
+        check(f"fw {fw}: DecodeResult fw_base_version {base}, fw_variant {var!r}",
+              r.fw_base_version == base and r.fw_variant == var,
+              repr((r.fw_base_version, r.fw_variant)))
+        check(f"fw {fw}: banner contains {frag!r}",
+              any(frag in l for l in r.report_lines), repr(r.report_lines))
+        check(f"fw {fw}: banner starts fw_version={fw}",
+              any(l.startswith("[decode_benchlog] version=9 fw_version=%d" % fw) for l in r.report_lines),
+              repr(r.report_lines))
+        check(f"fw {fw}: header dict gained no key", set(r.header) == keys, repr(sorted(r.header)))
+    path = write_blg(tmpdir, "ffoff.BLG", d)
+    rc, out, err = run_decoder(path)
+    check("fw 1039 CLI: exits 0 and names the variant on stderr",
+          rc == 0 and "fw_version=1039 (v39, USE_DRIVE_FEEDFORWARD 0 variant)" in err, err)
+
+
 def main():
     if not DECODER.exists():
         print(f"FAIL: decoder not found at {DECODER}")
@@ -1788,6 +1855,7 @@ def main():
         test_v6_regression(tmpdir)
         test_v5_regression(tmpdir)
         test_v5_real_log_regression(tmpdir)
+        test_fw_version_parts_and_ff_off_variant(tmpdir)
 
     total = _passed + _failed
     print(f"\n{_passed}/{total} passed" +

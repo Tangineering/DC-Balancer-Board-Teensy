@@ -42,6 +42,9 @@ static void test_group(const char* name) {
     printf("\n[%s]\n", name);
 }
 
+// WQ-008: one FFL-18 Pi frame in the look-ahead receive state (defined with the drive FF tests).
+static void test_ff_la_frame(float next0, float next1);
+
 // Reset all .ino globals and mock state between tests.
 static void reset_test_state() {
     mock_reset();
@@ -392,6 +395,9 @@ static void reset_test_state() {
     driveFfLa_count   = 0;
     driveFfLa_frame   = 0xFFFF;
     driveFfLa_micros  = 0;
+    driveFfLa_seen    = false;   // WQ-008: no packet since boot
+    driveFfLa_laSeen  = false;   // WQ-008 MED-1: no valid look-ahead packet since boot
+    driveFfPathLast   = false;   // WQ-008: the velocity-loop path of the last step (boot value)
 
     // .ino fw v22 HIL dead-link auto-recovery (doState99() phase-3 block + hilWarmReset()).
     // hilWarmResetCount mirrors hilFramesAccepted above: a diagnostic counter that is boot-
@@ -4947,7 +4953,7 @@ static void test_share_handoff_mode_constants() {
           "constants: (setup) SHARE_GOV_FILT_ALPHA is the EMA weight the handoff filters share "
           "with the governor's load filter");
     // fw v23 (any-fault run-boundary-gated HIL recovery): stale pin updated.
-    check(FW_VERSION == 38, "pin: FW_VERSION == 38");
+    check(FW_VERSION == 39, "pin: FW_VERSION == 39");
 }
 
 // DARK seed (item B3): resetShareControlState() (and reset_test_state()'s mirror of it) seeds
@@ -16985,6 +16991,7 @@ static void test_motor_current_clamp() {
     bool ffWithin = true;
     for (int k = 0; k < 500; k++) {
         g_mock_micros += (uint32_t)DRIVE_CTRL_TS_US; driveTickSeq++;  // WQ-050: one outer drive tick per step
+        if (k % 10 == 0) test_ff_la_frame(5.0f, 5.0f);   // WQ-008: FFL-18 needs the Pi frame stream
         motorControl();
         if (fabsf(vesc.last_current) > MOTOR_I_CMD_MAX + 1e-4f) ffWithin = false;
     }
@@ -17750,8 +17757,10 @@ static void test_drive_ff_generated_constants() {
     check(DRIVE_FF_GAIN == 1.0f, "FF const: DRIVE_FF_GAIN = 1.0");
     check(DRIVE_FF_V_EPS == 0.10f, "FF const: DRIVE_FF_V_EPS = 0.10 m/s");
     check(DRIVE_FF_A_MAX == 2.0f, "FF const: DRIVE_FF_A_MAX = 2.0 m/s^2");
-    check(DRIVE_FF_TAU_REF_S == 0.020f,
-          "FF const: DRIVE_FF_TAU_REF_S = 0.020 s (the present prototype filter; FFL-18 one period is WQ-008)");
+    check(DRIVE_FF_TAU_REF_S == DRIVE_CTRL_TS_US * 1e-6f,
+          "FF const: DRIVE_FF_TAU_REF_S = one controller period (FFL-18, WQ-008; FF Table 4 row 15293)");
+    check(DRIVE_FF_PROTO_TAU_REF_S == 0.020f,
+          "FF const: DRIVE_FF_PROTO_TAU_REF_S = 0.020 s (the adc47c1 prototype filter, build option only)");
     check(DRIVE_FF_DELAY_MAX_TICKS == 32, "FF const: DRIVE_FF_DELAY_MAX_TICKS = 32 (64 ms)");
     // Phase-clock constants (thesis D-620, D-621; FF Table 4), unused until WQ-008.
     check(DRIVE_FF_T_SP_S == 0.020f, "FF const: DRIVE_FF_T_SP_S = 0.020 s (50 Hz frames)");
@@ -17849,6 +17858,20 @@ static void test_drive_ff_measurement_response_unchanged() {
     driveFfEnable = (USE_DRIVE_FEEDFORWARD != 0);
 }
 
+// WQ-008 (fw v39): one FFL-18 setpoint frame, stored in the look-ahead receive state exactly as
+// processPiCommandPacket() stores a 33-byte packet (count DRIVE_FF_LA_N, frame index + 1 - or 0 for
+// the first packet - arrival stamped with micros()). The FFL-18 shaper advances only on frames,
+// and motorControl() selects it only for the Pi frame stream (driveFfLa_seen).
+static void test_ff_la_frame(float next0, float next1) {
+    driveFfLa_next[0] = next0;
+    driveFfLa_next[1] = next1;
+    driveFfLa_count   = DRIVE_FF_LA_N;
+    driveFfLa_frame   = driveFfLa_seen ? (uint16_t)(driveFfLa_frame + 1u) : (uint16_t)0;
+    driveFfLa_micros  = micros();
+    driveFfLa_seen    = true;
+    driveFfLa_laSeen  = true;   // WQ-008 MED-1: a valid 33-byte look-ahead latches the link
+}
+
 static void test_drive_ff_shaper_rate_limit() {
     test_group("drive FF shaper: rate limit, filtered trajectory, acceleration = its exact slope");
     reset_test_state();
@@ -17862,6 +17885,7 @@ static void test_drive_ff_shaper_rate_limit() {
     int ticksTo1mm = -1; float aPeak = 0.0f;
     for (int k = 0; k < 2000; k++) {
         g_mock_micros = t; t += DRIVE_CTRL_TS_US; driveTickSeq++;  // WQ-050: one outer drive tick per step
+        if (k % 10 == 0) test_ff_la_frame(v1, v1);   // WQ-008: one 33-byte frame per 20 ms (a held step)
         youlaController_DriveFF(v1, v0);   // measurement frozen: only the reference is under test
         const float step = driveFf_vRef - prev;
         if (step > dvMax + 1e-5f) rateOk = false;
@@ -17879,8 +17903,19 @@ static void test_drive_ff_shaper_rate_limit() {
     check(rateOk, "shaper: |dv_ref| <= A_MAX*Ts every tick (a filtered rate-limited signal)");
     check(mono && noOver, "shaper: monotone toward the setpoint, never past it");
     check(slopeExact, "shaper: a_ref*Ts == the tick's change of v_ref exactly (one consistent trajectory)");
-    check(ticksTo1mm > rampTicks && ticksTo1mm <= rampTicks + tailTicks + 5,
-          "shaper: reaches 1 mm of the setpoint after the ramp plus the filter tail");
+    // WQ-008 (fw v39, FFL-18): DRIVE_FF_TAU_REF_S is one period, so the "tail" is the 1-tick
+    // pass-through (tailTicks 7) and the 33-byte frames of a held step ramp at a_max with the
+    // tick rate limit: the reference reaches 1 mm AT the end of the ramp (375 ticks measured), no
+    // longer strictly after it as with the prototype's 20 ms filter.
+#if DRIVE_FF_PROTOTYPE
+    (void)tailTicks;
+    const int tailTicksP = (int)ceilf(logf(1000.0f) * DRIVE_FF_PROTO_TAU_REF_S / TS_S);
+    check(ticksTo1mm > rampTicks && ticksTo1mm <= rampTicks + tailTicksP + 5,
+          "shaper (prototype build): reaches 1 mm of the setpoint after the ramp plus the 20 ms filter tail");
+#else
+    check(ticksTo1mm >= rampTicks && ticksTo1mm <= rampTicks + tailTicks + 5,
+          "shaper: reaches 1 mm of the setpoint at the end of the rate-limited ramp (FFL-18: no filter tail)");
+#endif
     check(aPeak <= DRIVE_FF_A_MAX + 1e-4f && aPeak > 0.95f * DRIVE_FF_A_MAX,
           "shaper: the slope rises to A_MAX and never exceeds it");
     check(fabsf(driveFf_aRef) < 1e-4f, "shaper: slope is 0 once the trajectory has stopped");
@@ -17898,22 +17933,45 @@ static void test_drive_ff_ramp_end_no_residual_braking() {
     driveFfEnable = true;
     const float TS_S = DRIVE_CTRL_TS_US * 1e-6f;
     uint32_t t = 3000;
-    for (int k = 0; k < 10; k++) { g_mock_micros = t; t += DRIVE_CTRL_TS_US; driveTickSeq++; /* WQ-050: one tick per step */ youlaController_DriveFF(2.0f, 2.0f); }
+    for (int k = 0; k < 10; k++) { g_mock_micros = t; t += DRIVE_CTRL_TS_US; driveTickSeq++; /* WQ-050: one tick per step */ if (k % 10 == 0) test_ff_la_frame(2.0f, 2.0f); youlaController_DriveFF(2.0f, 2.0f); }
     // Decelerate 2.0 -> 1.2 m/s with the measurement frozen at the target (reference only).
+    // WQ-008: as a Pi stream, the step enters the look-ahead two frames before the present
+    // setpoint: frame j carries v(j) and the look-ahead v(j+1), v(j+2), with v(j) = 2.0 for
+    // j < 2, else 1.2 (FF Table 6 enters its 1.4 -> 1.0 step the same way).
+    auto vprof = [](int j) { return j < 2 ? 2.0f : 1.2f; };
     int k_end = -1;
     float inertiaAtSettle = 1e9f;
     for (int k = 0; k < 1000; k++) {
         g_mock_micros = t; t += DRIVE_CTRL_TS_US; driveTickSeq++;  // WQ-050: one outer drive tick per step
-        youlaController_DriveFF(1.2f, 1.2f);
+        if (k % 10 == 0) test_ff_la_frame(vprof(k / 10 + 1), vprof(k / 10 + 2));   // one 33-byte frame per 20 ms
+        youlaController_DriveFF(vprof(k / 10), 1.2f);
         if (k_end < 0 && driveFf_vRef <= 1.2f + 1e-3f) {
             k_end = k;
             inertiaAtSettle = DRIVE_FF_M_EFF * driveFf_aRef / DRIVE_FF_K_F;
         }
     }
     check(k_end > 0, "precondition: the reference reached 1 mm of the target");
-    // At 1 mm from the target the first-order tail's slope is 1e-3/tau = 0.05 m/s^2.
-    check(fabsf(inertiaAtSettle) < DRIVE_FF_M_EFF * (1.1e-3f / DRIVE_FF_TAU_REF_S) / DRIVE_FF_K_F,
-          "FF: within 1 mm of the target the inertia term is below m*(1 mm/tau)/K_F (0.26 A)");
+    // WQ-008 (fw v39, FFL-18): the reference ends on the cubic B-spline tail of the last frame step
+    // DVF = a_max t_sp, not on the prototype's first-order filter tail (bound m (1 mm/tau)/K_F, 0.26 A).
+    // Derivation. With the last frames (t + DVF, t, t, t) the segment read is the uniform cubic
+    // B-spline whose tail is v - t = DVF (1 - x)^3 / 6 (x the segment position). The frames of this
+    // test are phase-locked to the ticks (arrival stamp = tick time), so x steps by exactly X_INC =
+    // 0.1 per tick and the tail is sampled at u = 1 - x = 0.1 n, n = 10 ... 0. The loop above stops at
+    // the first tick whose reference is within 1 mm of the target (1.2f + 1e-3f), at u_new = 0.1 n_new;
+    // a_ref is the backward difference of that tick, DVF/(6 Ts) (u_old^3 - u_new^3) with u_old =
+    // u_new + 0.1. n_new is the largest n with DVF u^3 / 6 <= 1.0e-3 (u = 0.1 n); the bound adds a
+    // 5 % margin for float32 rounding of x and of the 1 mm threshold. (A worst-case-phase bound,
+    // for frames not locked to the ticks, is 2.0 A: a = (150 d)^(2/3) with d = 1 mm + a Ts; it is not
+    // used here because this test's frames are locked.)
+    const float DVF = DRIVE_FF_A_MAX * DRIVE_FF_T_SP_S;
+    int nNew = 0;
+    for (int n = 10; n >= 0; n--) if (DVF * powf(0.1f * (float)n, 3.0f) / 6.0f <= 1.0e-3f) { nNew = n; break; }
+    const float uNew = 0.1f * (float)nNew, uOld = 0.1f * (float)(nNew + 1);
+    const float aTail = DVF / (6.0f * TS_S) * (uOld * uOld * uOld - uNew * uNew * uNew);
+    const float boundA = 1.05f * DRIVE_FF_M_EFF * aTail / DRIVE_FF_K_F;
+    printf("  ramp end: n_new %d, derived a_tail %.4f m/s^2, bound %.3f A, measured %.3f A\n", nNew, (double)aTail, (double)boundA, (double)fabsf(inertiaAtSettle));
+    check(fabsf(inertiaAtSettle) < boundA,
+          "FF: within 1 mm of the target the inertia term is below the derived tail-sample bound (about 1.5 A)");
     check(fabsf(driveFf_aRef) < 1e-4f && fabsf(driveFf_vRef - 1.2f) < 1e-4f,
           "FF: afterwards the trajectory is stopped at the target with zero slope");
     (void)TS_S;
@@ -17970,11 +18028,17 @@ static void test_drive_ff_bumpless_seed_and_motor_control() {
     driveFfEnable = true;
     v_setpoint = 1.2f; v_actual = 1.2f;
     g_mock_micros = 3000;
+    test_ff_la_frame(1.2f, 1.2f);   // WQ-008: FFL-18 runs only for the Pi frame stream
+    resetDriveControlState();       // WQ-008 MED-1: the Idle -> Run reset adopts the selected path (FFL-18)
     vesc.reset();
     motorControl();
-    check(driveFf_seeded && driveFf_vRef == 1.2f, "FF: shaper seeded at v_actual");
-    check(fabsf(vesc.last_current - ff_expected(1.2f, 0.0f)) < 1e-4f,
-          "motorControl() FF path: first command = cruise feedforward (bumpless)");
+    // WQ-008 (fw v39, FFL-18): the B-spline of four equal float32 frames reproduces 1.2f only to
+    // one ulp (measured 1.19999993), as FF section 6.4 states for the pass-through filter; the
+    // one-ulp step reads as a_ref = 1 ulp / Ts = -6e-5 m/s^2, i.e. m*a/K_F = -2.8e-4 A of
+    // feedforward. The prototype filter gave 1.2f exactly. Bounds: 1e-6 m/s and 1e-3 A.
+    check(driveFf_seeded && fabsf(driveFf_vRef - 1.2f) < 1e-6f, "FF: shaper seeded at v_actual (to one float32 ulp)");
+    check(fabsf(vesc.last_current - ff_expected(1.2f, 0.0f)) < 1e-3f,
+          "motorControl() FF path: first command = cruise feedforward (bumpless, to the one-ulp slope)");
     check(fabsf(driveFf_iFF - vesc.last_current) < 1e-4f, "FF: driveFf_iFF mirrors the feedforward");
 
     // Same state with the flag off: the fw v38 command (DD*0 from a reset controller = 0 A).
@@ -17987,12 +18051,36 @@ static void test_drive_ff_bumpless_seed_and_motor_control() {
     check(fabsf(vesc.last_current) < 1e-6f, "motorControl() FF off: fw v38 path (0 A at zero error)");
     check(!driveFf_seeded, "FF off: the shaper is never touched");
 
+#if !DRIVE_FF_PROTOTYPE   // the prototype build selects its path by driveFfEnable alone
+    // WQ-008 (fw v39): FF enabled but no Pi frame stream (no packet since boot), or State 98 with
+    // a stream: motorControl() runs the fw v38 feedback-only law, as with the flag off.
+    reset_test_state();
+    driveFfEnable = true;
+    v_setpoint = 1.2f; v_actual = 1.2f;
+    g_mock_micros = 3000;
+    vesc.reset();
+    motorControl();
+    check(fabsf(vesc.last_current) < 1e-6f && !driveFf_seeded,
+          "motorControl() FF on, no Pi packet yet: the feedback-only fw v38 path (0 A at zero error)");
+    reset_test_state();
+    driveFfEnable = true;
+    mainState = 98;
+    v_setpoint = 1.2f; v_actual = 1.2f;
+    g_mock_micros = 3000;
+    test_ff_la_frame(1.2f, 1.2f);
+    vesc.reset();
+    motorControl();
+    check(fabsf(vesc.last_current) < 1e-6f && !driveFf_seeded,
+          "motorControl() FF on, State 98: the feedback-only fw v38 path even with a Pi stream");
+    mainState = 0;
+#endif
+
     // Zero cutoff: a stop command coasts at 0 A and resets the shaper.
     reset_test_state();
     driveFfEnable = true;
     v_setpoint = 1.2f; v_actual = 1.2f;
     uint32_t t = 3000;
-    for (int k = 0; k < 20; k++) { g_mock_micros = t; t += DRIVE_CTRL_TS_US; driveTickSeq++; /* WQ-050: one tick per step */ motorControl(); }
+    for (int k = 0; k < 20; k++) { g_mock_micros = t; t += DRIVE_CTRL_TS_US; driveTickSeq++; /* WQ-050: one tick per step */ if (k % 10 == 0) test_ff_la_frame(1.2f, 1.2f); motorControl(); }
     v_setpoint = 0.0f;
     g_mock_micros = t; vesc.reset();
     motorControl();
@@ -18021,6 +18109,831 @@ static void test_drive_ff_wrapper_gating() {
     check(driveFf_vRef > vRef0, "DriveFF: the next outer tick advances the shaper");
     driveFfEnable = (USE_DRIVE_FEEDFORWARD != 0);
 }
+
+// ═══ WQ-008 (fw v39) FFL-18 look-ahead shaper: independent host tests (Stage 2 test writer) ═════════
+// Every test drives the shaper through youlaController_DriveFF() / motorControl() and the real
+// 33-byte parse path (receiveCommands()), with the mock clock advanced explicitly. Expected values
+// come from the thesis FF_RIPPLE_FIRMWARE_HANDOFF.md (Table 6, section 6.3 rules) or from an
+// independent evaluation of the profile; none is read back from the code under test.
+// "Catches:" comments name the implementation line a test would catch if it were removed.
+#if !DRIVE_FF_PROTOTYPE
+
+static uint32_t wq8_t   = 0;       // the mock clock of the rig [us]
+static float    wq8_vm  = 1.0f;    // v_meas given to every step
+static float    wq8_vsp = 1.0f;    // v_sp of the last packet
+
+static void wq8_setup(float v_meas, uint32_t t0) {
+    reset_test_state();
+    driveFfLa_laSeen = false; driveFfPathLast = false;   // the look-ahead latch is link state set by the packets
+    driveFfEnable = true;
+    wq8_vm = v_meas; wq8_vsp = v_meas;
+    wq8_t = t0; g_mock_micros = t0;
+}
+static void wq8_advance(uint32_t dt) { wq8_t += dt; g_mock_micros = wq8_t; }
+// One 33-byte packet through the real parse path; the arrival stamp is the current mock micros().
+static void wq8_send(uint16_t frame, float v_sp, float n0, float n1, uint8_t n = 2) {
+    uint8_t pkt[33];
+    build_la_cmd_packet(pkt, v_sp, 0.5f, 0.0f, 0, n, frame, n0, n1);
+    Udp.queue_packet(pkt, 33);
+    receiveCommands();
+    wq8_vsp = v_sp;
+}
+static void wq8_send22(float v_sp) {
+    uint8_t pkt[22];
+    build_plain_cmd_packet(pkt, v_sp, 0);
+    Udp.queue_packet(pkt, 22);
+    receiveCommands();
+    wq8_vsp = v_sp;
+}
+// One drive tick (one drive token), as the deadline grid would grant it.
+static void wq8_step() { driveTickSeq++; youlaController_DriveFF(wq8_vsp, wq8_vm); }
+// The B-spline position the LAST step read: driveFf_x holds the position for the NEXT tick.
+static float wq8_xRead() { return driveFf_x - driveFf_xInc; }
+
+static float wq8_u(int f) { return 1.0f + 0.01f * (float)f; }   // gentle ramp, 0.01 m/s per frame (< DVF)
+
+// One frame period of the gentle ramp: the packet of frame index idx (profile frame f) at the first
+// tick (arrival = tick time, arr 0), then nine plain ticks. 10 ticks of 2000 us = one 20 ms frame.
+static void wq8_frame(uint16_t idx, int f) {
+    for (int j = 0; j < 10; j++) {
+        wq8_advance(2000);
+        if (j == 0) wq8_send(idx, wq8_u(f), wq8_u(f + 1), wq8_u(f + 2));
+        wq8_step();
+    }
+}
+static void wq8_frames(int f0, int f1, uint16_t base = 0) {
+    for (int f = f0; f < f1; f++) wq8_frame((uint16_t)(f + base), f);
+}
+static void wq8_idle(int ticks) { for (int j = 0; j < ticks; j++) { wq8_advance(2000); wq8_step(); } }
+
+static bool wq8_frames_are(float p2, float p1, float w0, float n0, float n1, float tol = 1e-6f) {
+    return fabsf(driveFf_wPast2 - p2) < tol && fabsf(driveFf_wPast - p1) < tol &&
+           fabsf(driveFf_w0 - w0) < tol && fabsf(driveFf_wNext[0] - n0) < tol &&
+           fabsf(driveFf_wNext[1] - n1) < tol;
+}
+
+// Independent uniform cubic B-spline: sum of centred basis functions B3(u) (not the code's polynomial
+// segment form). t in [0, 1] runs from node q1 to node q2.
+static double wq8_B3(double u) {
+    u = fabs(u);
+    if (u < 1.0) return 2.0 / 3.0 - u * u + 0.5 * u * u * u;
+    if (u < 2.0) { const double a = 2.0 - u; return a * a * a / 6.0; }
+    return 0.0;
+}
+static double wq8_bs(double q0, double q1, double q2, double q3, double t) {
+    return q0 * wq8_B3(t + 1.0) + q1 * wq8_B3(t) + q2 * wq8_B3(t - 1.0) + q3 * wq8_B3(t - 2.0);
+}
+// w[0..4] = frames k-2..k+2, x in [-1, 2]: the three segments of FF section 6.3.
+static double wq8_bspline_x(const double w[5], double x) {
+    if (x < 0.0) return wq8_bs(w[0], w[1], w[2], w[3], x + 1.0);
+    if (x < 1.0) return wq8_bs(w[1], w[2], w[3], w[4], x);
+    return wq8_bs(w[2], w[3], w[4], 2.0 * w[4] - w[3], x - 1.0);   // chord continuation
+}
+
+// ── 1. FF section 6.6 steps 5-9: Table 6 ────────────────────────────────────────────────────────
+// Seeding: the first packet (frame 0) is stamped with the SAME micros() as the first tick, so the
+// seed's arrival phase is 0 and x = 0 at tick 0 (the x of Table 6 row 0). v_meas = 1.0 = the seed.
+// i_ff is not compared: the firmware mass differs from the table (FF 6.5 note).
+// Catches: the B-spline weights/segments, the frame limiter, the seed, the phase clock increment,
+// the tick rate limit, the delay-tick history.
+static void test_drive_ff_lookahead_shaper() {
+    test_group("FFL-18 (FF 6.6 steps 5-9): Table 6 run, 600 ticks, one 33-byte frame per 10 ticks");
+    wq8_setup(1.0f, 100000u);
+    float u[60];
+    for (int i = 0; i < 5; i++) u[i] = 1.0f;
+    for (int i = 0; i < 20; i++) u[5 + i] = 1.0f + 0.02f * (float)(i + 1);
+    for (int i = 0; i < 10; i++) u[25 + i] = 1.4f;
+    for (int i = 0; i < 25; i++) u[35 + i] = 1.0f;
+    struct Row { int k; double v, a, r; };
+    static const Row rows[] = {
+        {  0, 1.000000000, -0.000000, 1.000000000 }, {  5, 1.000000000,  0.000000, 1.000000000 },
+        { 50, 1.020000000,  0.998333, 1.012213333 }, { 55, 1.030000000,  1.000000, 1.022000000 },
+        {150, 1.220000000,  1.000000, 1.214000000 }, {250, 1.400000000,  0.001667, 1.399910000 },
+        {255, 1.400000000,  0.000000, 1.400000000 }, {260, 1.400000000,  0.000000, 1.400000000 },
+        {350, 1.360000000, -1.996667, 1.371820000 }, {355, 1.340000000, -2.000000, 1.352000000 },
+        {360, 1.320000000, -2.000000, 1.332000000 }, {400, 1.160000000, -2.000000, 1.172000000 },
+        {450, 1.000000000, -0.003333, 1.000426667 }, {599, 1.000000000,  0.000000, 1.000000000 } };
+    const int nRows = (int)(sizeof(rows) / sizeof(rows[0]));
+    bool vOk = true, aOk = true, rOk = true, xOk = true, hold = false;
+    int ri = 0;
+    float maxPh = 0.0f;
+    for (int k = 0; k < 600; k++) {
+        const int f = k / 10;
+        if (k > 0) wq8_advance(2000);
+        if (k % 10 == 0)
+            wq8_send((uint16_t)f, u[f], u[f + 1 < 59 ? f + 1 : 59], u[f + 2 < 59 ? f + 2 : 59]);
+        wq8_step();
+        const float xr = wq8_xRead();
+        if (xr < -1.0f - 1e-5f || xr > DRIVE_FF_X_HOLD + 1e-5f) xOk = false;
+        if (xr > DRIVE_FF_X_HOLD - 1e-3f) hold = true;
+        if (k > 0 && fabsf(driveFf_phErr) > maxPh) maxPh = fabsf(driveFf_phErr);
+        if (ri < nRows && rows[ri].k == k) {
+            char nm[96];
+            if (fabs((double)driveFf_vRef - rows[ri].v) > 1e-5) vOk = false;
+            if (fabs((double)driveFf_aRef - rows[ri].a) > 0.005) aOk = false;
+            if (fabs((double)driveFf_vErrRef - rows[ri].r) > 1e-5) rOk = false;
+            if (!vOk || !aOk || !rOk) { snprintf(nm, sizeof nm, "Table 6 row k=%d first mismatch (v %.9f a %.6f r %.9f)", k, driveFf_vRef, driveFf_aRef, driveFf_vErrRef); printf("  NOTE: %s\n", nm); }
+            ri++;
+        }
+    }
+    check(ri == nRows, "Table 6: all 14 rows visited");
+    check(vOk, "Table 6: driveFf_vRef within 1e-5 m/s of every row");
+    check(aOk, "Table 6: driveFf_aRef within 0.005 m/s^2 of every row");
+    check(rOk, "Table 6: driveFf_vErrRef (r_err) within 1e-5 m/s of every row");
+    check(xOk, "Table 6: x stays inside [-1, DRIVE_FF_X_HOLD] on every tick");
+    check(!hold, "Table 6: tick-locked frames never leave x at the hold");
+    check(maxPh < 0.01f, "Table 6: tick-locked arrivals give a phase error below 0.01 frame");
+    check(fabsf(driveFf_xInc - DRIVE_FF_X_INC) < 1e-4f, "Table 6: the clock increment stays at X_INC for a locked stream");
+}
+
+// ── 2. Frame rules (FF section 6.3) ─────────────────────────────────────────────────────────────
+static void test_drive_ff_lookahead_frame_rules() {
+    test_group("FFL-18 frame rules (FF 6.3): d = 0, 1, 2, 3, restart, no look-ahead, frame limiter");
+    const float TS_S = DRIVE_CTRL_TS_US * 1e-6f;
+    const float DVF  = DRIVE_FF_A_MAX * DRIVE_FF_T_SP_S;
+
+    // Steady stream f = 0..7 of the 0.01/frame ramp: five frames hold the announced profile.
+    wq8_setup(1.0f, 1000000u);
+    wq8_frames(0, 8);
+    check(wq8_frames_are(wq8_u(5), wq8_u(6), wq8_u(7), wq8_u(8), wq8_u(9)),
+          "steady stream: frames k-2..k+2 = profile u(5..9)");   // Catches: frame shift / base indexing
+    check(driveFf_frame == 7, "steady stream: driveFf_frame == 7");
+
+    // d = 1 : frames shift by one, x moves back by one (read position does not move).
+    {
+        const float xs = driveFf_x;
+        wq8_advance(2000); wq8_send(8, wq8_u(8), wq8_u(9), wq8_u(10)); wq8_step();
+        check(wq8_frames_are(wq8_u(6), wq8_u(7), wq8_u(8), wq8_u(9), wq8_u(10)),
+              "d = 1: the frames shift by one (k-2..k+2 = u(6..10))");   // Catches: driveFf_wPast2 = w[d]; wPast = base
+        check(fabsf(wq8_xRead() - (xs - 1.0f)) < 1e-5f, "d = 1: x moves back by 1 (the read position does not move)");   // Catches: driveFf_x -= (float)d
+        check(driveFf_frame == 8, "d = 1: driveFf_frame follows the packet");
+        check(fabsf(driveFf_phErr - (0.0f - (xs - 1.0f))) < 1e-5f, "d = 1: phErr = x_arr - x with x_arr 0 for a packet stamped at the tick");
+    }
+    // d = 0 : no packet. x continues, reaches DRIVE_FF_X_HOLD and holds; v_ref holds the frame k+2 value.
+    {
+        bool mono = true, hit = false, never_over = true;
+        float prev = wq8_xRead();
+        for (int j = 0; j < 30; j++) {
+            wq8_idle(1);
+            const float xr = wq8_xRead();
+            if (xr + 1e-6f < prev) mono = false;
+            if (xr > DRIVE_FF_X_HOLD + 1e-5f) never_over = false;
+            if (fabsf(xr - DRIVE_FF_X_HOLD) < 1e-5f) hit = true;
+            prev = xr;
+        }
+        check(mono && hit && never_over, "d = 0 (late frame): x climbs to DRIVE_FF_X_HOLD and holds there");   // Catches: constrain(driveFf_x, -1, DRIVE_FF_X_HOLD)
+        check(fabsf(wq8_xRead() - DRIVE_FF_X_HOLD) < 1e-5f && fabsf(driveFf_vRef - wq8_u(10)) < 1e-4f,
+              "d = 0 (late frame): at the hold v_ref equals the last announced frame k+2 (u(10))");
+        // A repeated index (same frame, same arrival stamp) is a late frame: the frames and clock continue.
+        const float ph0 = driveFf_phErr; const float inc0 = driveFf_xInc;
+        wq8_advance(2000); wq8_send(8, wq8_u(8), wq8_u(9), wq8_u(10)); wq8_step();
+        check(driveFf_frame == 8 && fabsf(wq8_xRead() - DRIVE_FF_X_HOLD) < 1e-5f && driveFf_phErr == ph0 && driveFf_xInc == inc0,
+              "d = 0 (repeated index): no shift, clock held at X_HOLD, phErr and xInc untouched");   // Catches: if (d != 0) -> a repeat would shift
+        check(wq8_frames_are(wq8_u(6), wq8_u(7), wq8_u(8), wq8_u(9), wq8_u(10)), "d = 0 (repeated index): the frames are unchanged");
+        // The late frame arrives: d = 1 from the hold; v_ref changes by at most the tick rate limit.
+        const float vBefore = driveFf_vRef, xs = driveFf_x;
+        wq8_advance(2000); wq8_send(9, wq8_u(9), wq8_u(10), wq8_u(11)); wq8_step();
+        check(fabsf(wq8_xRead() - (xs - 1.0f)) < 1e-5f && wq8_frames_are(wq8_u(7), wq8_u(8), wq8_u(9), wq8_u(10), wq8_u(11)),
+              "late frame arrives at the hold: x moves back by 1 and the frames shift by 1");
+        check(fabsf(driveFf_vRef - vBefore) <= DRIVE_FF_A_MAX * TS_S + 1e-6f, "late frame arrives at the hold: |dv_ref| <= a_max*Ts");
+    }
+    // d = 2 : one frame lost. The frames k-2, k-1 are the limited frames the last packets announced.
+    {
+        wq8_setup(1.0f, 1000000u);
+        wq8_frames(0, 8);                 // last packet: frame 7
+        wq8_idle(10);                     // frame 8 is lost: x climbs to the hold
+        const float xs = driveFf_x;
+        wq8_advance(2000); wq8_send(9, wq8_u(9), wq8_u(10), wq8_u(11)); wq8_step();
+        check(wq8_frames_are(wq8_u(7), wq8_u(8), wq8_u(9), wq8_u(10), wq8_u(11)),
+              "d = 2: frames shift by 2; k-2, k-1 are the announced frames u(7), u(8)");   // Catches: base = w[d + 1] / wPast2 = w[d]
+        const float expect = fminf(fmaxf(xs - 2.0f, -1.0f), DRIVE_FF_X_HOLD);
+        check(fabsf(wq8_xRead() - expect) < 1e-5f, "d = 2: x moves back by 2");
+        check(driveFf_frame == 9, "d = 2: driveFf_frame == 9");
+    }
+    // d = 3.
+    {
+        wq8_setup(1.0f, 1000000u);
+        wq8_frames(0, 8);
+        wq8_idle(20);                     // frames 8, 9 lost
+        const float xs = driveFf_x;
+        wq8_advance(2000); wq8_send(10, wq8_u(10), wq8_u(11), wq8_u(12)); wq8_step();
+        check(wq8_frames_are(wq8_u(8), wq8_u(9), wq8_u(10), wq8_u(11), wq8_u(12)),
+              "d = 3: frames shift by 3; k-2, k-1 are the announced frames u(8), u(9)");   // Catches: d <= DRIVE_FF_LA_N + 1 bound
+        const float expect = fminf(fmaxf(xs - 3.0f, -1.0f), DRIVE_FF_X_HOLD);
+        check(fabsf(wq8_xRead() - expect) < 1e-5f && wq8_xRead() >= -1.0f - 1e-6f, "d = 3: x moves back by 3 (floored at -1)");
+    }
+    // d = 3 from x near 1.0 (frames 8 and 9 lost, frame 10 arrives at the next tick): x - 3 = -2 must clamp to -1.
+    {
+        wq8_setup(1.0f, 1000000u);
+        wq8_frames(0, 8);
+        const float xs = driveFf_x;
+        wq8_advance(2000); wq8_send(10, wq8_u(10), wq8_u(11), wq8_u(12)); wq8_step();
+        check(xs > 0.95f && xs < 1.15f && xs - 3.0f < -1.5f, "d = 3 from x near 1.0: precondition, x - 3 is below -1.5");
+        check(fabsf(wq8_xRead() - (-1.0f)) < 1e-5f,
+              "d = 3 from x near 1.0: x clamps to -1 (not -2)");   // Catches: the lower bound of constrain(driveFf_x, -1, X_HOLD)
+        check(wq8_frames_are(wq8_u(8), wq8_u(9), wq8_u(10), wq8_u(11), wq8_u(12)) && fabsf(driveFf_phErr - (0.0f - (xs - 3.0f))) < 1e-5f,
+              "d = 3 from x near 1.0: frames shifted by 3 and phErr uses the UNCLAMPED x (about +2)");
+        check(fabsf(driveFf_xInc - DRIVE_FF_X_INC * 1.05f) < 5e-7f, "d = 3 from x near 1.0: the +0.05 cap applies (phErr about 2)");
+    }
+    // d = 4 and a backward index restart at v_ref; x = x_arr (packet 4 ms before the tick -> 0.2), phErr 0, xInc X_INC.
+    for (int variant = 0; variant < 2; variant++) {
+        wq8_setup(1.0f, 1000000u);
+        wq8_frames(0, 8);
+        wq8_idle(10);
+        const float vBefore = driveFf_vRef;
+        const uint16_t idx = variant == 0 ? (uint16_t)11 : (uint16_t)3;   // 11 - 7 = 4; 3 - 7 = backward
+        driveFf_phErr = 0.4f; driveFf_xInc = 0.1f * 1.01f;                 // sentinels a restart must overwrite
+        wq8_advance(2000); wq8_send(idx, wq8_u(11), wq8_u(12), wq8_u(13)); wq8_advance(4000); wq8_step();
+        const char* nm = variant == 0 ? "d = 4" : "backward index";
+        char buf[160];
+        snprintf(buf, sizeof buf, "%s: restart - k-2 and k-1 = the shaped v_ref before the packet", nm);
+        check(fabsf(driveFf_wPast2 - vBefore) < 1e-6f && fabsf(driveFf_wPast - vBefore) < 1e-6f, buf);   // Catches: base = driveFf_vRef
+        snprintf(buf, sizeof buf, "%s: restart - x = x_arr (0.2 frame), phErr 0, xInc = DRIVE_FF_X_INC", nm);
+        check(fabsf(wq8_xRead() - 0.2f) < 1e-5f && driveFf_phErr == 0.0f && driveFf_xInc == DRIVE_FF_X_INC, buf);   // Catches: the restart branch values
+        snprintf(buf, sizeof buf, "%s: restart - the present frame moves from v_ref toward v_sp by at most DVF", nm);
+        check(fabsf(driveFf_w0 - (vBefore + fminf(wq8_u(11) - vBefore, DVF))) < 1e-6f, buf);
+    }
+    // Index wrap: 65530.. is a run of d = 1 frames; 65534 -> 1 is d = 3.
+    {
+        wq8_setup(1.0f, 1000000u);
+        wq8_frames(0, 12, 65530);          // idx 65530..65535, 0..5
+        check(wq8_frames_are(wq8_u(9), wq8_u(10), wq8_u(11), wq8_u(12), wq8_u(13)) && driveFf_frame == 5,
+              "index wrap: d = 1 across 65535 -> 0 keeps the frame shift");
+        wq8_setup(1.0f, 1000000u);
+        wq8_frames(0, 5, 65530);           // last idx 65534
+        wq8_idle(20);
+        wq8_advance(2000); wq8_send(1, wq8_u(7), wq8_u(8), wq8_u(9)); wq8_step();   // 1 - 65534 = 3 (mod 65536)
+        check(wq8_frames_are(wq8_u(5), wq8_u(6), wq8_u(7), wq8_u(8), wq8_u(9)) && driveFf_frame == 1,
+              "index wrap: 65534 -> 1 is d = 3 (a shift, not a restart)");   // Catches: uint16_t cast of the index difference
+    }
+    // No look-ahead: a 22-byte packet, a bad N and a non-finite future value hold v_sp.
+    {
+        wq8_setup(1.0f, 1000000u);
+        wq8_frames(0, 9);
+        wq8_advance(2000); wq8_send22(wq8_u(9)); wq8_step();
+        check(driveFfLa_count == 0 && wq8_frames_are(wq8_u(7), wq8_u(8), wq8_u(9), wq8_u(9), wq8_u(9)),
+              "22-byte packet: a new frame (d = 1) whose future frames hold v_sp");   // Catches: the count == DRIVE_FF_LA_N hold branch
+        wq8_idle(9);
+        wq8_advance(2000); wq8_send(10, wq8_u(10), 5.0f, -3.0f, 3); wq8_step();
+        check(driveFfLa_count == 0 && wq8_frames_are(wq8_u(8), wq8_u(9), wq8_u(10), wq8_u(10), wq8_u(10)),
+              "bad N (3): the packet's future values are ignored, the future frames hold v_sp");
+        wq8_idle(9);
+        wq8_advance(2000); wq8_send(11, wq8_u(11), NAN, 1.5f); wq8_step();
+        check(driveFfLa_count == 0 && wq8_frames_are(wq8_u(9), wq8_u(10), wq8_u(11), wq8_u(11), wq8_u(11)),
+              "non-finite future value: the future frames hold v_sp (the finite slot is not used either)");
+        wq8_idle(9);
+        wq8_advance(2000); wq8_send(12, wq8_u(12), wq8_u(13), wq8_u(14)); wq8_step();
+        check(driveFfLa_count == 2 && wq8_frames_are(wq8_u(10), wq8_u(11), wq8_u(12), wq8_u(13), wq8_u(14)),
+              "the next valid 33-byte packet restores the look-ahead");
+    }
+    // The frame limiter: a step larger than DVF per frame becomes a ramp of DRIVE_FF_A_MAX * T_SP per frame.
+    {
+        wq8_setup(1.0f, 1000000u);
+        for (int f = 0; f < 4; f++) { for (int j = 0; j < 10; j++) { wq8_advance(2000); if (j == 0) wq8_send((uint16_t)f, 1.0f, 1.0f, 1.0f); wq8_step(); } }
+        wq8_advance(2000); wq8_send(4, 1.4f, 1.4f, 1.4f); wq8_step();
+        check(wq8_frames_are(1.0f, 1.0f, 1.0f + DVF, 1.0f + 2 * DVF, 1.0f + 3 * DVF),
+              "step +0.4: w0, k+1, k+2 limited to DVF = a_max*t_sp = 0.04 per frame");   // Catches: constrain(..., -DVF, DVF) on w0 and on the future frames
+        wq8_idle(9);
+        wq8_advance(2000); wq8_send(5, 1.4f, 1.4f, 1.4f); wq8_step();
+        check(wq8_frames_are(1.0f, 1.0f + DVF, 1.0f + 2 * DVF, 1.0f + 3 * DVF, 1.0f + 4 * DVF),
+              "step +0.4, next frame: the limited ramp advances one DVF per frame");
+        // and downward
+        wq8_setup(1.4f, 1000000u);
+        for (int f = 0; f < 4; f++) { for (int j = 0; j < 10; j++) { wq8_advance(2000); if (j == 0) wq8_send((uint16_t)f, 1.4f, 1.4f, 1.4f); wq8_step(); } }
+        wq8_advance(2000); wq8_send(4, 1.0f, 1.0f, 1.0f); wq8_step();
+        check(wq8_frames_are(1.4f, 1.4f, 1.4f - DVF, 1.4f - 2 * DVF, 1.4f - 3 * DVF),
+              "step -0.4: limited to -DVF per frame (symmetric)");
+    }
+}
+
+// ── 3. Phase clock ──────────────────────────────────────────────────────────────────────────────
+static void test_drive_ff_phase_clock() {
+    test_group("FFL-18 phase clock: phErr, xInc, saturation, x range, three B-spline segments, no wall time");
+    // Irregular arrivals of the profile u(f) = 1.2 + 0.2 sin(0.15 f) (second difference non-zero).
+    auto up = [](int f) { return 1.2f + 0.2f * sinf(0.15f * (float)f); };
+    wq8_setup(1.2f, 5000000u);
+    // gaps in ticks between frames and the packet-to-tick lag [us]
+    static const int gap[]  = { 10, 8, 13, 9, 12, 7, 13, 10, 11, 9, 10, 8, 10, 12, 9, 10, 10, 10, 9, 10 };   // sum 200: no net drift
+    static const int lagUs[] = { 0, 1000, 3000, 500, 0, 2000, 1500, 0, 4000, 250, 0, 1000, 3000, 0, 500, 2000, 0, 1500, 250, 1000 };
+    const int nF = (int)(sizeof(gap) / sizeof(gap[0]));
+    bool phOk = true, incOk = true, xOk = true, framesOk = true, valOk = true;
+    int nNeg = 0, nMid = 0, nHi = 0;
+    // After every step from frame 6 on: x in range, and v_ref equals the independent B-spline of the
+    // frames the profile announces (rate limiter inactive: the profile moves < 0.0035 m/s per tick).
+    auto verify_tick = [&]() {
+        const int fc = (int)driveFf_frame;
+        if (fc < 6) return;
+        const float xr = wq8_xRead();
+        if (xr < -1.0f - 1e-5f || xr > DRIVE_FF_X_HOLD + 1e-5f) xOk = false;
+        if (xr < 0.0f) nNeg++; else if (xr < 1.0f) nMid++; else nHi++;
+        const double w[5] = { up(fc - 2), up(fc - 1), up(fc), up(fc + 1), up(fc + 2) };
+        if (fabs((double)driveFf_vRef - wq8_bspline_x(w, xr)) > 2e-5) valOk = false;   // Catches: segment choice / basis weights / chord node
+        if (!wq8_frames_are(up(fc - 2), up(fc - 1), up(fc), up(fc + 1), up(fc + 2), 2e-6f)) framesOk = false;
+    };
+    // frames 0..3 tick-locked to settle the seed, then the irregular stream
+    for (int f = 0; f < 4; f++) { for (int j = 0; j < (f == 3 ? 1 : 10); j++) { wq8_advance(2000); if (j == 0) wq8_send((uint16_t)f, up(f), up(f + 1), up(f + 2)); wq8_step(); } }
+    for (int i = 0; i < nF; i++) {
+        const int f = 4 + i;
+        for (int j = 0; j < gap[i] - 1; j++) { wq8_idle(1); verify_tick(); }   // ticks without a packet
+        const float xs = driveFf_x;
+        wq8_advance(2000);
+        wq8_send((uint16_t)f, up(f), up(f + 1), up(f + 2));
+        wq8_advance((uint32_t)lagUs[i]);
+        wq8_step();
+        const double arr = (double)lagUs[i] * 1e-6 / (double)DRIVE_FF_T_SP_S;
+        const double ph  = arr - ((double)xs - 1.0);
+        const double dl  = fmin(fmax(0.03 * ph, -0.05), 0.05);
+        if (fabs((double)driveFf_phErr - ph) > 1e-5) phOk = false;                                   // Catches: phErr = arr - driveFf_x
+        if (fabs((double)driveFf_xInc - (double)DRIVE_FF_X_INC * (1.0 + dl)) > 5e-7) incOk = false;   // Catches: CLK_GAIN / CLK_CAP
+        verify_tick();
+    }
+    check(phOk, "phase clock: at each new frame phErr == x_arr - x after the shift");
+    check(incOk, "phase clock: xInc == X_INC * (1 + clamp(0.03 phErr, -0.05, +0.05)) at each new frame");
+    check(xOk, "phase clock: x stays in [-1, 2] on every tick");
+    check(framesOk, "phase clock: with irregular (d = 1) arrivals the five frames track the profile");
+    { char nb[160]; snprintf(nb, sizeof nb, "B-spline: all three segment branches were exercised (x < 0: %d ticks, 0 <= x < 1: %d, x >= 1: %d)", nNeg, nMid, nHi); check(nNeg >= 4 && nMid >= 20 && nHi >= 4, nb); }
+    check(valOk, "B-spline: v_ref equals the independent basis-function evaluation on all three segments (incl. chord node)");
+
+    // Saturation: a packet that is 3 frames old when read gives phErr ~ 3 -> delta capped at +0.05.
+    {
+        wq8_setup(1.0f, 7000000u);
+        wq8_frames(0, 6);
+        wq8_advance(2000); const float xs = driveFf_x;
+        wq8_send(6, wq8_u(6), wq8_u(7), wq8_u(8)); wq8_advance(60000); wq8_step();   // arr = 3.0
+        const double ph = 3.0 - ((double)xs - 1.0);
+        check(ph > 1.67 && fabs((double)driveFf_phErr - ph) < 1e-5, "saturation (+): precondition, phErr > 1.67 frames");
+        check(fabsf(driveFf_xInc - DRIVE_FF_X_INC * 1.05f) < 5e-7f, "saturation (+): delta capped at +0.05 (xInc == 1.05 X_INC)");   // Catches: DRIVE_FF_CLK_CAP
+    }
+    // Negative phErr: a frame arriving late at the hold (x - 1 = 1.1 > arr 0) gives a negative, UNSATURATED delta.
+    // The negative cap -0.05 cannot be reached: |phErr| <= x_stored - d <= 2 + X_INC(1.05) - 1 = 1.105 -> |delta| <= 0.033.
+    {
+        wq8_setup(1.0f, 7000000u);
+        wq8_frames(0, 6);
+        wq8_idle(25);
+        const float xs = driveFf_x;
+        wq8_advance(2000); wq8_send(6, wq8_u(6), wq8_u(7), wq8_u(8)); wq8_step();
+        check(driveFf_phErr < -1.0f && driveFf_phErr > -1.12f &&
+              fabsf(driveFf_xInc - DRIVE_FF_X_INC * (1.0f + 0.03f * (0.0f - (xs - 1.0f)))) < 5e-7f,
+              "late frame at the hold: negative phErr (about -1.1) gives delta = 0.03 phErr (unsaturated)");
+    }
+    // The clock advances by xInc per tick, never by wall time.
+    {
+        wq8_setup(1.0f, 7000000u);
+        wq8_frames(0, 6);
+        const float xa = driveFf_x, inc = driveFf_xInc;
+        wq8_advance(500);  wq8_step(); const float xb = driveFf_x;
+        wq8_advance(9000); wq8_step(); const float xc = driveFf_x;
+        check(fabsf((xb - xa) - inc) < 1e-6f && fabsf((xc - xb) - inc) < 1e-6f,
+              "clock: ticks 0.5 ms and 9 ms apart advance x equally (xInc per tick, not by dt)");   // Catches: x scaled by measured dt
+    }
+}
+
+// ── 4. WQ-050 grid interaction ──────────────────────────────────────────────────────────────────
+struct Wq8Grid { double maxPh; int newFrames; int holdTicks; int lost; float maxDv; int fires; bool xOk; double meanTick; };
+static float wq8_cyc(int f) {   // ramp-and-hold, 140 frames: 1.0 hold, 1 m/s^2 ramp up, 1.8 hold, ramp down
+    const int c = ((f % 140) + 140) % 140;
+    if (c < 20) return 1.0f;
+    if (c < 60) return 1.0f + 0.02f * (float)(c - 20);
+    if (c < 90) return 1.8f;
+    if (c < 130) return 1.8f - 0.02f * (float)(c - 90);
+    return 1.0f;
+}
+static Wq8Grid wq8_grid_run(bool drop10th, uint32_t frameOffsetUs) {
+    Wq8Grid r = {0.0, 0, 0, 0, 0.0f, 0, true, 0.0};
+    reset_test_state();
+    driveFfLa_laSeen = false; driveFfPathLast = false;
+    driveFfEnable = true;
+    v_actual = 1.0f;
+    v_setpoint = 0.0f;
+    uint32_t t = 3000000u;
+    g_mock_micros = t;
+    resetControlRateLimiters();
+    resetDriveControlState();
+    vesc.reset();
+    driveFfPathLast = false;
+    const int NF = 600;
+    uint32_t due = t + 20000u + frameOffsetUs;   // frames are NOT phase-locked to the drive grid
+    int f = 0, lastFrameSeen = -1;
+    float prevV = 0.0f; bool havePrev = false;
+    uint32_t firstFire = 0, lastFire = 0;
+    for (int pass = 0; pass < 12000 && f <= NF; pass++) {
+        t += 1136u; g_mock_micros = t;
+        if ((uint32_t)(t - due) < 0x80000000u) {          // the frame is due: it is read at this pass
+            due += 20000u;
+            const bool dropped = drop10th && (f % 10 == 9);
+            if (!dropped) {
+                uint8_t pkt[33];
+                build_la_cmd_packet(pkt, wq8_cyc(f), 0.5f, 0.0f, 0, 2, (uint16_t)f, wq8_cyc(f + 1), wq8_cyc(f + 2));
+                Udp.queue_packet(pkt, 33);
+                receiveCommands();
+                if (f == 0) resetDriveControlState();   // the Idle -> Run reset: the loop adopts FFL-18 for the stream
+            } else r.lost++;
+            f++;
+        }
+        const uint32_t before = driveTickSeq;
+        motorControlGated();
+        if (driveTickSeq != before) {
+            r.fires++;
+            if (r.fires == 1) firstFire = t;
+            lastFire = t;
+            if (driveFfPathLast && driveFf_seeded) {
+                const float xr = wq8_xRead();
+                if (xr < -1.0f - 1e-5f || xr > DRIVE_FF_X_HOLD + 1e-5f) r.xOk = false;
+                if (xr > DRIVE_FF_X_HOLD - 1e-3f) r.holdTicks++;
+                if (havePrev) { const float dv = fabsf(driveFf_vRef - prevV); if (dv > r.maxDv) r.maxDv = dv; }
+                prevV = driveFf_vRef; havePrev = true;
+                if ((int)driveFf_frame != lastFrameSeen) {
+                    if (lastFrameSeen >= 0) { r.newFrames++; if (fabs((double)driveFf_phErr) > r.maxPh) r.maxPh = fabs((double)driveFf_phErr); }
+                    lastFrameSeen = (int)driveFf_frame;
+                }
+            }
+        }
+    }
+    r.meanTick = r.fires > 1 ? (double)(uint32_t)(lastFire - firstFire) / (double)(r.fires - 1) : 0.0;
+    return r;
+}
+static void test_drive_ff_lookahead_wq050_grid() {
+    test_group("FFL-18 on the WQ-050 grid: 1136 us loop passes, frames every 20000 us stamped at the next pass");
+    const float TS_S = DRIVE_CTRL_TS_US * 1e-6f;
+    const Wq8Grid a = wq8_grid_run(false, 7300u);
+    char buf[200];
+    snprintf(buf, sizeof buf, "grid: mean drive tick %.2f us over %d fires (expect 2000)", a.meanTick, a.fires);
+    check(fabs(a.meanTick - 2000.0) < 5.0 && a.fires > 5000, buf);
+    snprintf(buf, sizeof buf, "grid: %d new frames, max |phErr| = %.4f frame (expect about 0.06, bound 0.5)", a.newFrames, a.maxPh);
+    check(a.newFrames >= 500 && a.maxPh < 0.5, buf);
+    snprintf(buf, sizeof buf, "grid: x never at DRIVE_FF_X_HOLD (%d hold ticks), x in [-1, 2]", a.holdTicks);
+    check(a.holdTicks == 0 && a.xOk, buf);   // Catches: a clock that scales by dt or drifts (WQ-050 jitter)
+    snprintf(buf, sizeof buf, "grid: v_ref continuous, max per-tick change %.6f <= a_max*Ts + 1e-6", a.maxDv);
+    check(a.maxDv <= DRIVE_FF_A_MAX * TS_S + 1e-6f, buf);
+    const Wq8Grid b = wq8_grid_run(true, 7300u);
+    const Wq8Grid c0 = wq8_grid_run(false, 0u);
+    snprintf(buf, sizeof buf, "grid, frames phase-locked to the grid deadlines: max |phErr| = %.5f frame", c0.maxPh);
+    check(c0.maxPh < 0.01 && c0.holdTicks == 0, buf);
+    snprintf(buf, sizeof buf, "grid, every 10th frame dropped (%d lost): max |phErr| = %.4f frame (bound 0.5)", b.lost, b.maxPh);
+    check(b.lost >= 50 && b.maxPh < 0.5, buf);
+    snprintf(buf, sizeof buf, "grid, frames dropped: ticks at the hold (%d) fewer than lost frames (%d)", b.holdTicks, b.lost);
+    check(b.holdTicks < b.lost && b.xOk, buf);   // D-623 shape
+    snprintf(buf, sizeof buf, "grid, frames dropped: v_ref still continuous (max change %.6f)", b.maxDv);
+    check(b.maxDv <= DRIVE_FF_A_MAX * TS_S + 1e-6f, buf);
+}
+
+// ── 5. Seed ─────────────────────────────────────────────────────────────────────────────────────
+static void test_drive_ff_seed_rules() {
+    test_group("FFL-18 seed after resetDriveControlState() (FF section 6.3)");
+    const float DVF = DRIVE_FF_A_MAX * DRIVE_FF_T_SP_S;
+    const float TS_S = DRIVE_CTRL_TS_US * 1e-6f;
+    wq8_setup(1.5f, 2000000u);
+    driveFfLa_seen = true; driveFfLa_frame = 100; driveFfLa_micros = g_mock_micros;
+    driveFfLa_count = DRIVE_FF_LA_N; driveFfLa_next[0] = 1.6f; driveFfLa_next[1] = 1.62f;
+    resetDriveControlState();
+    driveFf_phErr = 0.7f; driveFf_xInc = 0.3f;   // stale values the seed must overwrite
+    wq8_advance(5000); wq8_vsp = 1.7f; wq8_step();
+    check(wq8_frames_are(1.5f, 1.5f, 1.5f + DVF, 1.5f + 2 * DVF, 1.62f),
+          "seed: k-2 = k-1 = seed speed, w0 one DVF toward v_sp, k+1/k+2 limited from the announced values");   // Catches: seed block frame assignment
+    check(driveFf_frame == driveFfLa_frame && driveFf_frame == 100, "seed: driveFf_frame == driveFfLa_frame");
+    check(fabsf(wq8_xRead() - 0.25f) < 1e-5f, "seed: x = arrival phase of the present frame (5000 us / 20 ms = 0.25)");   // Catches: x = fminf(arr, X_HOLD)
+    check(driveFf_xInc == DRIVE_FF_X_INC && driveFf_phErr == 0.0f, "seed: xInc = DRIVE_FF_X_INC, phErr 0");
+    check(fabsf(driveFf_vRef - (1.5f + DRIVE_FF_A_MAX * TS_S)) < 1e-6f, "seed: the first tick starts at the seed and the tick rate limit applies");
+    // The seed tick is d == 0 (driveFf_frame = driveFfLa_frame in the seed): with a STALE shaper frame
+    // index (left by an earlier run) the tick must not take the shift (d = 1..3) or restart branch.
+    for (int stale = 96; stale <= 99; stale++) {   // d = 4, 3, 2, 1 if the seed forgot to assign the frame
+        wq8_setup(1.5f, 2000000u);
+        driveFfLa_seen = true; driveFfLa_frame = 100; driveFfLa_micros = g_mock_micros;
+        driveFfLa_count = DRIVE_FF_LA_N; driveFfLa_next[0] = 1.6f; driveFfLa_next[1] = 1.62f;
+        resetDriveControlState();
+        driveFf_frame = (uint16_t)stale;
+        driveFf_wNext[0] = 9.0f; driveFf_wNext[1] = 9.0f; driveFf_w0 = 9.0f;   // stale frames a shift would read
+        wq8_advance(5000); wq8_vsp = 1.7f; wq8_step();
+        char nm[120];
+        snprintf(nm, sizeof nm, "seed tick is d == 0 (stale driveFf_frame %d, packet frame 100): no shift or restart, phErr 0, xInc X_INC, seed frames", stale);
+        check(driveFf_frame == 100 && driveFf_phErr == 0.0f && driveFf_xInc == DRIVE_FF_X_INC &&
+              wq8_frames_are(1.5f, 1.5f, 1.5f + DVF, 1.5f + 2 * DVF, 1.62f) && fabsf(wq8_xRead() - 0.25f) < 1e-5f, nm);   // Catches: driveFf_frame = driveFfLa_frame in the seed
+    }
+    // stamp older than 2 frames: x = min(x_arr, 2)
+    wq8_setup(1.5f, 2000000u);
+    driveFfLa_seen = true; driveFfLa_frame = 100; driveFfLa_micros = g_mock_micros; driveFfLa_count = DRIVE_FF_LA_N;
+    driveFfLa_next[0] = 1.5f; driveFfLa_next[1] = 1.5f;
+    resetDriveControlState();
+    wq8_advance(100000); wq8_vsp = 1.5f; wq8_step();
+    check(fabsf(wq8_xRead() - DRIVE_FF_X_HOLD) < 1e-5f, "seed: a packet older than two frames seeds x at DRIVE_FF_X_HOLD");
+    // no packet ever (driveFfLa_micros 0, a large micros())
+    wq8_setup(1.0f, 4000000000u);
+    check(!driveFfLa_seen && driveFfLa_micros == 0, "precondition: no packet ever received");
+    resetDriveControlState();
+    wq8_vsp = 1.0f; wq8_step();
+    check(isfinite(driveFf_x) && isfinite(driveFf_vRef) && fabsf(wq8_xRead() - DRIVE_FF_X_HOLD) < 1e-5f,
+          "seed with no packet ever: x is finite and equals DRIVE_FF_X_HOLD (2)");
+    check(driveFf_frame == driveFfLa_frame, "seed with no packet ever: driveFf_frame == driveFfLa_frame (0xFFFF)");
+    // With count 0 the seed's future frames hold the present setpoint.
+    wq8_setup(1.0f, 4000000000u);
+    resetDriveControlState();
+    wq8_vsp = 1.2f; wq8_step();
+    check(wq8_frames_are(1.0f, 1.0f, 1.0f + DVF, 1.0f + 2 * DVF, 1.0f + 3 * DVF),
+          "seed with no look-ahead: future frames hold v_sp 1.2 (limited ramp from the seed 1.0)");
+}
+
+// ── 6. Seen flag, look-ahead latch and link state ───────────────────────────────────────────────
+static void test_drive_ff_link_state() {
+    test_group("FFL-18 link state: driveFfLa_seen, driveFfLa_laSeen, the Pi watchdog, resetDriveControlState()");
+    // A first 33-byte packet at boot carrying frame 65535 is a NEW frame and is stamped.
+    reset_test_state(); driveFfLa_laSeen = false;
+    check(driveFfLa_frame == 0xFFFF && !driveFfLa_seen && driveFfLa_micros == 0 && !driveFfLa_laSeen, "precondition: boot link state");
+    g_mock_micros = 777777u;
+    { uint8_t pkt[33]; build_la_cmd_packet(pkt, 1.0f, 0.5f, 0.0f, 0, 2, 65535, 1.0f, 1.0f); Udp.queue_packet(pkt, 33); receiveCommands(); }
+    check(driveFfLa_micros == 777777u && driveFfLa_seen, "first 33-byte packet with frame 65535: stamped (a new frame) and driveFfLa_seen set");   // Catches: the !driveFfLa_seen term of the stamp condition
+    check(driveFfLa_laSeen, "first valid 33-byte packet latches driveFfLa_laSeen");   // Catches: if (ok) driveFfLa_laSeen = true
+    // A second packet with the same index is a repeat: not restamped.
+    g_mock_micros = 800000u;
+    { uint8_t pkt[33]; build_la_cmd_packet(pkt, 1.0f, 0.5f, 0.0f, 0, 2, 65535, 1.0f, 1.0f); Udp.queue_packet(pkt, 33); receiveCommands(); }
+    check(driveFfLa_micros == 777777u, "a repeated index after the first packet is not restamped");
+    // First 22-byte packet: seen, stamped, but no look-ahead latch.
+    reset_test_state(); driveFfLa_laSeen = false;
+    g_mock_micros = 555555u;
+    wq8_send22(1.0f);
+    check(driveFfLa_seen && driveFfLa_micros == 555555u && driveFfLa_frame == 0 && driveFfLa_count == 0,
+          "first 22-byte packet: seen set, stamped, frame 0xFFFF + 1 = 0, no look-ahead");
+    check(!driveFfLa_laSeen, "a 22-byte packet does not latch driveFfLa_laSeen");
+    // An invalid look-ahead (bad N, non-finite future value) does not latch; a valid one does and the latch holds.
+    wq8_send(1, 1.0f, 1.0f, 1.0f, 3);
+    check(!driveFfLa_laSeen && driveFfLa_count == 0, "a 33-byte packet with N = 3 does not latch");
+    wq8_send(2, 1.0f, NAN, 1.0f);
+    check(!driveFfLa_laSeen && driveFfLa_count == 0, "a 33-byte packet with a non-finite future value does not latch");
+    wq8_send(3, 1.0f, 1.0f, 1.0f);
+    check(driveFfLa_laSeen && driveFfLa_count == 2, "the next valid 33-byte packet latches");
+    wq8_send22(1.0f); wq8_send(5, 1.0f, 1.0f, 1.0f, 3); wq8_send(6, 1.0f, NAN, 1.0f);
+    check(driveFfLa_laSeen && driveFfLa_count == 0, "the latch holds through 22-byte and invalid packets (a mixed D-551 stream)");
+    // The Pi watchdog timeout clears count, seen and the latch.
+    reset_test_state(); driveFfLa_laSeen = false;
+    g_mock_micros = 1000u;
+    wq8_send(3, 1.0f, 1.0f, 1.0f);
+    check(driveFfLa_count == 2 && driveFfLa_seen && driveFfLa_laSeen, "precondition: look-ahead link up");
+    mainState = 2; pi_ever_connected = true;
+    g_mock_millis = last_rx_ms + PI_TIMEOUT_MS;      // not yet past the timeout
+    checkPiWatchdog();
+    check(driveFfLa_count == 2 && driveFfLa_seen && driveFfLa_laSeen && mainState == 2, "watchdog: no clear before the timeout expires");
+    g_mock_millis = last_rx_ms + PI_TIMEOUT_MS + 1;
+    checkPiWatchdog();
+    check(mainState == 99 && driveFfLa_count == 0 && !driveFfLa_seen, "watchdog timeout: driveFfLa_count and driveFfLa_seen cleared with the fault");   // Catches: the clears in checkPiWatchdog()
+    check(!driveFfLa_laSeen, "watchdog timeout: the look-ahead latch is cleared (it must be earned again by the new link)");   // Catches: driveFfLa_laSeen = false in checkPiWatchdog()
+    // resetDriveControlState() leaves every driveFfLa_* field alone.
+    reset_test_state();
+    driveFfLa_next[0] = 1.11f; driveFfLa_next[1] = 1.22f; driveFfLa_count = 2; driveFfLa_frame = 4242;
+    driveFfLa_micros = 123456u; driveFfLa_seen = true; driveFfLa_laSeen = true;
+    resetDriveControlState();
+    check(driveFfLa_next[0] == 1.11f && driveFfLa_next[1] == 1.22f && driveFfLa_count == 2 && driveFfLa_frame == 4242 &&
+          driveFfLa_micros == 123456u && driveFfLa_seen && driveFfLa_laSeen,
+          "resetDriveControlState() leaves every driveFfLa_* field unchanged (link state)");   // Catches: a clear added to the reset
+}
+
+// ── 7. Path selection ───────────────────────────────────────────────────────────────────────────
+// Selected path: driveFfEnable && driveFfLa_seen && driveFfLa_laSeen && mainState != 98. The path IN USE
+// (driveFfPathLast) adopts the selection at resetDriveControlState() and on every zero-cutoff tick; an
+// FFL-18 -> feedback change is applied at once, a feedback -> FFL-18 change is deferred to the next reset.
+static void wq8_mc_tick(float vsp, float va) {
+    v_setpoint = vsp; v_actual = va;
+    g_mock_micros += (uint32_t)DRIVE_CTRL_TS_US; driveTickSeq++;
+    motorControl();
+}
+static void wq8_mc_init(bool ffEnable, int state) {
+    reset_test_state(); driveFfLa_laSeen = false; driveFfPathLast = false;
+    driveFfEnable = ffEnable; mainState = (uint8_t)state;
+    g_mock_micros = 600000u; resetDriveControlState(); vesc.reset();
+}
+static void test_drive_ff_path_selection() {
+    test_group("FFL-18 path selection: driveFfEnable && seen && laSeen && mainState != 98; adoption at reset / cutoff");
+    const int N = 60;
+    float ref[N], out[N];
+    auto va_of = [](int k) { return k < 20 ? 0.2f : 0.9f + 0.01f * (float)(k - 20) + 0.02f * (float)((k % 5) - 2); };
+    // Reference: the fw v38 feedback-only law for the same inputs (driveFfEnable false).
+    wq8_mc_init(false, 2);
+    for (int k = 0; k < N; k++) { wq8_mc_tick(1.2f, va_of(k)); ref[k] = vesc.last_current; }
+    bool nontrivial = false; for (int k = 0; k < N; k++) if (fabsf(ref[k]) > 0.1f) nontrivial = true;
+    check(nontrivial, "reference run: the feedback-only law gives a non-trivial command");
+    auto same_as_ref = [&]() { for (int k = 0; k < N; k++) if (out[k] != ref[k]) return false; return true; };
+    // (a) FF enabled, no Pi packet since boot.
+    wq8_mc_init(true, 2);
+    for (int k = 0; k < N; k++) { wq8_mc_tick(1.2f, va_of(k)); out[k] = vesc.last_current; }
+    check(!driveFfLa_seen && same_as_ref() && !driveFf_seeded && !driveFfPathLast,
+          "no Pi packet: output == feedback-only law bit for bit, shaper untouched");   // Catches: dropping the driveFfLa_seen term
+    // (a2) a 22-byte-only Pi stream (seen, never a valid look-ahead): the feedback-only law.
+    wq8_mc_init(true, 2);
+    wq8_send22(1.2f); resetDriveControlState();   // the Idle -> Run reset after the first packet
+    for (int k = 0; k < N; k++) { if (k % 10 == 0) wq8_send22(1.2f); wq8_mc_tick(1.2f, va_of(k)); out[k] = vesc.last_current; }
+    check(driveFfLa_seen && !driveFfLa_laSeen && same_as_ref() && !driveFf_seeded && !driveFfPathLast,
+          "22-byte-only stream: output == feedback-only law bit for bit, shaper untouched");   // Catches: dropping the driveFfLa_laSeen term
+    // (b) State 98 with a valid 33-byte stream: the feedback-only law.
+    wq8_mc_init(false, 98);
+    for (int k = 0; k < N; k++) { wq8_mc_tick(1.2f, va_of(k)); ref[k] = vesc.last_current; }
+    wq8_mc_init(true, 98);
+    wq8_send(0, 1.2f, 1.2f, 1.2f); resetDriveControlState();
+    for (int k = 0; k < N; k++) { if (k % 10 == 0) wq8_send((uint16_t)(1 + k / 10), 1.2f, 1.2f, 1.2f); wq8_mc_tick(1.2f, va_of(k)); out[k] = vesc.last_current; }
+    check(driveFfLa_laSeen && same_as_ref() && !driveFf_seeded && !driveFfPathLast,
+          "State 98 with a valid stream: output == feedback-only law bit for bit, shaper untouched");   // Catches: dropping the mainState != 98 term
+    // (c) State 2 with a valid stream, adopted at the Idle -> Run reset: FFL-18 runs.
+    wq8_mc_init(true, 2);
+    wq8_send(0, 1.2f, 1.2f, 1.2f); resetDriveControlState();
+    check(driveFfPathLast, "resetDriveControlState() adopts the selected path (FFL-18)");   // Catches: driveFfPathLast = driveFfPathSelected() in the reset
+    // Reference for this run: the feedback law (ref from the first run is reused: same v_setpoint / v_actual).
+    wq8_mc_init(false, 2);
+    for (int k = 0; k < N; k++) { wq8_mc_tick(1.2f, va_of(k)); ref[k] = vesc.last_current; }
+    wq8_mc_init(true, 2);
+    wq8_send(0, 1.2f, 1.2f, 1.2f); resetDriveControlState();
+    for (int k = 0; k < N; k++) { if (k % 10 == 0) wq8_send((uint16_t)(1 + k / 10), 1.2f, 1.2f, 1.2f); wq8_mc_tick(1.2f, va_of(k)); out[k] = vesc.last_current; }
+    check(driveFf_seeded && driveFfPathLast && !same_as_ref(),
+          "State 2, valid stream, after the reset: FFL-18 runs (shaper seeded, command differs from the feedback-only law)");
+    // (c2) the reset in State 98 or with the latch down adopts the feedback path.
+    mainState = 98; resetDriveControlState();
+    check(!driveFfPathLast, "resetDriveControlState() in State 98 adopts the feedback path");
+    mainState = 2; driveFfLa_laSeen = false; resetDriveControlState();
+    check(!driveFfPathLast, "resetDriveControlState() without the look-ahead latch adopts the feedback path");
+
+    // (d) FEEDBACK -> FFL-18 is DEFERRED: the first valid 33-byte packet in a running loop changes nothing until a stop.
+    wq8_mc_init(false, 2);
+    for (int k = 0; k < N; k++) { wq8_mc_tick(1.2f, va_of(k)); ref[k] = vesc.last_current; }
+    wq8_mc_init(true, 2);
+    wq8_send22(1.2f); resetDriveControlState();
+    for (int k = 0; k < N; k++) {
+        if (k % 10 == 0 && k != 30) wq8_send22(1.2f);
+        if (k == 30) wq8_send(7, 1.2f, 1.2f, 1.2f);          // the first valid look-ahead packet, mid-run
+        wq8_mc_tick(1.2f, va_of(k)); out[k] = vesc.last_current;
+    }
+    check(driveFfLa_laSeen && same_as_ref() && !driveFfPathLast && !driveFf_seeded,
+          "feedback -> FFL-18 while running: deferred, the feedback law continues bit for bit (no reset, no step)");   // Catches: an immediate switch / reset in motorControl()
+    wq8_mc_tick(0.0f, 0.0f);                                  // a stop: the zero cutoff adopts the selection
+    check(driveFfPathLast, "zero cutoff: the path in use adopts the selection (FFL-18) on a cutoff tick");   // Catches: driveFfPathLast = driveFfPathSelected() in the cutoff branch
+    wq8_mc_tick(1.2f, 1.2f);
+    check(driveFf_seeded && fabsf(vesc.last_current - ff_expected(1.2f, 0.0f)) < 1e-3f,
+          "after the stop: FFL-18 starts bumpless (seeded at v_actual, first command = cruise feedforward)");
+    // (e) FFL-18 -> FEEDBACK is applied at once, through the reset (State 98 entry).
+    for (int k = 0; k < 5; k++) wq8_mc_tick(1.2f, 1.2f);
+    check(driveFfPathLast && driveFf_vRef > 1.0f, "FFL-18 -> feedback precondition: the shaper holds a reference");
+    mainState = 98;
+    wq8_mc_tick(1.2f, 1.2f);
+    check(!driveFfPathLast && !driveFf_seeded && driveFf_vRef == 0.0f && driveFf_x == 0.0f,
+          "FFL-18 -> feedback (State 98): applied at once through the reset (seeded false, v_ref and x zeroed)");   // Catches: the reset of the in-use FF path in motorControl()
+    // (f) FFL-18 -> FEEDBACK by a cleared look-ahead latch or link flag (a Pi timeout).
+    for (int variant = 0; variant < 2; variant++) {
+        mainState = 2; driveFfLa_seen = true; driveFfLa_laSeen = true;
+        wq8_mc_tick(0.0f, 0.0f);                              // cutoff: adopt FFL-18
+        for (int k = 0; k < 5; k++) wq8_mc_tick(1.2f, 1.2f);
+        check(driveFfPathLast && driveFf_vRef > 1.0f, "FFL-18 running again (precondition)");
+        if (variant == 0) driveFfLa_laSeen = false; else driveFfLa_seen = false;
+        wq8_mc_tick(1.2f, 1.2f);
+        check(!driveFfPathLast && !driveFf_seeded && driveFf_vRef == 0.0f,
+              variant == 0 ? "FFL-18 -> feedback (latch cleared): the shaper is reset at once"
+                           : "FFL-18 -> feedback (seen cleared): the shaper is reset at once");
+    }
+    // (h) standstill start-up: the loop sits INSIDE the cutoff on the feedback path, then the first valid
+    // look-ahead packet latches; the next cutoff tick adopts FFL-18 WITHOUT an entry-edge reset.
+    wq8_mc_init(true, 2);
+    wq8_mc_tick(0.0f, 0.0f);
+    check(driveZeroCutActive && !driveFfPathLast && !driveFfLa_laSeen, "standstill start-up: in the cutoff on the feedback path (entry edge taken)");
+    wq8_send(0, 0.0f, 0.0f, 0.0f);                           // first valid look-ahead packet, setpoint 0
+    check(driveFfLa_laSeen && !driveFfPathLast, "standstill start-up: the packet latches laSeen; the path in use is still feedback");
+    driveFf_phErr = 0.123f;                                  // an entry-edge reset (or any reset) would zero this
+    wq8_mc_tick(0.0f, 0.0f);
+    check(driveZeroCutActive && driveFfPathLast && driveFf_phErr == 0.123f,
+          "standstill start-up: one more cutoff tick adopts FFL-18 with no entry-edge reset (sentinel survives)");   // Catches: driveFfPathLast = driveFfPathSelected() in the cutoff branch
+    wq8_send(1, 1.2f, 1.2f, 1.2f);
+    wq8_mc_tick(1.2f, 1.2f);
+    check(!driveZeroCutActive && driveFf_seeded && driveFfPathLast && fabsf(vesc.last_current - ff_expected(1.2f, 0.0f)) < 1e-3f,
+          "standstill start-up: raising the setpoint seeds the shaper and FFL-18 runs bumpless");
+    // (i) Idle -> Run through doState1() with a changeToRun that a real packet set.
+    for (int variant = 0; variant < 2; variant++) {
+        reset_test_state(); driveFfLa_laSeen = false; driveFfPathLast = false;
+        driveFfEnable = true; mainState = 1; g_mock_micros = 500000u;
+        if (variant == 0) wq8_send(0, 1.2f, 1.2f, 1.2f); else wq8_send22(1.2f);
+        check(changeToRun, "Idle -> Run: the real packet (mode 0 in State 1) requests Run");
+        doState1();
+        check(mainState == 2 && driveFfPathLast == (variant == 0),
+              variant == 0 ? "Idle -> Run through doState1() with a valid 33-byte stream latched adopts FFL-18"
+                           : "Idle -> Run through doState1() with a 22-byte-only stream adopts the feedback law");   // Catches: the reset at Run entry adopting the selection
+    }
+    // (g) a constant path never resets: sentinels survive the ticks.
+    mainState = 2; driveFfLa_seen = true; driveFfLa_laSeen = true;
+    wq8_mc_tick(0.0f, 0.0f);
+    for (int k = 0; k < 3; k++) wq8_mc_tick(1.2f, 1.2f);
+    driveFf_phErr = 0.123f;                                   // a reset writes 0 here; a tick with no new frame does not touch it
+    for (int k = 0; k < 6; k++) wq8_mc_tick(1.2f, 1.2f);
+    check(driveFfPathLast && driveFf_seeded && driveFf_phErr == 0.123f && driveFf_vRef > 1.0f,
+          "constant FFL-18 path: no reset on any tick (sentinel phErr and v_ref survive)");   // Catches: an unconditional reset in motorControl()
+    wq8_mc_init(true, 2);
+    for (int k = 0; k < 10; k++) wq8_mc_tick(1.2f, 0.2f);
+    driveFf_phErr = 0.321f; driveFf_vRef = 0.777f;
+    bool wound = false; for (int i = 0; i < DRIVE_CTRL_NSTATES; i++) if (driveCtrl_x[i] != 0.0) wound = true;
+    driveFfLa_seen = true; driveFfLa_laSeen = true;            // a deferred switch is pending: still no reset
+    for (int k = 0; k < 5; k++) wq8_mc_tick(1.2f, 0.2f);
+    check(wound && driveFf_phErr == 0.321f && driveFf_vRef == 0.777f && fabsf(vesc.last_current) > 5.0f && !driveFfPathLast,
+          "constant feedback path (with a deferred switch pending): no reset (sentinels survive, the controller stays wound up)");
+}
+
+// ── 8. Static and build facts ───────────────────────────────────────────────────────────────────
+static void test_drive_ff_build_facts() {
+    test_group("FFL-18 build facts: FW_VERSION 39, logged version, generated constants");
+    reset_test_state();
+    const float TS_S = DRIVE_CTRL_TS_US * 1e-6f;
+    check(FW_VERSION == 39, "FW_VERSION == 39");
+#if USE_DRIVE_FEEDFORWARD
+    check(FW_VERSION_LOGGED == 39, "FW_VERSION_LOGGED == 39 on the shipped (FF on) build");
+#else
+    check(FW_VERSION_LOGGED == 1039, "FW_VERSION_LOGGED == 1039 on the FF-off reference build");
+#endif
+    check(FW_VARIANT_FF_OFF == 1000, "FW_VARIANT_FF_OFF == 1000");
+    check(TS_S / DRIVE_FF_TAU_REF_S == 1.0f, "TS_S / DRIVE_FF_TAU_REF_S == 1.0f (the FFL-18 filter passes its input)");
+    check(DRIVE_FF_PROTO_TAU_REF_S == 0.02f, "DRIVE_FF_PROTO_TAU_REF_S == 0.02f");
+    check(DRIVE_FF_X_INC == 0.10000001f, "DRIVE_FF_X_INC == 0.10000001f (float32 of 2 ms / 20 ms)");
+    check(DRIVE_FF_T_SP_S == 0.02f && DRIVE_FF_CLK_GAIN == 0.03f && DRIVE_FF_CLK_CAP == 0.05f && DRIVE_FF_X_HOLD == 2.0f,
+          "phase-clock constants: T_SP 0.02, CLK_GAIN 0.03, CLK_CAP 0.05, X_HOLD 2");
+    check(driveFfEnable == (USE_DRIVE_FEEDFORWARD != 0), "driveFfEnable boots from USE_DRIVE_FEEDFORWARD");
+}
+
+// ── 9. Byte identity of the FF-off path ─────────────────────────────────────────────────────────
+// The literal sequence below was captured from the fw v38 sources (git acd67a6, the commit under
+// the WQ-008 changes) by running this same function there: youlaController_Drive() through
+// motorControl() with driveFfEnable false. It is NOT produced by the new code.
+// Arithmetic is plain float (+, *, compare): no libm, so the inputs are identical on every build.
+static const int WQ8_SEQ_N = 120;
+static void wq8_ffoff_sequence(uint32_t* bits) {
+    reset_test_state();
+    driveFfEnable = false;
+    g_mock_micros = 500000u;
+    resetDriveControlState();
+    vesc.reset();
+    float vm = 0.0f;
+    for (int k = 0; k < WQ8_SEQ_N; k++) {
+        float sp;
+        if (k < 10)       sp = 0.8f;
+        else if (k < 40)  sp = 1.5f;
+        else if (k < 70)  sp = 1.5f - 0.02f * (float)(k - 40);
+        else if (k < 100) sp = 0.9f + 0.05f * (float)(k - 70);
+        else              sp = 2.4f;
+        vm += 0.3f * (sp - vm);
+        const float va = vm + 0.01f * (float)((k % 7) - 3);
+        v_setpoint = sp;
+        v_actual   = va;
+        g_mock_micros += (uint32_t)DRIVE_CTRL_TS_US;
+        driveTickSeq++;
+        motorControl();
+        memcpy(&bits[k], &vesc.last_current, 4);
+    }
+}
+static void test_drive_ff_off_byte_identity() {
+    test_group("FF-off path: motor commands equal the captured fw v38 literal sequence (acd67a6)");
+    static const uint32_t FW38[WQ8_SEQ_N] = {
+        0x3e0275dd, 0x3f0268b3, 0x3f873e68, 0x3fd04555, 0x4008f1e7, 0x40235f66,
+        0x403656ab, 0x4042b517, 0x404a3316, 0x404d7b9c, 0x40538793, 0x406379e4,
+        0x40791076, 0x4086aa29, 0x408ec19b, 0x40949a0e, 0x4097f469, 0x4098a490,
+        0x4096c3b8, 0x409290d9, 0x408c5c5f, 0x4084f751, 0x407aaa1d, 0x406b6ac2,
+        0x405c06e4, 0x404c670e, 0x403c7fac, 0x402c4cb4, 0x401cc665, 0x400f31fc,
+        0x40037cfc, 0x3ff1fc9d, 0x3fde6507, 0x3fcb697e, 0x3fb871bb, 0x3fa6fc7d,
+        0x3f993cdf, 0x3f8eccd8, 0x3f862bbd, 0x3f7c66ab, 0x3f6c0d7e, 0x3f594224,
+        0x3f45718d, 0x3f3405f6, 0x3f24189d, 0x3f130d21, 0x3efe78ec, 0x3ecf559e,
+        0x3e97a5a0, 0x3e3d7a43, 0x3dbabc62, 0x3c6177f2, 0xbd695435, 0xbe0357d7,
+        0xbe525cab, 0xbe959bd6, 0xbec0819d, 0xbee09e59, 0xbef71aa4, 0xbf04c842,
+        0xbf0e1bfa, 0xbf1915e3, 0xbf26d16b, 0xbf34311d, 0xbf3ca771, 0xbf40d490,
+        0xbf438b83, 0xbf46e9b1, 0xbf4c7a69, 0xbf555463, 0xbf5e5396, 0xbf602d3a,
+        0xbf560df4, 0xbf3f35ca, 0xbf1d26ed, 0xbee4f870, 0xbe846112, 0xbd3529c6,
+        0x3e5207bc, 0x3ef566eb, 0x3f42bb0e, 0x3f848a55, 0x3fa58d4e, 0x3fc37119,
+        0x3fdf7cc8, 0x3ffbca8d, 0x400bfa01, 0x4019458d, 0x40254533, 0x402f9ff1,
+        0x40381da2, 0x403f9756, 0x404743fb, 0x404f1006, 0x40565b73, 0x405cb35f,
+        0x4061c8be, 0x406568b7, 0x40686dfb, 0x406c0e4e, 0x407032ec, 0x4073bb48,
+        0x40753722, 0x4073af53, 0x406ed04a, 0x4067a019, 0x405fa5ea, 0x40572a8b,
+        0x404de8c0, 0x4043bf53, 0x4038a440, 0x402c9beb, 0x4020aae3, 0x40162494,
+        0x400d053d, 0x4004b23f, 0x3ff96bb7, 0x3fe96faa, 0x3fd8eee8, 0x3fc97c9a
+    };
+    uint32_t bits[WQ8_SEQ_N];
+    wq8_ffoff_sequence(bits);
+    int bad = 0, first = -1;
+    for (int k = 0; k < WQ8_SEQ_N; k++) if (bits[k] != FW38[k]) { bad++; if (first < 0) first = k; }
+    char buf[120];
+    snprintf(buf, sizeof buf, "FF off: %d of %d motor commands differ from the fw v38 literal (first at %d)", bad, WQ8_SEQ_N, first);
+    check(bad == 0, buf);   // Catches: any change to the feedback-only path, the clamp or the reset order
+    // The same run with FF on but no Pi packet (the path selection falls back) is the same law.
+    reset_test_state();
+    driveFfEnable = true;
+    g_mock_micros = 500000u;
+    resetDriveControlState();
+    vesc.reset();
+    float vm = 0.0f; int bad2 = 0;
+    for (int k = 0; k < WQ8_SEQ_N; k++) {
+        float sp;
+        if (k < 10)       sp = 0.8f;
+        else if (k < 40)  sp = 1.5f;
+        else if (k < 70)  sp = 1.5f - 0.02f * (float)(k - 40);
+        else if (k < 100) sp = 0.9f + 0.05f * (float)(k - 70);
+        else              sp = 2.4f;
+        vm += 0.3f * (sp - vm);
+        v_setpoint = sp; v_actual = vm + 0.01f * (float)((k % 7) - 3);
+        g_mock_micros += (uint32_t)DRIVE_CTRL_TS_US; driveTickSeq++;
+        motorControl();
+        uint32_t b; memcpy(&b, &vesc.last_current, 4);
+        if (b != FW38[k]) bad2++;
+    }
+    check(bad2 == 0, "FF on, no Pi packet: the fallback path equals the fw v38 literal sequence bit for bit");
+}
+
+#endif   // !DRIVE_FF_PROTOTYPE
+
 
 static void test_drive_controller_reset_sites() {
     test_group("fw v10 drive-controller reset sites: Idle->Run, 'V' entry edge, haltMotorOutput()");
@@ -19380,7 +20293,7 @@ static void test_sdlog_lifecycle_natural_completion() {
               "SD lifecycle: the header declares a 116-byte record size (format v9)");
         check((uint8_t)(*f)[6] == LOG_TYPE_TP,
               "SD lifecycle: the header profile bitmask is LOG_TYPE_TP for a 'T' run");
-        check(sd_le<uint16_t>(*f, 18) == (uint16_t)FW_VERSION,
+        check(sd_le<uint16_t>(*f, 18) == (uint16_t)FW_VERSION_LOGGED,   // WQ-008: FW_VERSION, or 1039 on the FF-off build
               "SD lifecycle: the header stamps FW_VERSION at offset 18");
         // v4 profile-parameter block: a 'T' run carries amp-only (paramFlags bit0), amp = the
         // committed trapImax, b field left at 0.
@@ -19752,7 +20665,7 @@ static void test_sdlog_record_schema() {
           "SD schema: the header timebase is the millis()/micros() pair at open");
     check(sd_le<uint16_t>(*f, 16) == (uint16_t)(K_DROOP * 1000.0f + 0.5f),
           "SD schema: the header stores K_DROOP in milliohms for the decoder");
-    check(sd_le<uint16_t>(*f, 18) == (uint16_t)FW_VERSION,
+    check(sd_le<uint16_t>(*f, 18) == (uint16_t)FW_VERSION_LOGGED,   // WQ-008: FW_VERSION, or 1039 on the FF-off build
           "SD schema: the header stamps FW_VERSION at offset 18");
     // A bare PS run (LOG_TYPE_PS alone) matches none of the v4 profile-parameter branches
     // (Y = PS|DC, W = PS|TP, T = lone TP), so paramFlags stays 0 and both the amp/b fields at
@@ -19964,7 +20877,7 @@ static void test_sdlog_header_v4_profile_params() {
             // FW_VERSION (7) fits in the low byte; the true always-reserved tail is 28-31 (see
             // the offset arithmetic note in the report). Checked separately, not folded into a
             // "byte 19 is reserved" claim.
-            check((uint8_t)(*f)[19] == 0,
+            check((uint8_t)(*f)[19] == (uint8_t)(FW_VERSION_LOGGED >> 8),   // WQ-008: 0 on the shipped build, 4 on the FF-off build (1039)
                   "v4 hdr/D: byte 19 (fwVersion's high byte) reads 0 for FW_VERSION < 256, not "
                   "because it is architecturally reserved");
             check((uint8_t)(*f)[28] == 0 && (uint8_t)(*f)[29] == 0 &&
@@ -21058,7 +21971,16 @@ static void test_fw28r2_inverted_wiring_flip_and_recovery(bool ff, bool flipOnFi
     float v_true = 0.60f;            // m/s, already above ENC_DIR_RUNAWAY_V_MIN
     float x_m    = 0.0f;             // m travelled, in slot pitches below
     long  slots_emitted = 0;
-    v_setpoint = 1.0f;
+    // WQ-008 (fw v39): the FF variant runs FFL-18, which motorControl() selects only for the Pi
+    // frame stream, so the loop below plays one 33-byte frame per 20 ms (a held step). The
+    // FFL-18 reference ends its 0 -> 1.0 m/s ramp inside the first detection window (ticks
+    // 18-517); the inertial feedforward then drops out and |I| dips under the detector's
+    // 0.5*MOTOR_I_CMD_MAX, so the window restarts on a drive fire and grid phase B is no longer
+    // reachable. A 1.2 m/s cruise keeps the shaped ramp running past the first window, so the
+    // fixture again measures the flip of the first window. The feedback-only runs keep 1.0 m/s.
+    // The detector itself is NOT weakened by this: test_wq8_runaway_with_ffl18_at_1p0() runs the
+    // original 1.0 m/s cruise with FFL-18 in use and asserts the flip still fires.
+    v_setpoint = ff ? 1.2f : 1.0f;
 
     const int N = 2000;
     long  flip_tick = -1;
@@ -21115,6 +22037,10 @@ static void test_fw28r2_inverted_wiring_flip_and_recovery(bool ff, bool flipOnFi
         }
         g_mock_micros = t;
         g_mock_millis = t / 1000u;
+        if (ff && (k - 1) % 20 == 0) {
+            test_ff_la_frame(v_setpoint, v_setpoint);   // WQ-008: Pi frames
+            if (k == 1) resetDriveControlState();       // WQ-008 MED-1: the Idle -> Run reset adopts FFL-18 (else the loop would stay on the feedback law)
+        }
 
         updateWheelSpeed();
 
@@ -21244,6 +22170,76 @@ static void test_fw28r2_inverted_wiring_flip_and_recovery(bool ff, bool flipOnFi
           "(1) the flip prints its one ASCII line on USB Serial");
     check(Serial.tx_contains("sign now -1"),
           "(1) the Serial line reports the new sign");
+}
+
+// ─── WQ-008 MED-2: the runaway detector with FFL-18 actually in use, at the original 1.0 m/s ──────
+// The FF variant of the test above runs at 1.2 m/s (see its comment). This case keeps the original
+// 1.0 m/s cruise, a TRULY inverted encoder (reverse quadrature while the wheel turns forward) and
+// FFL-18 adopted at Run entry (a reset after the first frame, as Idle -> Run does), and asserts the
+// detector still fires; it compares the flip tick with the feedback-only law on the same fixture.
+struct Wq8Runaway { long flipTick; int windowBefore; float iAtFlip; long lowTicks; bool ffInUse; };
+static Wq8Runaway wq8_runaway_run(bool ff, float vsp) {
+    Wq8Runaway r = { -1, -1, 0.0f, 0, false };
+    enc_reset();
+    driveFfEnable = ff;
+    g_mock_micros = 0; g_mock_millis = 0;
+    encoderVelReset();
+    updateWheelSpeed();
+    velocityChainCalibratedFlag = true;
+    const float A_ACCEL = 2.0f;
+    float v_true = 0.60f, x_m = 0.0f;
+    long  slots_emitted = 0;
+    v_setpoint = vsp;
+    rl_motor_last     = (uint32_t)0 - 1000u;   // grid phase A: the flip pass is a fire
+    rl_motor_lastFire = (uint32_t)0 - 2000u;
+    for (int k = 1; k <= 2000; k++) {
+        const uint32_t t = (uint32_t)k * 1000u;
+        v_true += A_ACCEL * 1e-3f;
+        const float x_prev = x_m;
+        x_m += v_true * 1e-3f;
+        while ((double)x_m >= (double)(slots_emitted + 1) * (double)ENC_SLOT_PITCH_M) {
+            const double x_target = (double)(slots_emitted + 1) * (double)ENC_SLOT_PITCH_M;
+            const double frac     = (x_target - (double)x_prev) / ((double)x_m - (double)x_prev);
+            slots_emitted++;
+            enc_cycle_rev((uint32_t)((k - 1) * 1000) + (uint32_t)(frac * 1000.0));   // reversed harness
+        }
+        g_mock_micros = t; g_mock_millis = t / 1000u;
+        if (ff && (k - 1) % 20 == 0) {
+            test_ff_la_frame(v_setpoint, v_setpoint);
+            if (k == 1) resetDriveControlState();   // the Idle -> Run reset adopts FFL-18
+        }
+        updateWheelSpeed();
+        const uint16_t flips_before = encDirFlipCount;
+        const uint16_t window_prev  = encDirRunawayTicks;
+        const float    i_prev       = current;
+        updateEncoderDirectionSense();
+        if (encDirFlipCount > flips_before) { r.flipTick = k; r.windowBefore = (int)window_prev; r.iAtFlip = i_prev; break; }
+        motorControlGated();
+        if (driveFfPathLast && driveFf_seeded) r.ffInUse = true;
+        if (k > 40 && fabsf(current) < MOTOR_I_CMD_MAX * ENC_DIR_RUNAWAY_I_FRAC) r.lowTicks++;
+    }
+    return r;
+}
+static void test_wq8_runaway_with_ffl18_at_1p0() {
+    test_group("WQ-008 MED-2: runaway detection with FFL-18 in use at 1.0 m/s (inverted encoder), vs the feedback law");
+    const Wq8Runaway fb  = wq8_runaway_run(false, 1.0f);
+    const Wq8Runaway f10 = wq8_runaway_run(true, 1.0f);
+    const Wq8Runaway f12 = wq8_runaway_run(true, 1.2f);
+    printf("  runaway flip tick: feedback %ld (window %d, |I| below gate %ld ticks) | FFL-18 1.0 m/s %ld (window %d, below gate %ld, FF in use %d) | FFL-18 1.2 m/s %ld (window %d, below gate %ld)\n",
+           fb.flipTick, fb.windowBefore, fb.lowTicks, f10.flipTick, f10.windowBefore, f10.lowTicks, (int)f10.ffInUse,
+           f12.flipTick, f12.windowBefore, f12.lowTicks);
+    check(fb.flipTick > 0 && fb.windowBefore == (int)ENC_DIR_RUNAWAY_TICKS - 1, "runaway reference: the feedback law flips on the 500th qualifying tick");
+    check(f10.ffInUse && f12.ffInUse, "FFL-18 was the path in use (shaper seeded) in both FF runs");
+    check(f10.flipTick > 0, "FFL-18 at 1.0 m/s: the runaway detection FIRES inside the 2000-tick run");
+    check(f10.flipTick > 0 && f10.windowBefore == (int)ENC_DIR_RUNAWAY_TICKS - 1 && f10.iAtFlip >= MOTOR_I_CMD_MAX * ENC_DIR_RUNAWAY_I_FRAC,
+          "FFL-18 at 1.0 m/s: the flip completes a full 500-tick window with |I| at or above the gate");
+    // OBSERVED (reported to the orchestrator): at 1.0 m/s the shaped reference ends its ramp inside the first
+    // window and |I| dips below the 6 A gate for a few ticks (the "below gate" count above), which restarts
+    // the 500-tick window; the flip then completes one window later (about tick 1003, true speed 2.6 m/s),
+    // roughly 486 ticks after the feedback law. Pinned here as: fires, within two windows plus 100 ticks.
+    check(f10.flipTick > 0 && f10.flipTick <= 2 * (long)ENC_DIR_RUNAWAY_TICKS + 100,
+          "FFL-18 at 1.0 m/s: detection fires within two detector windows (one window later than the feedback law: a dip below the current gate restarts the window)");
+    check(f12.flipTick > 0 && f12.flipTick <= fb.flipTick + 50, "FFL-18 at 1.2 m/s: detection is at most 50 ticks later than the feedback law");
 }
 
 // ─── (2) Braking is never mistaken for an inversion ─────────────────────────────────────────
@@ -29673,6 +30669,17 @@ int main() {
     test_drive_ff_delayed_error_reference();
     test_drive_ff_bumpless_seed_and_motor_control();
     test_drive_ff_wrapper_gating();
+#if !DRIVE_FF_PROTOTYPE
+    test_drive_ff_lookahead_shaper();
+    test_drive_ff_lookahead_frame_rules();
+    test_drive_ff_phase_clock();
+    test_drive_ff_lookahead_wq050_grid();
+    test_drive_ff_seed_rules();
+    test_drive_ff_link_state();
+    test_drive_ff_path_selection();
+    test_drive_ff_build_facts();
+    test_drive_ff_off_byte_identity();
+#endif
     test_drive_controller_reset_sites();
     test_drive_controller_saturation_consistency();
 
@@ -29847,6 +30854,7 @@ int main() {
     test_fw28r2_inverted_wiring_flip_and_recovery(false, false);   // WQ-050: the other grid phase
     test_fw28r2_inverted_wiring_flip_and_recovery(true, true);    // drive FF prototype path
     test_fw28r2_inverted_wiring_flip_and_recovery(true, false);   // WQ-050: the other grid phase
+    test_wq8_runaway_with_ffl18_at_1p0();
     driveFfEnable = (USE_DRIVE_FEEDFORWARD != 0);
     test_fw28r2_braking_never_flips();
     test_fw28r2_held_magnitude_never_flips();

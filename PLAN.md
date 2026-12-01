@@ -1952,3 +1952,47 @@ interval between the last two drive-law executions, beside the nominal `MOTOR_CT
 number of intervals in the window). The dump reads these values without consuming the BLG maximum
 window. The dump is a long blocking print, so its own print time enters the next loop period. Field definitions and the BLG v10 / telemetry v5 placement hand-off:
 `docs/loop_period_tracking.md`.
+
+## WQ-008 Drive Feedforward Firmware (2026-11-30, fw v39)
+
+This block amends block 6b-WQ-052 and the drive-loop description of Step 9. fw v39 ships the
+FFL-18 look-ahead feedforward ON by default (`USE_DRIVE_FEEDFORWARD` 1; D-119, D-131, thesis
+D-612). `youlaController_DriveFF()` now reads the `driveFfLa_*` fields that WQ-052 stores: a
+uniform cubic B-spline through five rate-limited frames, positioned by a phase clock, replaces
+the raw setpoint at the input of the tick rate limit (thesis `FF_RIPPLE_FIRMWARE_HANDOFF.md`
+sections 6.3 and 6.4). The wire layouts do not change: telemetry v4 / 58 bytes, command protocol
+2 (22-byte and 33-byte packets), BLG v9, HIL frames.
+
+The receive state changes in three places:
+
+- `driveFfLa_seen` (new, false at boot): while it is false, the next 22-byte or 33-byte packet is
+  always a new frame and stamps `driveFfLa_micros`.
+- `driveFfLa_laSeen` (new, false at boot): set by a 33-byte packet with a valid look-ahead
+  (N = 2, both setpoints finite), and latched.
+- `checkPiWatchdog()` sets `driveFfLa_count` to 0 and `driveFfLa_seen` and `driveFfLa_laSeen` to
+  false when it latches `ERR_PI_TIMEOUT`. `resetDriveControlState()` does not clear the
+  `driveFfLa_*` fields.
+
+The control path changes in two places:
+
+- `motorControl()` selects the FFL-18 path only for a Pi stream that has sent a valid 33-byte
+  look-ahead packet (`driveFfEnable && driveFfLa_seen && driveFfLa_laSeen && mainState != 98`).
+  The State-98 `V`, `D` and `Y` writers, a session with no Pi packet, and a 22-byte-only Pi
+  bridge run the fw v38 feedback-only law.
+- The path in use (`driveFfPathLast`) changes only at a reset of the drive loop
+  (`resetDriveControlState()`) or inside the zero cutoff. A change from the feedback-only law to
+  FFL-18 while the loop runs waits for the next stop; a change from FFL-18 to the feedback-only
+  law (Pi timeout, State-98 entry) resets the drive controller at once.
+
+A 22-byte frame inside a 33-byte stream keeps the hold rule of thesis D-533, so a ramp in such a
+frame gives an a_ref pulse; fw v39 is flashed only after the Pi sends the 33-byte stream
+(WQ-053).
+
+Since fw v39, State 98 (V/D/Y) runs the fw v38 feedback-only drive law; FFL-18 runs only in
+State 2 on a Pi 33-byte frame stream. This sentence amends the State-98 description of Step 9.
+
+The FF-off reference build (`-DUSE_DRIVE_FEEDFORWARD=0`) records version 1039
+(`FW_VERSION_LOGGED`) in the BLG header, the boot banner and the State-98 `S` dump;
+`tools/decode_benchlog.py` prints it as `fw_version=1039 (v39, USE_DRIVE_FEEDFORWARD 0 variant)`
+and exposes `fw_base_version` and `fw_variant` on `DecodeResult`. Design
+record: `docs/drive_ff_prototype.md` section 10; ledger row 39 of `docs/firmware-versions.md`.

@@ -38,11 +38,19 @@ generic procedure does not have; the skill reads them as part of this file. -->
   (`-DBENCH_TEST=1 -DHIL_SIM=0`), `run_tests_hil` (`-DHIL_SIM=1 -DUSE_ETHERNET=1`),
   `run_tests_encoder`. Check the binaries' timestamps changed; report counts from the run output.
 - **Python tests**: stdlib suites `.venv_hil/Scripts/python.exe -m pytest tools/ --ignore=tools/test_figures.py`;
-  numpy suites `C:/Users/ricky/miniforge3/python.exe -m pytest <the numpy test files>`. Bare
-  `python` is the Windows Store stub. Known wall-clock flakes under concurrent load:
-  `test_the_search_width_reads_no_clock`, `test_transition_roll_slices_and_completes`.
+  numpy suites `C:/Users/ricky/miniforge3/python.exe -m pytest tools/ --ignore=tools/test_figures.py`
+  (both collect clean with 0 failures since WQ-058, 2026-11-30; add `PYTHONUTF8=1`). Bare
+  `python` is the Windows Store stub. Known wall-clock flakes under concurrent load (pass alone;
+  WQ-025): `test_the_search_width_reads_no_clock`, `test_transition_roll_slices_and_completes`,
+  `test_the_census_and_trajectory_are_wall_clock_free`, `test_the_roll_slice_overshoot_is_one_chunk_not_one_item`.
+- **Tracked binaries**: `test/run_tests*.exe`, `test_bench.exe`, `test_prod.exe`, `test_runner.exe` are
+  tracked in git; build into a scratch directory or `git restore` them, never commit rebuilt ones.
 - **Slow regression checks** (orchestrator only): a Teensy compile of the `.ino` with the flags as
-  committed; for HIL-affecting changes, the HIL fast set (`docs/HIL_USER_MANUAL.md` section 5
+  committed (available since 2026-11-30: `"/c/Program Files/Arduino IDE/resources/app/lib/backend/resources/arduino-cli.exe"
+  compile -b teensy:avr:teensy41 --build-path <scratch> --warnings default teensy_controller` from the repo root; for
+  another configuration pass defines through `--build-property "build.flags.defs=-D__IMXRT1062__ -DTEENSYDUINO=160
+  -DHIL_SIM=0 -DUSE_ETHERNET=0 -DBENCH_TEST=1"` — the Teensy recipe IGNORES `compiler.cpp.extra_flags`, so a `-D` given
+  that way silently does nothing; compare the FLASH/RAM lines between configurations to confirm the defines took); for HIL-affecting changes, the HIL fast set (`docs/HIL_USER_MANUAL.md` section 5
   "Running a subset") — needs `Env: hil-rig`, otherwise SKIPPED with the reason.
 - **UI runtime verification**: none (no UI). Bench behaviour is owner-verifiable (`Env: bench`).
 - **Documentation pass**: `FW_VERSION` bump + `docs/firmware-versions.md` row (verify the
@@ -118,6 +126,9 @@ For a value the change touches, grep every reader and writer in:
 - A cadence whose MEAN must be exact → `deadlineDue()` (WQ-050 deadline grid: anchor advances by
   the period, minimum gap between fires, re-anchor only at two or more periods late), not
   `rateLimitDue()`, which re-arms from the fire and rounds every period up to the next loop pass.
+- A choice between two control laws that share state → the WQ-008 drive-path selection
+  (`driveFfPathSelected()` / `driveFfPathLast`): the path in use changes only at a reset or while
+  the loop is held at rest (the zero cutoff), never mid-motion.
 
 ## Conventions and invariants
 
@@ -159,3 +170,7 @@ temp directories.
 | Catch-up threshold that silently drops ticks | WQ-050: the deadline grid re-anchored when a fire was one period late, so any single loop pass over ~2 ms dropped a tick and the "exact" mean drifted (2002-2049 us at 1 % long passes); the cadence tests used only a uniform loop; caught by the Opus safety lens with a scratch simulation, fixed to a two-period threshold with long-pass tests (2026-11-30) |
 | Test pinned to an incidental scheduler phase | WQ-050: the encoder-flip recovery test passed only because the old gate fired on odd 1 ms ticks; the fix ran it at both grid phases (2026-11-30) |
 | First-record window carry-over | WQ-055: the loop-period max window accumulates from boot, so BLG record 1 would carry setup and log-open stalls; caught by both lenses, fixed by a take-at-log-open rule for WQ-005 (2026-11-25) |
+| Implementer extension that reintroduces the defect it found | WQ-008: a local 50 Hz frame clock for frame-less setpoint sources would have put the implementer's own Finding A (50 Hz a_ref pulses, about 9 A, on any ramp under the no-look-ahead hold rule) on every State-98 profile; rejected at the orchestrator's adjudication in favour of the feedback-only law (2026-11-30) |
+| Safety condition enforced only by procedure | WQ-008: "flash fw v39 only after the Pi sends 33-byte frames" had no firmware guard; caught by the Opus safety lens, fixed with the `driveFfLa_laSeen` latch, which in turn made a mid-motion path switch reachable and needed the deferred adoption (2026-11-30) |
+| Test stimulus moved to dodge a product interaction | WQ-008: the encoder-flip fixture's FF variant moved from 1.0 to 1.2 m/s because FFL-18 delayed the runaway detector; caught by the Sonnet correctness lens; the 1.0 m/s case now pins the delay (flip at tick 1003 against 517) and the detector change is queued (2026-11-30) |
+| Mutation survivor on a deferred-state line | WQ-008: deleting the per-tick cutoff adoption of the drive path passed every test (the entry-edge reset masked it); caught by the correctness lens's mutation run, pinned by a standstill start-up test (2026-11-30) |

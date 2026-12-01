@@ -1552,11 +1552,14 @@ def cmat(name, M, comment):
 #     repository (modeling/src/params/drive_feedforward_params.m; FF_RIPPLE_FIRMWARE_HANDOFF.md
 #     section 6.4, Table 4; thesis D-620 Phase Clock Rule, D-621 Phase Clock Frame Rules), read
 #     at thesis main 1c026f5.  They are generator INPUTS: change them here, never in the header.
-#   * DRIVE_FF_TAU_REF_S keeps the 20 ms filter of the adc47c1 prototype shaper, which is the
-#     shaper the firmware runs today.  FFL-18 sets the filter to one controller period
-#     (FF Table 4, row 15293); that change belongs to the shaper change of WQ-008 Drive
-#     Feedforward Firmware, because the prototype without its filter is a shaper that no
-#     model has run.
+#   * DRIVE_FF_TAU_REF_S is ONE CONTROLLER PERIOD (WQ-008 Drive Feedforward Firmware; FF
+#     Table 4, row 15293; FF Table 1 tau_ref = Ts).  It is emitted as the constant expression
+#     DRIVE_CTRL_TS_US * 1e-6f, the same expression as the firmware's TS_S, so the ratio
+#     TS_S / DRIVE_FF_TAU_REF_S is exactly 1.0f and the filter of the FFL-18 shaper passes its
+#     input (the firmware static_asserts the ratio).  It is therefore not an FF_SHAPER input.
+#   * DRIVE_FF_PROTO_TAU_REF_S keeps the 20 ms filter of the adc47c1 prototype shaper, which
+#     stays a compile-time build option that is never run (thesis D-612; the firmware macro
+#     DRIVE_FF_PROTOTYPE).  The prototype without its filter is a shaper that no model has run.
 #   * DRIVE_FF_LA_N (the look-ahead count, FF Table 3) is NOT emitted: it is a packet-layout
 #     constant of the command parser (WQ-052 Look-Ahead Command Packet).
 # Every value is emitted as the SHORTEST decimal that rounds to the intended float32, so the
@@ -1577,8 +1580,8 @@ FF_SHAPER = {
     "GAIN": (1.0, "-", "drive_feedforward_params gain.  TODO(calibrate)"),
     "V_EPS": (0.10, "m/s", "drive_feedforward_params v_eps: Coulomb sign ramp half-width"),
     "A_MAX": (2.0, "m/s^2", "drive_feedforward_params a_max: rate limit (FFL-18 applies it per frame)"),
-    "TAU_REF_S": (0.020, "s", "adc47c1 prototype reference filter; FFL-18: one controller period "
-                              "(FF Table 4 row 15293, applied by WQ-008)"),
+    "PROTO_TAU_REF_S": (0.020, "s", "adc47c1 prototype reference filter (build option DRIVE_FF_PROTOTYPE, "
+                                    "never run; thesis D-612)"),
     "T_SP_S": (0.020, "s", "drive_feedforward_params t_sp: setpoint frame period (Pi 50 Hz stream, thesis D-545)"),
     "CLK_GAIN": (0.03, "-", "phase clock: part of the phase error corrected per frame (thesis D-620)"),
     "CLK_CAP": (0.05, "-", "phase clock: largest rate correction (thesis D-620)"),
@@ -1602,8 +1605,8 @@ gate("FF constants: phase clock inside the model's admissible ranges "
      "(gain [0, 1], cap [0, 0.5], hold [1, 2])",
      0.0 <= FF_SHAPER["CLK_GAIN"][0] <= 1.0 and 0.0 <= FF_SHAPER["CLK_CAP"][0] <= 0.5
      and 1.0 <= FF_SHAPER["X_HOLD"][0] <= 2.0)
-gate("FF constants: reference filter at least one controller period",
-     FF_SHAPER["TAU_REF_S"][0] >= TS)
+gate("FF constants: prototype reference filter at least one controller period",
+     FF_SHAPER["PROTO_TAU_REF_S"][0] >= TS)
 
 
 def _emit_ff_block(f):
@@ -1619,14 +1622,23 @@ def _emit_ff_block(f):
 // the loop.  Used only when the firmware builds the feedforward (USE_DRIVE_FEEDFORWARD).
 // The feedforward current is  i_ff = GAIN*(M_EFF*a_ref + F_C*sat(v_ref/V_EPS) + B_EFF*v_ref)/K_F.
 // The phase-clock constants (T_SP_S, X_INC, CLK_GAIN, CLK_CAP, X_HOLD) are read by the
-// FFL-18 look-ahead shaper (WQ-008); DRIVE_FF_TAU_REF_S is the filter of the present shaper.
+// FFL-18 look-ahead shaper (WQ-008).  DRIVE_FF_TAU_REF_S is one controller period, so the
+// FFL-18 filter passes its input; DRIVE_FF_PROTO_TAU_REF_S is the 20 ms filter of the adc47c1
+// prototype shaper (build option DRIVE_FF_PROTOTYPE, never run).
 """)
     for name, (v, unit, src) in FF_PLANT.items():
         f.write(f"static constexpr float DRIVE_FF_{name} = {_f32_text(v)}f;   "
                 f"// {unit}  {src} (source value {v!r})\n")
-    for name in ("GAIN", "V_EPS", "A_MAX", "TAU_REF_S"):
+    for name in ("GAIN", "V_EPS", "A_MAX"):
         v, unit, src = FF_SHAPER[name]
         f.write(f"static constexpr float DRIVE_FF_{name} = {_f32_text(v)}f;   // {unit}  {src}\n")
+    # One controller period, as the same constant expression as the firmware's TS_S, so that
+    # TS_S / DRIVE_FF_TAU_REF_S == 1.0f exactly (FF Table 4 row 15293; WQ-008).
+    f.write("static constexpr float DRIVE_FF_TAU_REF_S = DRIVE_CTRL_TS_US * 1e-6f;   "
+            "// s  FFL-18 reference filter: one controller period, the filter passes its input "
+            "(FF Table 1 tau_ref = Ts; FF Table 4 row 15293)\n")
+    v, unit, src = FF_SHAPER["PROTO_TAU_REF_S"]
+    f.write(f"static constexpr float DRIVE_FF_PROTO_TAU_REF_S = {_f32_text(v)}f;   // {unit}  {src}\n")
     f.write(f"static constexpr int   DRIVE_FF_DELAY_MAX_TICKS = {FF_DELAY_MAX_TICKS};   "
             f"// ticks  cap of the feedback-reference delay: "
             f"{FF_DELAY_MAX_TICKS*TS*1e3:.0f} ms = Td_est at 0.125 m/s (N = 2)\n")

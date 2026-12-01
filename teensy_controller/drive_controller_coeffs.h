@@ -183,7 +183,9 @@ static const float DRIVE_CTRL_L[4][1] = {
 // the loop.  Used only when the firmware builds the feedforward (USE_DRIVE_FEEDFORWARD).
 // The feedforward current is  i_ff = GAIN*(M_EFF*a_ref + F_C*sat(v_ref/V_EPS) + B_EFF*v_ref)/K_F.
 // The phase-clock constants (T_SP_S, X_INC, CLK_GAIN, CLK_CAP, X_HOLD) are read by the
-// FFL-18 look-ahead shaper (WQ-008); DRIVE_FF_TAU_REF_S is the filter of the present shaper.
+// FFL-18 look-ahead shaper (WQ-008).  DRIVE_FF_TAU_REF_S is one controller period, so the
+// FFL-18 filter passes its input; DRIVE_FF_PROTO_TAU_REF_S is the 20 ms filter of the adc47c1
+// prototype shaper (build option DRIVE_FF_PROTOTYPE, never run).
 static constexpr float DRIVE_FF_K_F = 0.75378925f;   // N/A  plant_mimo.force_per_amp() = K_T*ETA_DT*PHI/R_TIRE.  TODO(calibrate): ETA_DT 0.85 inside (source value 0.7537892727272726)
 static constexpr float DRIVE_FF_M_EFF = 3.5487356f;   // kg  plant_mimo.M_EFF: 3.5 kg flywheel + 0.048736 kg reflected rotor (thesis VD-20, D-414; WQ-051).  TODO(calibrate): the rotor term is a stand-in (source value 3.54873559723)
 static constexpr float DRIVE_FF_F_C = 2.0f;   // N  plant_mimo.F_COULOMB.  TODO(calibrate): thermally variable, 1.75-2.19 N (source value 2.0)
@@ -191,7 +193,8 @@ static constexpr float DRIVE_FF_B_EFF = 0.534f;   // N*s/m  plant_mimo.B_EFF_NOM
 static constexpr float DRIVE_FF_GAIN = 1.0f;   // -  drive_feedforward_params gain.  TODO(calibrate)
 static constexpr float DRIVE_FF_V_EPS = 0.1f;   // m/s  drive_feedforward_params v_eps: Coulomb sign ramp half-width
 static constexpr float DRIVE_FF_A_MAX = 2.0f;   // m/s^2  drive_feedforward_params a_max: rate limit (FFL-18 applies it per frame)
-static constexpr float DRIVE_FF_TAU_REF_S = 0.02f;   // s  adc47c1 prototype reference filter; FFL-18: one controller period (FF Table 4 row 15293, applied by WQ-008)
+static constexpr float DRIVE_FF_TAU_REF_S = DRIVE_CTRL_TS_US * 1e-6f;   // s  FFL-18 reference filter: one controller period, the filter passes its input (FF Table 1 tau_ref = Ts; FF Table 4 row 15293)
+static constexpr float DRIVE_FF_PROTO_TAU_REF_S = 0.02f;   // s  adc47c1 prototype reference filter (build option DRIVE_FF_PROTOTYPE, never run; thesis D-612)
 static constexpr int   DRIVE_FF_DELAY_MAX_TICKS = 32;   // ticks  cap of the feedback-reference delay: 64 ms = Td_est at 0.125 m/s (N = 2)
 static constexpr float DRIVE_FF_T_SP_S = 0.02f;   // s  drive_feedforward_params t_sp: setpoint frame period (Pi 50 Hz stream, thesis D-545)
 static constexpr float DRIVE_FF_X_INC = DRIVE_CTRL_TS_US * 1e-6f / DRIVE_FF_T_SP_S;   // frames/tick  phase clock: nominal increment of x per controller tick (Ts/t_sp)
