@@ -2106,3 +2106,17 @@ To run one leg with the look-ahead on:
 To run the suite with the look-ahead forced on or off, add `--lookahead on` or `--lookahead off` to `tools\run_hil_suite.py`. The default `--lookahead scenario` passes no flag, so each leg uses its own `pi_lookahead` key (absent means off). The replay half is never passed the flag.
 
 `--lookahead on` is refused with `--pi-live`, because the real Pi owns the command link. In `--replay` mode it needs `--replay-commands`.
+
+### 8.5 The 22-byte command cadence (WQ-066)
+
+WQ-066 Pi Command Cadence Grid moved the 22-byte command stream onto the 20 ms deadline grid of the look-ahead stream. This block supersedes two earlier statements of Section 8: the sentence of Section 8.2 that the 22-byte stream keeps its historical cadence, and the statement of Section 8.1 that the stream with the option off is byte-identical to the stream before WQ-060.
+
+Both streams now follow one rule in `PiCommander.tick()`: each packet is due exactly one period (20 ms) after the previous one, and the grid re-anchors only after a whole period is missed. The packet content, the held-field rule and the mute and `comm-loss` behaviour are unchanged. Only the send instants moved.
+
+The effect on a leg is as follows:
+
+- Every leg that sends the 22-byte packet (each timeline and EMS leg with the look-ahead off) now sends 50.00 packets per second. Before WQ-066 it sent 48.6 to 48.7 packets per second.
+- A command reaches the board at a grid instant, so the command-arrival phase of a timeline entry (0 to 20 ms) has a different distribution from earlier campaigns. Latency figures measured from a `cmd_*` column edge include this phase (the `cmd_*` column notes in `tools/hil_plant_sim.py` and `tools/run_hil_suite.py`).
+- An EMS strategy is called on each due tick, so it is now evaluated 50 times per second.
+
+An offline host-plant run of `ems-drive-cycle` (look-ahead off, no board attached) measured 2900 packets over 57.98 s, that is 50.000 packets per second, with packet intervals from 19.1 to 20.8 ms. `tools/test_hil_lookahead.py` pins the re-captured 22-byte digest (500 packets over 0 to 12 s with a mute at 10 s; before WQ-066, 499 packets).
