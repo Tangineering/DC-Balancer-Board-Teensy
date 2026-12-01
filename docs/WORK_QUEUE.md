@@ -41,12 +41,11 @@ updated: 2026-12-01
 | WQ-002 | Minority Share Bench Gates | Run the fw v28 share ladder and the CAL-6 dropout sweep on the bench | P1 | M | blocked:owner-machine | — | bench |
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
-| WQ-068 | Feedforward Measurement Logging | Log and observe the fw v39 feedforward in Run, on the bench and on HIL | P1 | L | blocked:owner-machine | — | firmware |
 | WQ-071 | HIL Warm Reset Look-Ahead | Clear the look-ahead latch in hilWarmReset() so a 22-byte leg never runs FFL-18 | P1 | S | claimed:round-20261201-1 | — | firmware |
-| WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | WQ-068 | bench |
+| WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
-| WQ-003 | Feedforward HIL Legs | Run the HIL drive legs with the drive feedforward enabled | P1 | M | blocked:owner-machine | WQ-068 | hil |
+| WQ-003 | Feedforward HIL Legs | Run the HIL drive legs with the drive feedforward enabled | P1 | M | blocked:owner-machine | — | hil |
 | WQ-009 | Share Noise Bench Capture | Capture the 1 kHz share-noise BLG that settles the open noise questions | P2 | M | blocked:owner-machine | — | bench |
 | WQ-010 | Share Noise Firmware Actions | Implement the fw v37 noise-review firmware actions F1, F3, F4 and F7 | P2 | L | queued | WQ-009 | firmware |
 | WQ-011 | Telemetry Protocol V5 | Add fw_version, loop-rate and boxcar fields as telemetry protocol v5 | P2 | L | queued | — | firmware |
@@ -336,7 +335,7 @@ ruled that it defines the charger fields of BLG v10 (D-118 BLG Version 10 Conten
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** hil · **Env:** hil-rig
 - **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0m-1) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 2/8: D-119) · **Updated:** 2026-11-30 by orchestration session (D-141 HIL Campaign Goals Fw39: the hold no longer applies; this item runs as block B of WQ-062 Fw39 HIL Campaign, with the 33-byte frame send from WQ-060 HIL Look-Ahead Frame Send and the fw v39 expectations from WQ-061; the drive stimuli stay identical to fw v37 and the bench) · **Updated:** 2026-11-30 by orchestration session (WQ-008 archived: fw v39 runs FFL-18 only after a valid 33-byte frame (`--lookahead on`, WQ-060); a 22-byte HIL stream runs the fw v38 law, so the feedforward-off comparison can be the same image with `--lookahead off`) · **Updated:** 2026-11-30 by orchestration session (depends on WQ-068 Feedforward Measurement Logging, D-145) · **Updated:** 2026-12-01 by orchestration session (WQ-062 ran block B on fw v39 + WQ-068 with one image, FF off on 22-byte packets and FF on with `--lookahead on`: ems-drive-cycle, drive-ripple-meas, drive-ripple-force and ems-ftp75-smooth in `HIL Results/hil_report_20261130_235401` (FF off) and `hil_report_20261201_000559` (FF on); figures in `docs/HANDOFF_HIL_FW39_20261201.md` sections 4.1-4.3 and 4.9. Remaining: ems-y-b30-v1 and pi-silence with FF on, and the `docs/drive_ff_prototype.md` section 6 record)
-- **Depends on:** WQ-068 · **Blocks:** —
+- **Depends on:** — (WQ-068 archived) · **Blocks:** —
 
 **Context.** Commit `adc47c1` (merged in `68ca745`, 2026-11-23) added a 2-DOF drive reference feedforward on top of
 fw v38 behind `USE_DRIVE_FEEDFORWARD`, default OFF (`teensy_controller/teensy_controller.ino:4390`), so the default
@@ -1038,84 +1037,6 @@ outputs are committed; the cause is stated with the commit that introduced it.
 
 ---
 
-### WQ-068 Feedforward Measurement Logging — Log and observe the fw v39 feedforward in Run, on the bench and on HIL
-
-- **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** L · **Track:** firmware · **Env:** any
-- **Added:** 2026-11-30 by orchestration session (round-20261130-5; WQ-065 Fw39 Pending Check Wiring finding; D-145 Feedforward Measurement Revision) · **Updated:** 2026-11-30 by orchestration session (agent-verifiable half landed: commits d8e1005, 5e678cd, f6936ea, 2ba50b9, 2efc2e0, c429371, merged in c24e4ca; firmware 6290 / 732 / 6556 / 51, stdlib 2842, numpy 3636, Teensy HIL 0 warnings code 337112; flashed on the HIL Teensy 2026-11-30 with Ricky's approval. Owner-verifiable remaining: the `sd-log-ab-meas-ff` A/B result from the WQ-062 campaign, and a pulled card decoded and correlated with `tools/hil_sd_log.py`)
-- **Depends on:** — · **Blocks:** WQ-064, WQ-003
-
-**Context.** WQ-065 Fw39 Pending Check Wiring found that fw v39 cannot measure its own feedforward (`docs/HIL_SCENARIOS.md`
-section 12.8): `logSampleTick()` has one call site, inside `doState98()` (`teensy_controller/teensy_controller.ino`, the
-call near line 10225); a manual `K 1` log exists only in State 98; `driveFfPathSelected()` requires `mainState != 98`
-(near line 13989); and the 18-byte HIL observation frame (`hilPackOutputFrame()`, near line 5099; `HIL_OUTPUT_SIZE` 18)
-carries none of the WQ-055 / FFL-18 fields. So no BLG v10 log can contain an FFL-18 run, the D-623 phase-error criterion of
-WQ-064 Feedforward Bench Verification cannot pass on the bench, and the HIL checks `fw39_drive_tick_wq055`,
-`fw39_ff_phase_error` and `fw39_lookahead_rx_rate` (`tools/run_hil_suite.py`, `_FW39_PENDING_*`) stay PENDING. Ricky
-(chat 2026-11-30, D-145): "We need to run feedforward, that's part of the purpose of testing", and add SD-card logging to
-the HIL runs, selectable per scenario, with log names that correlate both ways with the HIL runs, plus a with/without
-logging comparison that quantifies whether SD logging slows the main loop. The HIL campaign (WQ-062) is paused for this.
-
-**Scope.** One fw v39 revision (`FW_VERSION` stays 39, D-131; revision block in ledger row 39 and the `.ino` changelog)
-plus the HIL tooling that uses it. OBSERVATION ONLY: no control law, drive tick, FFL-18, setpoint, command handling,
-sequencing or fault logic changes; with logging off and the frame decoded, every existing leg's stimulus and command
-stream is unchanged.
-- **Run log (firmware).** A log that is opened OUTSIDE State 2 and samples through Idle, Run and Finish, so a Pi-driven
-  (or simulator-driven) Run with FFL-18 is recorded in BLG v10 (record layout unchanged, 172 B). Two arming routes into
-  one mechanism:
-  - bench: a USB Serial command in State 1 (Idle) arms and disarms it (pick an unused key; document it in PLAN.md section 9
-    and the State-1 help text);
-  - HIL (`HIL_SIM` only): a new small UDP HIL control frame on the HIL port with its own sync byte and length (distinct from
-    the 40-byte injection frame and the 22/33-byte Pi packets), accepted only from the locked HIL host, carrying an
-    arm/close command and a 32-bit run tag.
-  - The open (directory scan, `preAllocate()`, header) and the close (`truncate()`, `close()`) are blocking card I/O: allow
-    them only outside State 2 (open in State 0/1; close after Run exit, or in State 99 only once `state99Phase == 3`, the
-    existing rule), never inside a drive. Measure or bound the open stall, and make sure a stall in State 1 under `HIL_SIM`
-    cannot latch `ERR_HIL_STALE` or trip the injection hold/zero path; if it can, say how the design prevents it.
-  - Sampling: call `logSampleTick()` from the loop while a Run log is active (same 1000 us gate and one-record-per-loop
-    rule); keep exactly one sampling call per loop pass, and leave the State-98 profile logging behaviour unchanged.
-  - Names and correlation: a new run-type prefix for each route (for example `RL` bench, `HL` HIL) through
-    `logNextFileName()`; the HIL run tag goes into header bytes 28-31 (the only reserved header region, zero today);
-    `tools/decode_benchlog.py` reports the prefix and the run tag. Decide whether this needs a `LOG_FORMAT_VERSION` change
-    (BLG v11 is reserved for WQ-043's BQ25798 fields) and record the reasoning.
-- **Observation frame (firmware + `tools/hil_plant_sim.py`).** Append fields to the HIL observation frame (new length;
-  checksum span length-derived as today; the simulator keeps accepting 16/17/18 for old firmware and learns the new one in
-  `HIL_OUTPUT_SIZES` / `_OBS_LENGTHS_SEEN`) so a leg can score the three PENDING checks and the logging A/B without a card:
-  at least the WQ-055 loop-period last and max (a frame-local max, not the BLG take), `drive_tick_seq` and
-  `drive_tick_last_us`, the FFL-18 phase error and the look-ahead frame index in use, a board-side count of accepted
-  33-byte look-ahead frames, and the Run-log state (armed / active / error, records written or dropped, and the open file's
-  index so the host learns the file name). Update the frame tables in `docs/HIL_MODE.md` and the decoder; existing fields
-  keep their offsets.
-- **HIL tooling.** In `tools/run_hil_suite.py` and `tools/hil_plant_sim.py`:
-  - score `fw39_drive_tick_wq055`, `fw39_ff_phase_error` (D-623: within +/- 0.5 frame at every new frame) and
-    `fw39_lookahead_rx_rate` from the new frame fields, keeping PENDING when the board sends an 18-byte frame; re-pin the
-    WQ-065 tests in `tools/test_hil_fw39.py` that assert the single State-98 call site (D-136);
-  - an opt-in SD-logging option, per leg and for a whole run (for example `--sd-log` and a per-scenario key), that arms the
-    Run log before Run entry and closes it after Run exit; the run tag is derived from the report folder and leg name; the
-    run sidecar records the tag and the BLG file name, and a small helper maps a BLG (by its header tag) back to its report
-    folder and leg, and a report leg to its BLG;
-  - a logging A/B pair: one FF-on drive leg (for example `drive-ripple-meas-ff`) run with and without SD logging, scored on
-    the loop-period and drive-tick statistics from the frame (mean, max, drive-tick mean period), reporting the difference;
-    add it to the `fw39` plan.
-- Docs: `docs/HIL_USER_MANUAL.md` (operator procedure: card in, option, card pull, decode, correlation), `docs/HIL_MODE.md`,
-  `docs/HIL_SCENARIOS.md` section 12, PLAN.md (the new USB key and the control frame), the WQ-064 bench procedure note.
-- Out of scope: the Pi telemetry and command protocols (unchanged); BLG v11 (WQ-043); fetching files from the card over a
-  link (the card is pulled by hand); running the campaign (WQ-062).
-
-**Acceptance.**
-- Agent-verifiable: all four firmware test targets pass with new tests for the Run log (arming routes, open/close only
-  outside State 2, one sample per loop, fault close rule, header tag, names), the control frame (host lock, bad length /
-  checksum / foreign host rejected), and the extended frame (offsets, checksum); the Teensy 4.1 compile of both
-  configurations has 0 warnings; with logging off, a test shows an existing leg's command stream and the first 17 frame
-  bytes are unchanged; the three fw39 checks score from a synthetic new-length frame and stay PENDING on an 18-byte frame;
-  both Python suite sets pass.
-- Owner-verifiable: on the HIL rig, the logging A/B pair runs and reports the loop-period difference; a pulled card
-  decodes and correlates both ways with its report folder.
-
-**Verification.** Firmware tests (four targets), Teensy compile (both configurations), both Python suite sets, an offline
-host-plant run of one leg with `--sd-log` against a fake board; record the frame length, the new key, and the counts.
-
----
-
 ### WQ-071 HIL Warm Reset Look-Ahead — Clear the look-ahead latch in hilWarmReset() so a 22-byte leg never runs FFL-18
 
 - **Status:** claimed:round-20261201-1 · **Priority:** P1 · **Size:** S · **Track:** firmware · **Env:** any
@@ -1154,7 +1075,7 @@ by a 22-byte leg shows `ff_bits` bit0 clear on the second leg.
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** bench · **Env:** bench
 - **Added:** 2026-11-30 by orchestration session (round-20261130-2, WQ-008 Drive Feedforward Firmware follow-up) · **Updated:** 2026-11-30 by orchestration session (depends on WQ-068 Feedforward Measurement Logging, D-145)
-- **Depends on:** WQ-068 · **Blocks:** —
+- **Depends on:** — (WQ-068 archived) · **Blocks:** —
 
 **Context.** WQ-008 Drive Feedforward Firmware shipped FFL-18 as fw v39 (PENDING FLASH); its owner-verifiable half moves
 here. FFL-18 runs only on a Pi link that has sent a valid 33-byte look-ahead frame (`driveFfLa_laSeen`) and outside State
@@ -1187,7 +1108,7 @@ hold; the ripple and ramp criteria of section 6.6 are recorded against the FF-of
 Ideas noted but not yet turned into items (an exploratory session may
 promote one with `work-queue-add`):
 
-- **Partner CSV Subfolder Lookup** (2026-12-01, from WQ-072): `_partner_csv()` in `tools/run_hil_suite.py` looks for the SD-logging A/B partner in the same directory, but `hil_report_analysis` moves each CSV into `scenario_<leg>_hifi/`, so re-scoring an analysed report folder reports the A/B as not measured.
+- **Partner CSV Subfolder Lookup** (2026-12-01, from WQ-072 and WQ-068): `_partner_csv()` in `tools/run_hil_suite.py` looks for the SD-logging A/B partner in the same directory, but `hil_report_analysis` moves each CSV into `scenario_<leg>_hifi/`, so re-scoring an analysed report folder reports the A/B as not measured. The same depth limit hits `tools/hil_sd_log.py card --results "HIL Results"` (`iter_logged_legs()` globs two levels): both card files of WQ-068 reported NO MATCH until `--results` named each report folder.
 - **DP Replay Floor H-20** (2026-12-01, from WQ-062): re-derive the `ems-dp-replay` `signal_dp_fc_current_railed` 0.95 A floor from the H-20 DP table (the board reads 0.8820 A, identical to campaign II; the H-20 table commands a 0.625 rail).
 - **Phase-Aware Step Settle** (2026-12-01, from WQ-062): `drive-ripple-force-ff` `ripple_step_settle` FAILs because `predict_step()` starts the 1x force ripple at phase 0 (board fly_theta 2.735 rad at the step); make the prediction phase-aware or score a one-revolution-averaged settle (1.256 s).
 - **FTP75S Hash Exclusion** (2026-12-01, from WQ-062): add `FTP75S_` to `CONSTANTS_EXCLUDE_PREFIXES` in `tools/hil_plant_sim.py` so scenario-timing constants do not move `constants_hash` (moved 4749d0ab -> 4d175874 by WQ-067 with no model change).

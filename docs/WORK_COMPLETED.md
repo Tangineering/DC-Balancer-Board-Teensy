@@ -35,6 +35,26 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-068 Feedforward Measurement Logging — Log and observe the fw v39 feedforward in Run, on the bench and on HIL
+
+- **Closed:** 2026-12-01 · **Outcome:** done
+- **Executed by:** orchestrated-feature round (implementer on Opus, test writer on Sonnet, integrity reviewer on Opus, correctness reviewer on Sonnet, orchestrator final review on Opus); owner half by Ricky (HIL rig, card pull) and the orchestration session on Opus · **Round:** round-20261130-5
+- **Commits / PR:** d8e1005, 5e678cd, f6936ea, 2ba50b9, 2efc2e0, c429371, merged in c24e4ca; card logs committed under `logs/` with this archive
+
+**What was done.** fw v39 revision (D-145): a Run-state BLG v10 log armed in Idle (bench State-1 key `L` -> `RLnnnn.BLG`; HIL 8-byte control frame 0xB7 -> `HLnnnn.BLG` with the run tag in header bytes 28-31), with open and finish held out of States 2/3; a 65-byte HIL observation frame (bytes 0-16 unchanged) that scores `fw39_drive_tick_wq055`, `fw39_ff_phase_error` and `fw39_lookahead_rx_rate`; per-leg `--sd-log` in `tools/hil_plant_sim.py` / `tools/run_hil_suite.py`, the A/B pair `drive-ripple-meas-ff` / `sd-log-ab-meas-ff`, and `tools/hil_sd_log.py` to correlate card files with report legs. The owner half: the A/B pair ran in WQ-062 Fw39 HIL Campaign, and the pulled HIL card (HL0001.BLG, HL0002.BLG) was decoded and correlated both ways.
+
+**Why.** WQ-065 Fw39 Pending Check Wiring found that fw v39 could not log or observe its own feedforward in Run, so the three fw39 HIL checks stayed PENDING and the D-623 bench criterion of WQ-064 could not pass.
+
+**Deviations.** None in the firmware or the tools. Card correlation note: `tools/hil_sd_log.py card --results "HIL Results"` reports NO MATCH for both files, because the sidecars sit three levels deep after `hil_report_analysis` moves each CSV into `scenario_<leg>_hifi/`; pointing `--results` at each report folder matches both. Recorded in the parking-lot entry Partner CSV Subfolder Lookup.
+
+**Verification.** Agent half: firmware 6290 / 732 / 6556 / 51, stdlib 2842, numpy 3636, Teensy HIL compile 0 warnings (code 337112); flashed on the HIL Teensy 2026-11-30 with Ricky's approval. A/B (WQ-062, scored with the WQ-072 unwrap): drive tick 2000.0 us in both legs; loop mean 2.973 -> 3.308 us per pass (+0.335 us); loop max 97 -> 99 us; rlog open 32-35 ms, close 33 ms. Card (2026-12-01, `tools/decode_benchlog.py`): HL0001.BLG, fw 39, BLG v10, tag 0x3B47B3DA -> `hil_report_20261130_225118` leg `steady` (sidecar blg_name HL0001.BLG), 9340 records, dropped 0, close_reason disarm; HL0002.BLG, tag 0x228B902E -> `hil_report_20261201_000559` leg `sd-log-ab-meas-ff` (sidecar blg_name HL0002.BLG, records 63780 = card 63780), dropped 0, close_reason disarm. Both files carry the HIL_SIM flag bit. The 1000 us logger gate (the same `rateLimitDue()` gate as the share loop) realized a mean record interval of 1000.99 us (HL0001) and 1001.19 us (HL0002), that is 999.0 / 998.8 Hz.
+
+**Follow-ups.** The `card` search depth joins the parking-lot entry Partner CSV Subfolder Lookup. WQ-064 Feedforward Bench Verification and WQ-003 Feedforward HIL Legs no longer wait on this item.
+
+---
+
+---
+
 ### WQ-070 Look-Ahead Grid Sampling — Sample the HIL look-ahead profile on the 20 ms grid and scope the phase-error check
 
 - **Closed:** 2026-12-01 · **Outcome:** done-with-deviations
