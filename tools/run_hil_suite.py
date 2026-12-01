@@ -824,7 +824,11 @@ _BLEED_ERA_PROVISIONAL = (
 #                   which is the control that identifies the mechanism.
 #                   ⚠️ REPORT BOTH CHANNELS. They have not been equal since the
 #                   asymmetry era; a single "A/ch" figure compares across eras.
-#   soc-depletion   UV_BATT latch at 273.593513 s (asymmetry era 270.976079;
+#   soc-depletion   [PRE-WQ-069 STIMULUS: --soc0 0.20 under the fw v5 6.2 V floor;
+#                   WQ-069 moved the leg to --soc0 0.82 / 300 s under the fw v30
+#                   7.4 V armed floor, predicted latch 239.34 s - see
+#                   SOC_DEPLETION_SOC0. The figures below are that era's.]
+#                   UV_BATT latch at 273.593513 s (asymmetry era 270.976079;
 #                   +2.6174 s against a PREDICTED +1.5 s, i.e. the latch-shift
 #                   model is ~70 % optimistic). Teardown BT_BUS i_cut 2.350718 A.
 #   share-staircase FC high step 0.9008 A / redistribution 0.5981 A (asymmetry
@@ -1647,8 +1651,9 @@ _FW28_ERA_PROVISIONAL = (
 #                 FAULT_HIL_LINK ALIASES FAULT_PI_TIMEOUT (0x0010).
 #   soc-depletion SCENARIOS description (hil_plant_sim.py): V_batt walks down the
 #                 OCV curve toward LIMIT_V_BATT_MIN — "the honest UV_BATT path".
-#                 Whether it ARRIVES inside the run depends on --soc0/--capacity-ah,
-#                 so this one is "allowed", not "required" (see ALLOWED below).
+#                 WQ-069 (2026-11-30): the suite's --soc0 / --duration override
+#                 now makes it ARRIVE inside the run, so UV_BATT is REQUIRED
+#                 (see the entry and SOC_DEPLETION_SOC0 below).
 # Everything else is expected fault-free; a fault there is a finding.
 # ─────────────────────────────────────────────────────────────────────────────
 #
@@ -1729,6 +1734,54 @@ _FW28_ERA_PROVISIONAL = (
 #   the SEPARATE Pi watchdog (checkPiWatchdog(), .ino:4817-4826).  So a real Pi's
 #   command traffic does NOT keep the HIL link alive: when this simulator stops
 #   injecting for 1 s, ERR_HIL_STALE latches exactly as it does without a Pi.
+
+# ── WQ-069 Pack Floor HIL Legs (2026-11-30): the two pack-floor run arguments ──
+# SUITE-SIDE on purpose: they are RUN ARGUMENTS (the --soc0 class), and keeping
+# them out of hil_plant_sim leaves `constants_hash` unmoved.
+#
+# THE FIRMWARE RULE THEY ARE DESIGNED AGAINST (fw v30, .ino FAULT_UV_BATT block in
+# detectFaults(), !BENCH_TEST builds, i.e. the HIL build): the dwell ARMS on any
+# tick with bringupActive false, BT_BUS_ENABLE and BT_REG_ENABLE both HIGH and
+# V_batt >= V_BATT_ARM_THRESH 7.8 V (no State gate - Idle arms as well as Run);
+# armed, every tick with V_batt < LIMIT_V_BATT_MIN 7.4 V adds dt to the dwell,
+# every tick at or above it leaks 0.05 dt (UV_BUS_DWELL_LEAK), and the dwell
+# latches FAULT_UV_BATT / ERR_UV_BATT at UV_BATT_DWELL_LATCH_MS 1000 ms. Every
+# disarm (bring-up, or the BT pair opening) dumps the dwell.
+#
+# THE PLANT (tools/hil_electrical.py BatterySource, TODO(calibrate) there):
+# V_T = OCV(soc) - I (Rs + V1), Rs = 2 x 0.040 ohm above soc 0.15, R1 0.020 ohm
+# (tau 4 s), 5 Ah. Both legs run BT-only after the share rail, and the hi-fi BT
+# boost then draws a CONSTANT pack-terminal power for a constant bus load.
+#
+# HOW THE NUMBERS WERE DERIVED (offline, no board): the Block A board run's own
+# recorded actuator words (hil_report_20261130_223358, fw v39 c24e4ca) were
+# replayed into a fresh Plant + ElectricalSim (short trace, droop design,
+# asymmetry measured = the campaign config) at the new soc0. At the Block A soc0
+# the replay reproduces the board's V_batt column to 4 decimals on both legs, and
+# a firmware-dwell emulation on it reproduces handoff-sag's latch at 22.706 s
+# (crossing 21.706 s) exactly. Pack power under the soc-depletion load is
+# 38.85 W at soc 0.19, 0.85 and 0.90 alike.
+#
+# soc-depletion at --soc0 0.82 (OCV 8.008 V):
+#   Idle V_batt ~7.99 V -> ARMS on the first BT-routed post-bring-up tick
+#     (~0.62 s), 0.19 V above V_BATT_ARM_THRESH;
+#   load ramp t = 10-13 s -> loaded V_batt 7.523 V at 16 s, 7.499 V at 20 s
+#     (0.10-0.12 V above the floor, so the ramp itself cannot latch);
+#   V_batt then walks down at ~0.45 mV/s (pack 5.18-5.25 A) and CROSSES 7.4 V at
+#     238.34 s; the dwell LATCHES at 239.34 s with soc 0.7536, minimum V_batt
+#     7.399 V at the latch. SoC fall at the latch 0.066 = 1.32x the 0.05 floor.
+#   Uncertainty budget: the plant is deterministic given the board's actuator
+#   words, so the residual is the pack power. +/-1 % of pack power moves the
+#   latch -/+17.5 s (+/-2 %: 205.1-274.9 s), and soc0 +/-0.01 moves it +/-35 s.
+#   300 s = the predicted latch + 61 s, which covers -3.5 % of pack power.
+SOC_DEPLETION_SOC0 = "0.82"
+SOC_DEPLETION_DURATION_S = 300.0
+# handoff-sag at --soc0 0.90 (OCV 8.120 V): before the step 7.964 V; after the
+# t = 20 s +1.5 A step the pack carries 4.86 A and V_batt falls to 7.655 V at the
+# 24 s run end (0.255 V above the 7.4 V floor), settling toward 7.631 V (0.231 V
+# above it) as the RC pair completes. At the default soc0 0.70 the same replay
+# crosses 7.4 V at 21.706 s and latches UV_BATT at 22.706 s, as the board did.
+HANDOFF_SAG_SOC0 = "0.90"
 
 FAULT_EXPECTATIONS = {
     "sag": {
@@ -2347,58 +2400,54 @@ FAULT_EXPECTATIONS = {
         # 0x0400 is FAULT_OV_CHG.
         "source": "hil_plant_sim.py SCENARIOS['soc-depletion'] — 'V_batt walks "
                   "DOWN the OCV curve toward LIMIT_V_BATT_MIN, the honest UV_BATT "
-                  "path'. Whether it ARRIVES inside the run depends on "
-                  "--soc0/--capacity-ah, so UV_BATT is ALLOWED, not required; no "
-                  "fault at all is a PASS and the endurance value stands.",
+                  "path' + the fw v30 armed leaky dwell (LIMIT_V_BATT_MIN 7.4 V, "
+                  "V_BATT_ARM_THRESH 7.8 V, UV_BATT_DWELL_LATCH_MS 1000 ms, "
+                  "docs/fw30_fc_purge_uv.md section 7). WQ-069: at --soc0 "
+                  "%s the dwell arms in Idle and the offline replay of the "
+                  "Block A board's actuator words predicts the crossing at "
+                  "238.34 s and the latch at 239.34 s (run %g s)"
+                  % (SOC_DEPLETION_SOC0, SOC_DEPLETION_DURATION_S),
+        # WQ-069 (2026-11-30): UV_BATT is now REQUIRED. Under the fw v30 floor
+        # the old --soc0 0.20 start (OCV 7.40 V) sat BELOW the 7.8 V arm
+        # threshold, so the dwell never armed: Block A
+        # (hil_report_20261130_223358) walked V_batt to 5.43 V with no latch and
+        # passed on the SoC arm alone. The latch is the thesis W7 reading
+        # (docs/hil_campaign_plan_fw39.md section 4.5), so it is the proof now.
+        # `not_before_s` = 13.0, the end of the load ramp: a latch before it
+        # is a load-step sag, not depletion (the predicted loaded margin at
+        # 16 s is +0.12 V, so the ramp does not latch on a correct board).
+        "require": FAULT_UV_BATT,
+        "not_before_s": 13.0,
         "allow_only": FAULT_UV_BATT | FAULT_ERROR,
         # The load ramp finishes at t = 13 (apply_scenario: 3 s ramp from t = 10);
         # anything before that is a transient, not depletion.
         "survive_to": {"t": 13.0, "states": {2, 3}},
-        # M2: the objective is DEPLETION, and "no fault" is satisfied by a run that
-        # never drew anything, so a positive trace assertion is required.
+        # M2: the objective is DEPLETION, so a positive trace assertion stays.
         #
-        # A1 — REWRITTEN 2026-08-30 (campaign 20260830_214819, HIL_FINDINGS
-        # 'soc-depletion').  The old single-arm 0.05 threshold was PHYSICALLY
-        # UNREACHABLE at --soc0 0.15, and its budget comment was wrong twice:
-        #   * It used the 2.2 A BUS-side load as the coulomb current.  The pack
-        #     sits behind the boost, which steps 6.46 -> 14.37 V, so the PACK-SIDE
-        #     current is ~2.8x larger.  F4 (2026-08-31): it is a RANGE, not the
-        #     single 6.19 A point once quoted here — measured 5.72-6.45 A, mean
-        #     6.03 A (round-1 campaign 20260831_000518). It RISES as the pack
-        #     drains: the bus load is constant POWER, so a falling V_batt must be
-        #     met with more pack current for the same delivered watts.
-        #   * It assumed ~870 s of load.  The UV_BATT latch is a STATE condition,
-        #     not a time one: OCV(soc) - I*(Rs(soc)+R1) = 6.2 V solves at
-        #     soc_latch ~= 0.1130, so the run ENDS there.  From soc0 0.15 the
-        #     maximum possible fall is 0.15 - 0.113 = 0.0370 — below the 0.05
-        #     threshold no matter how long the run is.
-        # At the corrected --soc0 0.20 (see the plan builder) the ceiling is
-        # 0.20 - 0.113 = 0.087, i.e. 1.74x the 0.05 threshold, and the latch is
-        # expected at ~13 + 0.087*18000/6.03 ~= 273 s on the measured mean pack
-        # current.  MEASURED 270.704 s (round-1 campaign 20260831_000518; the
-        # ASYMMETRY-ERA reading is 270.976 s, +0.10 %; the BLEED-ERA reading is
-        # 273.593513 s, campaign 20260902_220604, +2.6174 s against a predicted
-        # +1.5 s — the latch-shift model is ~70 % optimistic) — 0.8 %
-        # under the mean-based estimate, and 1.7 % over the older 6.19 A point
-        # estimate's ~266 s.  Both estimates are close enough that the 400 s
-        # duration is comfortable either way.
+        # WQ-069: CONJUNCTIVE AGAIN, which the pre-fw-v30 table could not be.
+        # The A1 disjunction (2026-08-30) existed because the two proofs
+        # foreclosed each other at --soc0 0.20 under the 6.2 V floor: the latch
+        # at soc ~0.113 capped the fall at 0.087. At --soc0 0.82 under the
+        # 7.4 V floor the latch lands at soc 0.7536, a fall of 0.066 = 1.32x
+        # the 0.05 floor, so BOTH are reachable in one run. Requiring both is
+        # also what orders them: State 99 opens the BT pair and stops the
+        # coulomb count, so a latch early enough to be a sag would leave the
+        # fall short of 0.05 (0.05 of 5 Ah is ~173 s of the 5.2 A pack draw).
+        # The +/-2 % pack-power budget (latch 205-275 s) keeps the fall in
+        # 0.057-0.075.
         #
-        # DISJUNCTIVE because the two proofs FORECLOSE EACH OTHER: a UV_BATT latch
-        # ends the run and caps the observable fall, while a run that never latches
-        # is the one that can accumulate the fall.  A UV_BATT latch after the ramp
-        # transient is the STRONGER evidence of depletion — the pack demonstrably
-        # walked all the way to its UV floor — so either satisfies the objective.
-        # `after_t` = survive_to.t = 13.0 s, the end of the load ramp; a latch
-        # before that would be a transient, not depletion.
+        # SUPERSEDED HISTORY (kept for the record): the 2026-08-30 A1
+        # derivation used --soc0 0.20 / 400 s and a 6.2 V floor (soc_latch
+        # ~0.113, latch measured 270.704 s in campaign 20260831_000518, the
+        # asymmetry era 270.976 s, the bleed era 273.593513 s in campaign
+        # 20260902_220604); the pack-side current there was 5.72-6.45 A
+        # because the pack sat at ~6.8 V.
         "signals_require": [
-            {"name": "soc_depleted",
-             "label": "the pack demonstrably depleted under the endurance load",
-             "any_of": [
-                 {"column": "soc", "strictly_decreases_by": 0.05,
-                  "label": "SoC fell >= 0.05"},
-                 {"fault_latch_bit": FAULT_UV_BATT, "after_t": 13.0,
-                  "label": "UV_BATT latched after the load ramp"},
-             ]},
+            {"name": "soc_depleted", "column": "soc",
+             "strictly_decreases_by": 0.05,
+             "label": "the pack demonstrably depleted under the endurance load "
+                      "(SoC fell >= 0.05 before the UV_BATT latch stopped the "
+                      "draw; predicted 0.066 at the latch)"},
         ],
     },
     "ems-soc-band": {
@@ -3136,6 +3185,17 @@ FAULT_EXPECTATIONS = {
         ],
     },
     "handoff-sag": {
+        # WQ-069 (2026-11-30): THE PACK FLOOR IS KEPT OUT OF THIS LEG BY ITS
+        # START SoC, NOT BY ITS EXPECTATION. Block A (hil_report_20261130_223358)
+        # FAILed `fault_allow_only` on a UV_BATT latch at 22.706 s: at the
+        # default --soc0 0.70 (OCV 7.857 V) the +1.5 A step put ~5.0 A on the
+        # pack and V_batt settled 43 mV under the fw v30 7.4 V floor, so the
+        # armed dwell latched after 1000 ms. build_plan() now passes
+        # --soc0 HANDOFF_SAG_SOC0 (0.90): offline replay of the board's actuator
+        # words gives V_batt 7.655 V at the 24 s run end (+0.255 V over the
+        # floor), settling toward 7.631 V (+0.231 V). UV_BATT is deliberately
+        # NOT added to allow_only: a UV_BATT latch here would mean the stimulus
+        # left its design point, which is a finding.
         # F2 (kept): this is a live simulation of the TP0178/TP0201 class, whose
         # RECORDED margin above LIMIT_V_BUS_MIN was only 0.15-0.185 V with a ~10 ms
         # dwell (half the 20 ms latch window) — see hil_replay_suite.py's TP0178/
@@ -9391,7 +9451,9 @@ FAULT_EXPECTATIONS["fw26-clamp-cruise"] = {
 # fuel-cell current and the law moves only the RATIO that delivers it); every
 # mdac column did, by up to +4.5 % on the code. See
 # docs/modeling/governor_split_law_20260903.md.
-# Per region, over the settled window (region start + 2.5 s to region end):
+# Per region, over the settled window (region start + _FW26_SWEEP_SETTLE_S, 2.5 s
+# when walked and 4.0 s since WQ-069, to region end; the walk holds a constant
+# total, so its figures do not depend on the inset):
 #
 #   reg   v    sp    I_tot    I_fc    I_batt   duty   mdac_fc  mdac_bt  clamp?
 #    1   0.0  0.84   1.200   1.0080   0.1920  0.000     4824     7846   no
@@ -9484,7 +9546,26 @@ FAULT_EXPECTATIONS["fw26-clamp-cruise"] = {
 # window while the drive loop was still saturated, so the first ~190 ms of the
 # "settled" window carried a moving total and a moving clamp boundary. 2.5 s
 # clears the rail by 0.81 s.
-_FW26_SWEEP_SETTLE_S = 2.5
+# RE-PINNED 2.5 -> 4.0 s (WQ-069, 2026-11-30, a D-136 re-pin; the 10 % band and
+# the 5804 pin are unchanged). The 2.5 s figure was derived from the RAIL time
+# alone, under the fw v26 drive law. Under the fw v37-v39 drive law the window
+# opens on the post-rail RECOVERY (motor 3.92 A against 4.78 A settled, speed
+# overshoot +5.5 %), and the droop words follow it: fw v39 Block A
+# (hil_report_20261130_223358) read region 2's mdac_bt at 5868 at 16.500 s
+# against the <= 5804 pin, decaying ~1 count/ms (76 ticks over), and region 2's
+# mdac_fc floor passed by only 27 codes (trough 5026 against >= 4999).
+# MEASURED on that CSV (stdlib streaming; settled = the [t0+4.5, t0+6) range):
+# the last sample more than 2 codes outside the settled range is at t0 + 3.683 s
+# (mdac_bt, region 2) and t0 + 3.687 s (region 9), and no other region is later
+# (regions 3 / 4 / 11 at 3.17-3.21 s, region 6 at 2.18 s, every standstill or
+# share-only region under 0.08 s). 4.0 s therefore opens every window 0.31 s
+# after the slowest region is within 2 codes of settled. At 4.0 s every region
+# check passes on that CSV, with region 2 at mdac_fc 5110-5111 (111 codes over
+# the floor) and mdac_bt 5625-5626 (178 codes under the pin); 3.0, 3.2 and 3.5 s
+# also pass, but open while region 2's mdac_bt is still 5-12 codes off settled.
+# COST: each scored window shrinks 3500 -> 2000 ticks (duty floor 2730 -> 1560),
+# still 2 s of 1 kHz samples per region.
+_FW26_SWEEP_SETTLE_S = 4.0
 # THE BRIDGE MUST BE UNSCORED (campaign E, 2026-09-03). Two boundaries carry a
 # bridging sub-region that holds the previous region's share for
 # FW26_CLAMP_SWEEP_BRIDGE_S after the velocity step, so a region window that
@@ -9496,8 +9577,8 @@ assert FW26_CLAMP_SWEEP_BRIDGE_S < _FW26_SWEEP_SETTLE_S, (
     "(%.3f s) opens each region's scored window"
     % (FW26_CLAMP_SWEEP_BRIDGE_S, _FW26_SWEEP_SETTLE_S))
 _FW26_SWEEP_SPAN_TICKS = int(1000.0 * (FW26_CLAMP_SWEEP_REGION_S
-                                       - _FW26_SWEEP_SETTLE_S))       # 3500
-_FW26_SWEEP_DUTY_TICKS = int(0.78 * _FW26_SWEEP_SPAN_TICKS)           # 2730
+                                       - _FW26_SWEEP_SETTLE_S))       # 2000
+_FW26_SWEEP_DUTY_TICKS = int(0.78 * _FW26_SWEEP_SPAN_TICKS)           # 1560
 # The cadence gate this entry's tick floors are derived from (M8). It was 4000
 # rows in a 72 s window, 5.6 % coverage, while the switch floors below assumed
 # 94 %; a half-cadence stream then failed a TOPOLOGY check instead of the
@@ -10635,7 +10716,8 @@ def assert_derived_source_shape(scenario, tag, spec):
 # mistake this half catches, at import, for free — EVERY time-valued field in the
 # table is covered, so a new field is the only way to reintroduce the gap.
 # NOTE the one deliberate divergence: soc-depletion's SCENARIOS duration_s (120 s)
-# is the STANDALONE default; the suite overrides it to 400 s in build_plan().  The
+# is the STANDALONE default; the suite overrides it to SOC_DEPLETION_DURATION_S
+# (300 s, WQ-069) in build_plan().  The
 # assert uses the smaller of the two, so it is conservative either way.
 def _expectation_time_bounds(entry):
     """(label, t) for every time-valued field in one FAULT_EXPECTATIONS entry.
@@ -11752,70 +11834,53 @@ def build_plan(args):
             if meta.get("vesc_cap_f") is not None and mode == "hifi":
                 argv += ["--vesc-cap-uf", "%g" % (meta["vesc_cap_f"] * 1e6)]
             if name == "soc-depletion":
-                # RE-DERIVED 2026-08-30 (campaign 20260830_214819, HIL_FINDINGS
-                # 'soc-depletion').  The previous derivation — --soc0 0.15 for
-                # 880 s, aiming at "~4.4 % SOC" — was wrong on both of its inputs,
-                # and the run it produced could not satisfy its own signal check:
+                # RE-DERIVED 2026-11-30 (WQ-069 Pack Floor HIL Legs; Block A of
+                # the fw v39 campaign, hil_report_20261130_223358). The fw v30
+                # battery floor (LIMIT_V_BATT_MIN 7.4 V on the ARMED leaky
+                # dwell, arm at V_BATT_ARM_THRESH 7.8 V) replaced the fw v5
+                # 6.2 V single-sample check this leg was derived against, and
+                # the old --soc0 0.20 start (OCV 7.40 V) sits below the arm
+                # threshold: the dwell never armed, V_batt fell to 5.43 V and
+                # no UV_BATT latched.
                 #
-                #  1. COULOMB CURRENT.  It used the 2.2 A SOC_ENDURANCE_LOAD_A
-                #     figure, which is a BUS-SIDE load.  The pack sits behind the
-                #     boost (6.46 -> 14.37 V), so the PACK-SIDE current that
-                #     actually depletes it is ~2.8x larger.
-                #     F4 (2026-08-31): that current is a RANGE, not a point —
-                #     measured 5.72-6.45 A, MEAN 6.03 A (round-1 campaign
-                #     20260831_000518), rising as the pack drains because the bus
-                #     load is constant POWER and a falling V_batt must be met with
-                #     more pack current. The estimate below therefore uses a mean,
-                #     which is why the predicted latch time is approximate.
-                #  2. WINDOW.  It assumed the load simply runs for ~870 s.  It does
-                #     not: the UV_BATT latch is a STATE condition —
-                #     OCV(soc) - I*(Rs(soc)+R1) = 6.2 V solves at soc_latch ~=
-                #     0.1130 — so the run is FORECLOSED there, at ~105.5 s from
-                #     soc0 0.15.  The remaining ~775 s were spent latched.
+                # --soc0 SOC_DEPLETION_SOC0 (0.82, OCV 8.008 V) arms the dwell
+                # in Idle with 0.19 V of margin, keeps the loaded pack 0.10-
+                # 0.12 V above the floor after the t = 10-13 s ramp, and walks it
+                # down to the floor at the predicted 238.34 s crossing / 239.34 s
+                # latch. --duration SOC_DEPLETION_DURATION_S (300 s) is the
+                # latch + 61 s, the uncertainty budget on pack power (each 1 %
+                # moves the latch ~17.5 s). The full derivation and the offline
+                # replay that produced it sit at SOC_DEPLETION_SOC0.
                 #
-                # Consequence: from soc0 0.15 the maximum observable fall is
-                # 0.15 - 0.113 = 0.0370, BELOW the 0.05 signal threshold, for any
-                # duration.  Corrected here and in FAULT_EXPECTATIONS together:
-                #   --soc0 0.20  -> ceiling 0.20 - 0.113 = 0.087 = 1.74x the
-                #                   threshold, and the run STARTS above the
-                #                   Rs(SOC) knee, so "walks down the OCV curve"
-                #                   is literally true for the early window.
-                #   --duration 400 -> estimated latch at
-                #                   13 + 0.087*18000/6.03 ~= 273 s (the 6.19 A
-                #                   point estimate gave ~266 s), plus ~127 s of
-                #                   margin and tail.  480 s CHEAPER than the old
-                #                   880 s, and the objective is now reachable.
-                #                   MEASURED 270.704 s (round-1 campaign
-                #                   20260831_000518), so the tail actually ran
-                #                   ~129 s — the uncertainty budget below was not
-                #                   needed this time, but see why it stays.
-                # The signal check is disjunctive (see FAULT_EXPECTATIONS): either
-                # the 0.05 fall OR a post-ramp UV_BATT latch proves the depletion.
+                # SOC_ENDURANCE_LOAD_A stays 2.2 A (review M4, BT margin) — only
+                # soc0 and the duration move, as in the 2026-08-30 re-derivation
+                # (--soc0 0.20 / 400 s, superseded here).
                 #
-                # SOC_ENDURANCE_LOAD_A stays 2.2 A (review M4, hardware-validated
-                # 21.19 % BT margin) — only soc0 and the duration move.
-                #
-                # THE ~3 s POST-EVENT TRIM RULE (2026-08-30) DELIBERATELY DOES NOT
-                # APPLY HERE. Every other scenario's last event is at a SCRIPTED
-                # time, so the tail can be cut to a few seconds with certainty.
-                # This one's last event — the UV_BATT latch — is at a MODELLED
-                # time: ~266 s, from an Rs(SOC) curve that is still
-                # `TODO(calibrate)` (hil_plant_sim BatterySource). The ~134 s of
-                # tail is not dead time, it is the uncertainty budget on that
-                # estimate; trimming it to ~269 s would turn any model error into
-                # a run that ends before its own objective. Re-derive this only
-                # once the OCV/Rs curve is measured.
-                dur = 400.0
+                # THE ~3 s POST-EVENT TRIM RULE (2026-08-30) STILL DOES NOT
+                # APPLY: the last event, the UV_BATT latch, is at a MODELLED
+                # time from an OCV/Rs curve that is `TODO(calibrate)`
+                # (hil_electrical BatterySource), so the tail is the uncertainty
+                # budget on that estimate, not dead time.
+                dur = SOC_DEPLETION_DURATION_S
                 argv = [
                     "--scenario", name,
                     "--electrical", mode,
                     "--duration", "%g" % dur,
-                    "--soc0", "0.20",
+                    "--soc0", SOC_DEPLETION_SOC0,
                     "--csv", os.path.join(args.out, csv_name),
                 ]
+            elif name == "handoff-sag":
+                # WQ-069 (2026-11-30): the THIRD --soc0 override. At the default
+                # 0.70 the +1.5 A step settles V_batt 43 mV under the fw v30
+                # 7.4 V pack floor and the armed dwell latches UV_BATT at
+                # 22.706 s (Block A). 0.90 keeps the leg 0.231-0.255 V above the
+                # floor (derivation at HANDOFF_SAG_SOC0). Appended, not rebuilt:
+                # the duration and every other argument are unchanged.
+                argv += ["--soc0", HANDOFF_SAG_SOC0]
             elif name == "charge-to-full":
                 # The SECOND --soc0 override, and the mirror image of the one
-                # above: soc-depletion starts LOW to reach a UV latch, this one
+                # above: soc-depletion starts just over the UV arm threshold to
+                # reach a UV latch (WQ-069; it started LOW before), this one
                 # starts NEXT TO FULL to reach the Ag105's Fully-Charged branch.
                 #
                 # WHY IT IS NECESSARY AT ALL.  The branch condition is
@@ -12832,7 +12897,9 @@ def analyze_scenario_csv(csv_path, grace_s=WARM_RESET_GRACE_S, survive_to_t=None
 # "the pack demonstrably walked down" — has two mutually-exclusive-in-practice
 # proofs: a large enough SoC fall, OR a UV_BATT latch, which is the stronger
 # evidence but FORECLOSES the fall by ending the run.  A single-arm spec had to
-# pick one and was unreachable either way.
+# pick one and was unreachable either way.  (WQ-069, 2026-11-30: under the fw v30
+# 7.4 V floor soc-depletion reaches BOTH and no longer uses any_of; the form stays
+# for any spec whose proofs foreclose each other.)
 #
 # Optional on any spec (including each arm): "t_window": (t0, t1) — restrict to
 # that SIM-time window (t1 may be None for "to the end"), and "label": human text

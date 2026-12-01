@@ -792,25 +792,47 @@ def test_judge_scenario_no_unexpected_fault_scenario_passes_when_clean():
     assert passed is True
 
 
-def test_judge_scenario_fault_allow_only_scenario_passes_with_or_without_the_allowed_bit():
-    """'soc-depletion' has no `require`, only `allow_only` (UV_BATT|ERROR) —
-    present or absent, the allow_only check passes as long as the survive_to
-    gate is also met and (M2) its signals_require ('soc' fell >= 0.05) is
-    satisfied, and no `expected_fault` check is even emitted (there is
-    nothing REQUIRED here)."""
-    assert "require" not in rhs.FAULT_EXPECTATIONS["soc-depletion"]
-    allow = rhs.FAULT_EXPECTATIONS["soc-depletion"]["allow_only"]
-    assert allow & rhs.FAULT_UV_BATT
+def test_judge_scenario_soc_depletion_requires_the_uv_batt_latch_after_the_ramp():
+    """WQ-069: 'soc-depletion' REQUIRES UV_BATT (it was allow-only while the
+    fw v30 7.4 V floor sat above the --soc0 0.20 start and the dwell never
+    armed). A clean run now FAILS `expected_fault`; a UV_BATT latch at the
+    predicted 239.34 s passes; a latch before the t = 13 s end of the load
+    ramp is a sag, not depletion, and fails."""
+    expect = rhs.FAULT_EXPECTATIONS["soc-depletion"]
+    assert expect["require"] == rhs.FAULT_UV_BATT
+    assert expect["not_before_s"] == pytest.approx(13.0)
+    assert expect["allow_only"] == rhs.FAULT_UV_BATT | rhs.FAULT_ERROR
     signals = _passing_signals("soc-depletion")
-    for bits in (0, rhs.FAULT_UV_BATT):
-        m = _metrics(fault_bits_seen=bits, final_fault_flags=bits,
+    latched = rhs.FAULT_UV_BATT | rhs.FAULT_ERROR
+    name = rhs.fault_names(rhs.FAULT_UV_BATT)
+
+    clean = _metrics(fault_bits_seen=0, final_fault_flags=0,
                      fault_bits_before_survive=0, state_at_survive=2)
-        passed, checks = rhs.judge_scenario("soc-depletion", m, _events(), _child(),
-                                            signals=signals)
-        fa = [c for c in checks if c["name"] == "fault_allow_only"][0]
-        assert fa["passed"] is True
-        assert not any(c["name"] == "expected_fault" for c in checks)
-        assert passed is True
+    passed, checks = rhs.judge_scenario("soc-depletion", clean, _events(),
+                                        _child(), signals=signals)
+    ef = [c for c in checks if c["name"] == "expected_fault"][0]
+    assert ef["passed"] is False
+    assert passed is False
+
+    on_time = _metrics(fault_bits_seen=latched, final_fault_flags=latched,
+                       fault_first_t={name: 239.34},
+                       fault_bits_before_survive=0, state_at_survive=2)
+    passed, checks = rhs.judge_scenario("soc-depletion", on_time, _events(),
+                                        _child(), signals=signals)
+    ef = [c for c in checks if c["name"] == "expected_fault"][0]
+    fa = [c for c in checks if c["name"] == "fault_allow_only"][0]
+    assert ef["passed"] is True and fa["passed"] is True
+    assert passed is True
+
+    early = _metrics(fault_bits_seen=latched, final_fault_flags=latched,
+                     fault_first_t={name: 12.5},
+                     fault_bits_before_survive=0, state_at_survive=2)
+    passed, checks = rhs.judge_scenario("soc-depletion", early, _events(),
+                                        _child(), signals=signals)
+    ef = [c for c in checks if c["name"] == "expected_fault"][0]
+    assert ef["passed"] is False
+    assert "BEFORE the stimulus" in ef["detail"]
+    assert passed is False
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -1681,7 +1703,7 @@ def test_fault_expectations_time_bounds_stay_under_scenario_duration_via_helper(
     this test must exercise the same helper the assert uses, or a bug in
     a field type this test doesn't hand-walk would go uncaught.
     soc-depletion is excepted from the strict SCENARIOS duration_s check: the
-    suite overrides its 120 s SCENARIOS entry to 400 s in build_plan(), and
+    suite overrides its 120 s SCENARIOS entry to 300 s (WQ-069) in build_plan(), and
     the import assert conservatively uses the smaller (SCENARIOS) value."""
     saw_any = False
     for name, expect in rhs.FAULT_EXPECTATIONS.items():
@@ -1710,16 +1732,15 @@ def test_expectation_time_bounds_charge_regen_two_t_window_upper_bounds():
     assert "not_before_s" not in by_key or by_key["not_before_s"] is None
 
 
-def test_expectation_time_bounds_soc_depletion_survive_to_and_any_of_after_t():
-    """soc-depletion's survive_to.t (13.0) and its any_of arm's after_t (also
-    13.0, the UV_BATT-latch arm) must BOTH be yielded, distinctly keyed."""
+def test_expectation_time_bounds_soc_depletion_survive_to_and_not_before():
+    """soc-depletion's survive_to.t (13.0) and, since WQ-069, its
+    not_before_s (13.0, the end of the load ramp, guarding the now-REQUIRED
+    UV_BATT latch) must both be yielded; the any_of after_t arm is gone."""
     entry = rhs.FAULT_EXPECTATIONS["soc-depletion"]
     bounds = dict(rhs._expectation_time_bounds(entry))
     assert bounds["survive_to.t"] == pytest.approx(13.0)
-    after_t_keys = [k for k in bounds if k.endswith(".after_t")]
-    assert len(after_t_keys) == 1
-    assert "any_of" in after_t_keys[0]
-    assert bounds[after_t_keys[0]] == pytest.approx(13.0)
+    assert bounds["not_before_s"] == pytest.approx(13.0)
+    assert not [k for k in bounds if k.endswith(".after_t")]
 
 
 def test_expectation_time_bounds_t_window_none_upper_bound_not_yielded():
@@ -5041,64 +5062,160 @@ def test_finding_exit_code_logic_is_inline_in_main_untestable_offline():
 
 
 # ─────────────────────────────────────────────────────────────────────────
-# 8. Re-pinned: soc-depletion plan special-case (duration 650, --soc0 0.15)
+# 8. Re-pinned: soc-depletion plan special-case (WQ-069: --soc0 0.82, 300 s)
+#    and the handoff-sag --soc0 0.90 override (WQ-069)
 # ─────────────────────────────────────────────────────────────────────────
 
-def test_soc_depletion_duration_and_soc0_repinned_to_400_and_0_20():
+def test_soc_depletion_duration_and_soc0_repinned_to_300_and_0_82():
     """soc-depletion's SCENARIOS entry itself still says duration_s=120 (see
     test_hil_plant_sim.py's SCENARIOS-registry tests) -- build_plan() special-
-    cases ONLY this one scenario name and overrides both the duration and adds
-    --soc0. RE-DERIVED AGAIN (campaign 20260830_214819, HIL_FINDINGS
-    'soc-depletion', 2026-08-30, superseding the 880 s / 0.15 M4 derivation):
-    the coulomb current that actually depletes the pack is PACK-SIDE (~6.19 A,
-    behind the boost), not the 2.2 A BUS-side SOC_ENDURANCE_LOAD_A, and the
-    UV_BATT latch is a STATE condition (soc_latch ~= 0.1130) that FORECLOSES
-    the run, not a time budget -- so the old --soc0 0.15 could only ever fall
-    0.037, below the 0.05 signal threshold, no matter how long the run ran.
-    Corrected together: --soc0 0.20 (ceiling 0.20 - 0.113 = 0.087, 1.74x the
-    threshold) and --duration 400 (estimated latch at ~266 s + margin, 480 s
-    CHEAPER than the old 880 s). The signal check is now disjunctive (see
-    FAULT_EXPECTATIONS/test_soc_depletion_signal_spec_is_disjunctive): either
-    the 0.05 SoC fall or a post-ramp UV_BATT latch proves depletion."""
+    cases this scenario and overrides both the duration and --soc0.
+    RE-DERIVED (WQ-069, 2026-11-30, D-136 re-pin): under the fw v30 pack floor
+    (LIMIT_V_BATT_MIN 7.4 V on the armed leaky dwell, arm at V_BATT_ARM_THRESH
+    7.8 V) the old --soc0 0.20 start (OCV 7.40 V) never armed the dwell, so
+    Block A walked V_batt to 5.43 V with no latch. --soc0 0.82 (OCV 8.008 V)
+    arms in Idle and the offline replay of the Block A actuator words predicts
+    the latch at 239.34 s; 300 s is that + 61 s of pack-power budget."""
+    assert rhs.SOC_DEPLETION_SOC0 == "0.82"
+    assert rhs.SOC_DEPLETION_DURATION_S == pytest.approx(300.0)
     plan = rhs.build_plan(_args(only=["soc-depletion"]))
     assert len(plan) == 1
     item = plan[0]
-    assert item["duration_s"] == pytest.approx(400.0)
-    assert item["timeout_s"] == pytest.approx(400.0 + rhs.TIMEOUT_GRACE_S)
+    assert item["duration_s"] == pytest.approx(300.0)
+    assert item["timeout_s"] == pytest.approx(300.0 + rhs.TIMEOUT_GRACE_S)
     argv = item["argv"]
     assert "--duration" in argv
-    assert argv[argv.index("--duration") + 1] == "400"
+    assert argv[argv.index("--duration") + 1] == "300"
     assert "--soc0" in argv
-    assert argv[argv.index("--soc0") + 1] == "0.20"
+    assert argv[argv.index("--soc0") + 1] == "0.82"
     # SCENARIOS itself is untouched -- this is purely a build_plan() override.
     assert SCENARIOS["soc-depletion"]["duration_s"] == pytest.approx(120.0)
 
 
-def test_soc_depletion_signal_spec_is_disjunctive_any_of_two_arms():
-    """A1: the soc_depleted signal spec must be an any_of with exactly two
-    arms -- the SoC-fall proof and the post-ramp UV_BATT latch proof -- since
-    the two are mutually exclusive in practice (a latch ends the run and caps
-    the observable fall)."""
+def test_soc_depletion_signal_spec_is_the_conjunctive_soc_fall():
+    """WQ-069: the any_of disjunction is retired. The UV_BATT latch is the
+    REQUIRED fault (`require`, see the judge test), and the SoC fall >= 0.05
+    is a standalone, conjunctive signal -- reachable together with the latch
+    at --soc0 0.82 (fall 0.066 at the predicted latch). The threshold is
+    unchanged (never widened)."""
     expect = rhs.FAULT_EXPECTATIONS["soc-depletion"]
     specs = expect["signals_require"]
     assert len(specs) == 1
     spec = specs[0]
-    arms = spec["any_of"]
-    assert len(arms) == 2
-    assert arms[0]["strictly_decreases_by"] == pytest.approx(0.05)
-    assert arms[0]["column"] == "soc"
-    assert arms[1]["fault_latch_bit"] == rhs.FAULT_UV_BATT
-    assert arms[1]["after_t"] == pytest.approx(13.0)
+    assert "any_of" not in spec
+    assert spec["column"] == "soc"
+    assert spec["strictly_decreases_by"] == pytest.approx(0.05)
 
 
-def test_soc_depletion_override_does_not_leak_into_other_scenarios():
-    """soc-depletion overrides --soc0 to 0.20 (a low-SoC UV-latch stimulus);
-    charge-to-full overrides it to 0.990 (a next-to-FULL stimulus, 2026-08-31
-    wave 2). Both are legitimate per-scenario overrides and both are excluded
-    here -- the assertion is that NEITHER leaks into any OTHER scenario's
-    argv."""
+# Pack-terminal power the hi-fi BT boost draws under the soc-depletion bus load,
+# measured in the WQ-069 offline replay of the Block A board's actuator words
+# (38.84-38.85 W at soc 0.19, 0.85 and 0.90). The tests below use it to bind the
+# suite's two --soc0 choices to the plant battery model, so a change to the OCV
+# table or Rs / R1 that moves either leg off its design point fails here.
+_WQ069_SOC_DEPLETION_P_PACK_W = 38.85
+
+
+def _wq069_constant_power_walk(soc0, p_load_w, t_end_s, dt=0.05):
+    """BatterySource under a constant pack power after the t = 10-13 s ramp
+    (pre-ramp draw neglected), with the firmware's armed leaky UV_BATT dwell
+    emulated: returns (v_at_16s, crossing_t, latch_t, soc_at_latch)."""
+    from hil_electrical import BatterySource
+    b = BatterySource(soc0=soc0)
+    t = 0.0
+    v16 = cross = latch = soc_latch = None
+    dwell = 0.0
+    while t < t_end_s and latch is None:
+        p = p_load_w * max(0.0, min(1.0, (t - 10.0) / 3.0))
+        v = b.v_terminal
+        i = 0.0
+        for _ in range(3):
+            i = p / max(v, 1.0)
+            v = b.ocv() - i * b.rs() - b.v1
+        b.update(dt, i)
+        t += dt
+        if v16 is None and t >= 16.0:
+            v16 = b.v_terminal
+        if b.v_terminal < 7.4:
+            cross = t if cross is None else cross
+            dwell += dt * 1000.0
+            if dwell >= 1000.0:
+                latch, soc_latch = t, b.soc
+        else:
+            dwell = max(0.0, dwell - 0.05 * dt * 1000.0)
+    return v16, cross, latch, soc_latch
+
+
+def test_soc_depletion_soc0_arms_the_dwell_and_latches_inside_the_run():
+    """The design claims of SOC_DEPLETION_SOC0, on the plant battery model:
+    the resting OCV clears V_BATT_ARM_THRESH 7.8 V with >= 0.15 V of margin;
+    the loaded pack after the ramp sits ABOVE 7.4 V (so the ramp is not a sag
+    latch); the armed dwell latches inside the run near the predicted 239.34 s;
+    and the SoC fall at the latch clears the 0.05 signal floor."""
+    from hil_electrical import BatterySource
+    soc0 = float(rhs.SOC_DEPLETION_SOC0)
+    assert BatterySource(soc0=soc0).ocv() >= 7.8 + 0.15
+    v16, cross, latch, soc_latch = _wq069_constant_power_walk(
+        soc0, _WQ069_SOC_DEPLETION_P_PACK_W, rhs.SOC_DEPLETION_DURATION_S)
+    assert v16 > 7.4 + 0.10
+    assert latch is not None and latch < rhs.SOC_DEPLETION_DURATION_S
+    assert latch == pytest.approx(239.34, abs=1.0)
+    assert latch - cross == pytest.approx(1.0, abs=0.06)
+    assert soc0 - soc_latch >= 0.05 * 1.25
+    # The pre-WQ-069 start could not arm: its resting OCV is under 7.8 V.
+    assert BatterySource(soc0=0.20).ocv() < 7.8
+
+
+def test_handoff_sag_soc0_override_is_the_only_argv_change():
+    """WQ-069: handoff-sag gains --soc0 0.90 and NOTHING else: the argv is the
+    generic scenario argv plus the two appended tokens, the duration is the
+    SCENARIOS one, and UV_BATT stays OUT of allow_only (a latch there is a
+    finding, not an allowed outcome)."""
+    assert rhs.HANDOFF_SAG_SOC0 == "0.90"
+    plan = rhs.build_plan(_args(only=["handoff-sag"]))
+    assert len(plan) == 1
+    item = plan[0]
+    argv = item["argv"]
+    assert argv[argv.index("--soc0") + 1] == "0.90"
+    assert argv.count("--soc0") == 1
+    assert item["duration_s"] == pytest.approx(
+        SCENARIOS["handoff-sag"]["duration_s"])
+    assert argv[argv.index("--duration") + 1] == "%g" % (
+        SCENARIOS["handoff-sag"]["duration_s"])
+    assert argv[argv.index("--scenario") + 1] == "handoff-sag"
+    stripped = [a for i, a in enumerate(argv)
+                if a != "--soc0" and not (i and argv[i - 1] == "--soc0")]
+    assert stripped[:6] == ["--scenario", "handoff-sag", "--electrical",
+                            item["mode"], "--duration",
+                            "%g" % SCENARIOS["handoff-sag"]["duration_s"]]
+    assert not (rhs.FAULT_EXPECTATIONS["handoff-sag"]["allow_only"]
+                & rhs.FAULT_UV_BATT)
+
+
+def test_handoff_sag_soc0_keeps_the_stepped_pack_above_the_floor():
+    """The design claim of HANDOFF_SAG_SOC0 on the plant battery model: with
+    the 4.86 A post-step pack current the WQ-069 replay measured, the SETTLED
+    terminal voltage OCV - I (Rs + R1) stays >= 0.2 V over LIMIT_V_BATT_MIN
+    7.4 V at 0.90, and was UNDER it at the old default 0.70 (the Block A
+    UV_BATT latch)."""
+    from hil_electrical import BATT_R1, BatterySource
+    i_step = 4.86
+
+    def settled(soc):
+        b = BatterySource(soc0=soc)
+        return b.ocv() - i_step * (b.rs() + BATT_R1)
+
+    assert settled(float(rhs.HANDOFF_SAG_SOC0)) >= 7.4 + 0.2
+    assert settled(0.70) < 7.4
+
+
+def test_soc0_overrides_do_not_leak_into_other_scenarios():
+    """soc-depletion overrides --soc0 to 0.82 (WQ-069, a pack-floor UV-latch
+    stimulus), charge-to-full to 0.990 (a next-to-FULL stimulus, 2026-08-31
+    wave 2) and handoff-sag to 0.90 (WQ-069, kept off the pack floor). All
+    three are legitimate per-scenario overrides and are excluded here -- the
+    assertion is that NONE leaks into any OTHER scenario's argv."""
     plan = rhs.build_plan(_args())
-    overridden = {"soc-depletion", "charge-to-full"}
+    overridden = {"soc-depletion", "charge-to-full", "handoff-sag"}
     for p in plan:
         if p["kind"] != "scenario" or p["name"] in overridden:
             continue
@@ -12770,6 +12887,35 @@ def test_fw26_sweep_settle_clears_the_drive_controller_rail():
     rail_s = -math.log(1.0 - 3.0 / 13.19) / 0.1526
     assert rail_s == pytest.approx(1.69, abs=0.02)
     assert rhs._FW26_SWEEP_SETTLE_S > rail_s
+
+
+def test_fw26_sweep_settle_clears_the_fw39_drive_law_recovery():
+    """WQ-069 (D-136 re-pin 2.5 -> 4.0 s): under the fw v37-v39 drive law the
+    droop words keep moving after the rail ends. Measured on fw v39 Block A
+    (hil_report_20261130_223358): the last sample more than 2 codes outside a
+    region's settled mdac range is at t0 + 3.687 s (region 9; region 2
+    3.683 s), and at the old 2.5 s inset region 2's mdac_bt read 5868 against
+    the unchanged <= 5804 pin. The inset must clear that recovery with
+    >= 0.3 s of margin, every scored window must keep a non-empty span, and
+    the duty floor is still 78 % of the span."""
+    measured_recovery_s = 3.687
+    assert rhs._FW26_SWEEP_SETTLE_S == pytest.approx(4.0)
+    assert rhs._FW26_SWEEP_SETTLE_S >= measured_recovery_s + 0.3
+    assert rhs._FW26_SWEEP_SPAN_TICKS == 2000
+    assert rhs._FW26_SWEEP_DUTY_TICKS == int(0.78 * 2000)
+    assert hil.FW26_CLAMP_SWEEP_BRIDGE_S < rhs._FW26_SWEEP_SETTLE_S
+    windows = [s["t_window"] for s in rhs._fw26_sweep_signals()
+               if s["name"].startswith("sweep_r")]
+    assert windows
+    for t0, t1 in windows:
+        assert t1 - t0 == pytest.approx(
+            hil.FW26_CLAMP_SWEEP_REGION_S - rhs._FW26_SWEEP_SETTLE_S)
+        assert t1 > t0
+    # The region-2 pins are unchanged (the band is not widened): the
+    # clamp-present pair and the 10 % code-space band.
+    assert rhs._FW26_SWEEP_MDAC_CLAMPED_PIN[2] == ((5100, 5648), (4822, 7895))
+    assert rhs._FW26_SWEEP_MDAC_TOL_DRIVEN == pytest.approx(0.10)
+    assert rhs._fw26_mdac_band(5648, 0.10)[1] == 5804
 
 
 # ─────────────────────────────────────────────────────────────────────────
