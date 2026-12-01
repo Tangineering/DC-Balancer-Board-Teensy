@@ -46,9 +46,9 @@ updated: 2026-11-30
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
 | WQ-003 | Feedforward HIL Legs | Run the HIL drive legs with the drive feedforward enabled | P1 | M | blocked:owner-machine | — | hil |
 | WQ-062 | Fw39 HIL Campaign | Run the partial fw v39 HIL campaign and hand the results to the thesis | P1 | M | blocked:owner-machine | — | hil |
-| WQ-065 | Fw39 Pending Check Wiring | Score the three PENDING fw v39 HIL checks from BLG v10 data | P2 | M | queued | — | hil |
-| WQ-066 | Pi Command Cadence Grid | Put the 22-byte HIL Pi command stream on the 20 ms grid | P2 | S | queued | — | hil |
-| WQ-067 | Fw39 FTP-75 Drive Leg | Add the smoothed 50 Hz FTP-75 drive leg of the fw v39 campaign plan | P2 | S | queued | — | hil |
+| WQ-065 | Fw39 Pending Check Wiring | Score the three PENDING fw v39 HIL checks from BLG v10 data | P2 | M | claimed:round-20261130-5 | — | hil |
+| WQ-066 | Pi Command Cadence Grid | Put the 22-byte HIL Pi command stream on the 20 ms grid | P2 | S | claimed:round-20261130-5 | — | hil |
+| WQ-067 | Fw39 FTP-75 Drive Leg | Add the smoothed 50 Hz FTP-75 drive leg of the fw v39 campaign plan | P2 | S | claimed:round-20261130-5 | — | hil |
 | WQ-009 | Share Noise Bench Capture | Capture the 1 kHz share-noise BLG that settles the open noise questions | P2 | M | blocked:owner-machine | — | bench |
 | WQ-010 | Share Noise Firmware Actions | Implement the fw v37 noise-review firmware actions F1, F3, F4 and F7 | P2 | L | queued | WQ-009 | firmware |
 | WQ-011 | Telemetry Protocol V5 | Add fw_version, loop-rate and boxcar fields as telemetry protocol v5 | P2 | L | queued | — | firmware |
@@ -1113,7 +1113,7 @@ hold; the ripple and ramp criteria of section 6.6 are recorded against the FF-of
 
 ### WQ-065 Fw39 Pending Check Wiring — Score the three PENDING fw v39 HIL checks from BLG v10 data
 
-- **Status:** queued · **Priority:** P2 · **Size:** M · **Track:** hil · **Env:** any
+- **Status:** claimed:round-20261130-5 · **Priority:** P2 · **Size:** M · **Track:** hil · **Env:** any
 - **Added:** 2026-11-30 by orchestration session (round-20261130-3 follow-up) from WQ-061 Fw39 HIL Suite Readiness and WQ-005 BLG Version 10
 - **Depends on:** — · **Blocks:** —
 
@@ -1143,7 +1143,7 @@ suite sets pass with no new failures.
 
 ### WQ-066 Pi Command Cadence Grid — Put the 22-byte HIL Pi command stream on the 20 ms grid
 
-- **Status:** queued · **Priority:** P2 · **Size:** S · **Track:** hil · **Env:** any
+- **Status:** claimed:round-20261130-5 · **Priority:** P2 · **Size:** S · **Track:** hil · **Env:** any
 - **Added:** 2026-11-30 by orchestration session (round-20261130-3 follow-up) from WQ-061 Fw39 HIL Suite Readiness
 - **Depends on:** — · **Blocks:** —
 
@@ -1166,7 +1166,7 @@ no new failures.
 
 ### WQ-067 Fw39 FTP-75 Drive Leg — Add the smoothed 50 Hz FTP-75 drive leg of the fw v39 campaign plan
 
-- **Status:** queued · **Priority:** P2 · **Size:** S · **Track:** hil · **Env:** any
+- **Status:** claimed:round-20261130-5 · **Priority:** P2 · **Size:** S · **Track:** hil · **Env:** any
 - **Added:** 2026-11-30 by orchestration session (round-20261130-3 follow-up) from WQ-061 Fw39 HIL Suite Readiness
 - **Depends on:** — · **Blocks:** —
 
