@@ -197,9 +197,9 @@ repository root in PowerShell.
     powershell -ExecutionPolicy Bypass -File tools\pi_emulator\build_exe.ps1 -Python C:\build\venv_pi_emulator\Scripts\python.exe
 
 NOTE: The build prints "numpy and scipy found: live:sdp is included". With an interpreter without them (for example
-`.venv_benchlog`) it prints "live:sdp is unavailable in the exe" and the build continues. The 1.1.0 release was built
+`.venv_benchlog`) it prints "live:sdp is unavailable in the exe" and the build continues. The 1.2.0 release was built
 with Python 3.12, PyInstaller, numpy and scipy 1.18.1 (versions in `release/BUILD_INFO.txt`); its zip is
-`tools/pi_emulator/release/PiEmulator_1.1.0.zip`.
+`tools/pi_emulator/release/PiEmulator_1.2.0.zip`.
 
 ## 8 Test plans (WQ-079)
 

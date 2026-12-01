@@ -1,6 +1,6 @@
-PiEmulator_1.1.0.zip (WQ-077 Laptop Live EMS)
-Built from commit 68c7b90 with tools/pi_emulator/build_exe.ps1 and a uv venv: Python 3.12.13, PyInstaller 6.22.3, numpy 2.5.5, scipy 1.18.1.
-live:sdp included (numpy and scipy bundled).
-sha256 a1516d17f843d3d3c814f616d6261c9c5e21a3c80e1db05465cd4696f6965ab2
-size 52340062 bytes
+PiEmulator_1.2.0.zip (WQ-079 Bench Test Plans)
+Built from commit ff1aab2 with tools/pi_emulator/build_exe.ps1 and a uv venv: Python 3.12.13, PyInstaller 6.22.3, numpy 2.5.5, scipy 1.18.1.
+live:sdp included (numpy and scipy bundled); test plans fw39-bench and fw39-ffoff bundled.
+sha256 229cfb0285dc41e38ad2241b07cb42a0f8b5a23f491c9cedff38227da38c4d65
+size 52398063 bytes
 Recipe: docs/LAPTOP_PI_EMULATOR.md section 7.5.
