@@ -61,7 +61,8 @@ class FakeConsole(object):
 class FakeTeensy(object):
     def __init__(self, telemetry_dest, bind=("127.0.0.1", 0), v_batt=8.0,
                  v_bus=15.9, fw=39, bench_test=1, telemetry=True,
-                 blg_index=7, build_line=True, use_drive_feedforward=1):
+                 blg_index=7, build_line=True, use_drive_feedforward=1, sd_card=True,
+                 rate_key=True):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(bind)
         self.sock.setblocking(False)
@@ -74,6 +75,8 @@ class FakeTeensy(object):
         self.telemetry_on = telemetry
         self.build_line = build_line
         self.use_drive_feedforward = use_drive_feedforward
+        self.sd_card = sd_card          # False: 'L' answers "[SD] no card"
+        self.rate_key = rate_key        # False: a build without the WQ-074 '#' key
         self.state = 1
         self.v_setpoint = 0.0
         self.share = 0.5
@@ -131,11 +134,33 @@ class FakeTeensy(object):
         self._set_state(99)
         self.console.emit("[STATE 99] error_code=0x%X (FAKE)  fault_flags=0x%X" % (code, bit))
 
+    def reboot(self):
+        """The operator's reboot after a latched fault (WQ-079 plan retry): a
+        power cycle clears the latch and returns to State 1 (Idle); an open
+        Run log is lost with the power (fw v39 has no close on reset), and the
+        card's next file name follows."""
+        self.fault_latched = 0
+        self.error_code = 0
+        self.error_source = 0
+        self.change_to_run = self.change_to_fin = False
+        if self.run_log_open:
+            self.blg_index += 1
+        self.run_log_open = False
+        self.run_log_close_pending = False
+        self.la_seen = False
+        self.ever = False
+        self.v_setpoint = 0.0
+        self._t_boot = time.perf_counter()
+        self._set_state(1)
+        self.boot_banner()
+
     # -- console keys --------------------------------------------------------
     def key(self, ch):
         if ch in ("L", "l") and self.state in (2, 3) and self.run_log_open:
             self.console.emit("Run log: close requested (drains, then closes in Idle)")
             self.run_log_close_pending = True
+        elif ch in ("L", "l") and self.state == 1 and not self.sd_card:
+            self.console.emit("[SD] no card - logging disabled")
         elif ch in ("L", "l") and self.state == 1:
             if self.run_log_open:
                 self.console.emit("Run log: close requested (drains, then closes in Idle)")
@@ -145,7 +170,7 @@ class FakeTeensy(object):
                 self.run_log_open = True
                 self.blg_open_ms = self.millis()
                 self.console.emit("[SD] logging -> RL%04d.BLG" % self.blg_index)
-        elif ch == "#" and self.state in (1, 2, 3):
+        elif ch == "#" and self.state in (1, 2, 3) and self.rate_key:
             self.console.emit("rate: dt=1000000us loops=336700 share=1000 drive=500 | "
                               "loop=336700.00Hz share=1000.00Hz drive=500.00Hz")
         elif ch == "?" and self.state == 1:
@@ -160,6 +185,7 @@ class FakeTeensy(object):
     def _close_log(self):
         self.run_log_open = False
         self.console.emit("[SD] closed: RL%04d.BLG 12345 records, 0 dropped" % self.blg_index)
+        self.blg_index += 1          # the next open takes the card's next free name
 
     # -- the firmware's packet parse -----------------------------------------
     def _process(self, data):

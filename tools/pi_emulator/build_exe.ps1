@@ -58,7 +58,7 @@ if (Test-Path $Release) { Remove-Item -Recurse -Force $Release }
 
 # --- 1. PyInstaller -----------------------------------------------------------
 # --paths tools             : resolves `pi_emulator` and `pi_command`
-# --add-data                : the HIL profile export and the drive-cycle CSVs,
+# --add-data                : the HIL profile export, the test plans (WQ-079) and the drive-cycle CSVs,
 #                             under pi_emulator\ in the bundle (profiles.resource_dir())
 $pyinstallerArgs = @(
     "-m", "PyInstaller",
@@ -82,9 +82,12 @@ $pyinstallerArgs = @(
     "--hidden-import", "pi_emulator.live",
     "--hidden-import", "pi_emulator.rosshim",
     "--hidden-import", "pi_emulator.rosbag_mcap",
+    # WQ-079 Bench Test Plans
+    "--hidden-import", "pi_emulator.plan",
     "--hidden-import", "pathlib",
     "--hidden-import", "importlib.util",
     "--add-data", ((Join-Path $PkgDir "data\hil_profiles.json") + ";pi_emulator\data"),
+    "--add-data", ((Join-Path $PkgDir "data\test_plans.json") + ";pi_emulator\data"),
     "--add-data", ((Join-Path $Cycles "*.csv") + ";pi_emulator\drive_cycles"),
     "--add-data", ((Join-Path $NodesDir "*") + ";pi_ros_nodes")
 )
@@ -121,6 +124,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $FbPkg "drive_cycles") | Ou
 Copy-Item (Join-Path $ToolsDir "pi_command.py") $Fb
 Get-ChildItem (Join-Path $PkgDir "*.py") | Where-Object { $_.Name -ne "export_hil_profiles.py" } | ForEach-Object { Copy-Item $_.FullName $FbPkg }
 Copy-Item (Join-Path $PkgDir "data\hil_profiles.json") (Join-Path $FbPkg "data")
+Copy-Item (Join-Path $PkgDir "data\test_plans.json") (Join-Path $FbPkg "data")
 Copy-Item (Join-Path $Cycles "*.csv") (Join-Path $FbPkg "drive_cycles")
 # WQ-077: the Pi node copies, next to pi_emulator\ (live.nodes_dir()).
 $FbNodes = Join-Path $Fb "pi_ros_nodes"

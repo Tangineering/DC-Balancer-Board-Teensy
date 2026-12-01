@@ -6,6 +6,10 @@
   PiEmulator.exe run PROFILE [options] one run without the menu
   PiEmulator.exe self-test             offline self-test (no board needed)
   PiEmulator.exe correlate --card E:\\  run folders <-> RLnnnn.BLG
+  PiEmulator.exe plan list             the bench test plans (WQ-079)
+  PiEmulator.exe plan run ID [--steps 1,3-5] [--yes]
+  PiEmulator.exe plan resume [FOLDER]  continue a plan that did not finish
+  PiEmulator.exe plan-collect --card E:\\ [--plan FOLDER]
 
 The fallback without the executable is the same code as a script:
   py -3 pi_emulator\\run_emulator.py [same arguments]
@@ -203,9 +207,12 @@ def describe_stream(stream):
                " (CLAMPED to 0.16..0.84)" if c["share"].get("clamped") else ""))
 
 
-def do_run(args, stream, link, console, out=print, banner=None, session_cls=RunSession):
+def do_run(args, stream, link, console, out=print, banner=None, session_cls=RunSession,
+           session_kw=None):
     """One run.  `session_cls` is RunSession for a fixed profile and
-    live.LiveRunSession for a live EMS run (WQ-077); nothing else differs."""
+    live.LiveRunSession for a live EMS run (WQ-077); nothing else differs.
+    `session_kw` (WQ-079 test plans): extra session arguments, for example
+    the step's folder name."""
     runs_dir = args.runs_dir or default_runs_dir()
     if console is not None and not console.connected:
         out("USB not connected: this run has no state lines and no Run log.")
@@ -226,7 +233,8 @@ def do_run(args, stream, link, console, out=print, banner=None, session_cls=RunS
                       vbatt_stop_v=args.vbatt_stop,
                       expect_ip=args.teensy_ip if args.teensy_ip != "127.0.0.1" else None,
                       options={k: v for k, v in vars(args).items() if k != "func"},
-                      banner=banner, out=out, require_idle=not args.force)
+                      banner=banner, out=out, require_idle=not args.force,
+                      **(session_kw or {}))
     _ACTIVE["session"] = sess
     try:
         res = sess.run()
@@ -343,7 +351,7 @@ def live_menu(args, link, console, ems):
     return start_live(args, spec, link, console, confirm=True)
 
 
-def start_live(args, spec, link, console, confirm=True, out=print):
+def start_live(args, spec, link, console, confirm=True, out=print, session_kw=None):
     from . import live as L
     bridge = L.BridgeLink()
     stream = L.LiveCommandStream(spec, bridge, share_override=args.share_override)
@@ -362,7 +370,8 @@ def start_live(args, spec, link, console, confirm=True, out=print):
     if confirm and getkey("Press S to START, any other key to go back: ").lower() != "s":
         return None
     return do_run(args, stream, link, console, out=out,
-                  banner=console.banner if console else None, session_cls=L.LiveRunSession)
+                  banner=console.banner if console else None, session_cls=L.LiveRunSession,
+                  session_kw=session_kw)
 
 
 def _gaps(text):
@@ -461,9 +470,13 @@ def menu(args, link, console):
         out("Live EMS (the Pi's own ROS 2 nodes, rosbag recorded):")
         for i, (k, txt, (ok, why)) in enumerate(lives, len(profs) + 1):
             out("  %2d  %-34s %s%s" % (i, "live:" + k, txt, "" if ok else "  [unavailable: %s]" % why))
-        sel = ask("Profile number ([P] preflight, [Q] quit): ").lower()
+        sel = ask("Profile number ([T] test plans, [P] preflight, [Q] quit): ").lower()
         if sel == "q":
             return "quit"
+        if sel == "t":
+            from . import plan as PL
+            PL.plan_menu(args, link, console)
+            continue
         if sel == "p":
             return "preflight"
         try:
@@ -591,6 +604,24 @@ def build_parser():
     c = sub.add_parser("correlate")
     c.add_argument("--card", required=True, help="folder with the card's .BLG files")
     c.add_argument("--runs-dir", default=None)
+    # WQ-079 Bench Test Plans
+    pl = sub.add_parser("plan", help="WQ-079: run a bench test plan step by step")
+    psub = pl.add_subparsers(dest="plan_cmd")
+    plist = psub.add_parser("list", parents=[common])
+    plist.add_argument("--plans-file", default=None, help=argparse.SUPPRESS)
+    pr = psub.add_parser("run", parents=[common])
+    pr.add_argument("plan_id")
+    pr.add_argument("--steps", default=None, help="step numbers, e.g. 1,3-5 (default: all)")
+    pr.add_argument("--yes", action="store_true", help="start without the S key")
+    pr.add_argument("--plans-file", default=None, help=argparse.SUPPRESS)
+    pz = psub.add_parser("resume", parents=[common])
+    pz.add_argument("plan_dir", nargs="?", default=None,
+                    help="the plan folder (default: the newest plan that did not finish)")
+    pz.add_argument("--yes", action="store_true", help="start without the S key")
+    pc = sub.add_parser("plan-collect")
+    pc.add_argument("--card", required=True, help="folder with the card's .BLG files")
+    pc.add_argument("--plan", default=None, help="the plan folder (default: the newest plan)")
+    pc.add_argument("--runs-dir", default=None)
     ap.set_defaults(**{k: v for k, v in vars(common.parse_args([])).items()})
     ap.set_defaults(**{k: v for k, v in vars(run_opts.parse_args([])).items()})
     return ap
@@ -625,6 +656,9 @@ def _main(args):
         a, b = C.correlate(args.card, args.runs_dir or default_runs_dir())
         C.print_report(a, b)
         return 0
+    if args.cmd in ("plan", "plan-collect"):
+        from . import plan as PL
+        return PL.main_cli(args)
     if args.cmd is None:
         return interactive(args)
     if args.cmd == "live":
