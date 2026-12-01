@@ -348,7 +348,10 @@ def test_controller_idle_refusal_is_not_read_within_50_ms_of_the_last_arm():
     assert _tick(c, 1.04, _obs(state=1, err=2), s) is None
     assert c.phase == "arm" and c.error is None                  # too soon to be the answer
     assert _tick(c, 1.06, _obs(state=1, err=2), s) is None
-    assert c.phase == "error" and "no card" in c.error           # now it is
+    # RE-PIN (round 2): old - an error 50 ms after the ARM was the refusal (error at t=1.06);
+    # new - the error equals the one on the frame BEFORE the ARM, so it is read only after it has
+    # persisted 2 x retry_s with 2 ARMs sent (see the round-2 test for the full timing).
+    assert c.phase == "arm" and c.error is None
     # a pending flag or an active log is never a refusal
     c, s = _ctl(), _Sock()
     _tick(c, 0.0, _obs(state=1), s)
@@ -933,3 +936,493 @@ def test_decode_banner_of_a_non_run_log_is_the_captured_pre_wq068_line():
     want_q = ("[decode_benchlog] version=10 fw_version=39 profile_type=8 start_millis=0 "
               "start_micros=0 K_DROOP=0.300 ohm profile_amp=6.000 profile_b=0.150")
     assert dec.decode_blg(_v10(0x08, 4)).report_lines[0] == want_q
+
+
+# ─────────────────────────────────────────────────────────────────────────
+# 10. Round 2: boundary tests for the scored bounds (MED-2)
+# ─────────────────────────────────────────────────────────────────────────
+
+M32 = 0xFFFFFFFF
+THREE = ("fw39_drive_tick_wq055", "fw39_ff_phase_error", "fw39_lookahead_rx_rate")
+
+
+def _gen_csv(path, n_idle=300, n_run=12000, row_us=1000, bu0=1_000_000,
+             la_fn=None, host_fn=None, ph_fn=None, x_fn=None, lmax_fn=None,
+             act_fn=None, gap_at=None, gap_us=0, ff_fn=None, loop_seq0=0,
+             tick_rows=2):
+    """One frame per row `row_us` apart (board clock), State 1 for `n_idle` rows
+    then State 2 for `n_run`. The drive tick advances every `tick_rows` rows (so
+    its period is exactly tick_rows * row_us). `gap_at` (a run index) inserts
+    `gap_us` extra board microseconds BEFORE that row. Board time wraps at 2**32.
+    Callables take the run index (-1 in Idle)."""
+    la_fn = la_fn or (lambda i: max(i, 0) // 20)
+    host_fn = host_fn or la_fn
+    ph_fn = ph_fn or (lambda i: 0.2 if i % 2 else -0.2)
+    x_fn = x_fn or (lambda i: 1.0)
+    lmax_fn = lmax_fn or (lambda i: 1100)
+    act_fn = act_fn or (lambda i: True)
+    ff_fn = ff_fn or (lambda i: max(i, 0) // 20)
+    bu = bu0
+    with open(path, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(CSV_COLS)
+        for k in range(n_idle + n_run):
+            i = k - n_idle
+            st = 1 if i < 0 else 2
+            if gap_at is not None and i == gap_at:
+                bu += gap_us
+            w.writerow(["%.6f" % ((k * row_us) / 1e6), st, 0.0, bu & M32,
+                        (loop_seq0 + k) & 255, (k // tick_rows) & 255,
+                        tick_rows * row_us, lmax_fn(i), 0x1F, ff_fn(i) & 0xFFFF,
+                        repr(float(ph_fn(i))), repr(float(x_fn(i))), la_fn(i) & M32,
+                        hil.RLOG_F_CARD | (hil.RLOG_F_ACTIVE if act_fn(i) else 0),
+                        host_fn(i) if st == 2 else 0])
+            bu += row_us
+
+
+def _scan(path):
+    return rhs._scan_obs_tail(path)
+
+
+def _judged(path, la_faulted=False, sent_33=None):
+    spec = {"lookahead_rate": rhs._fw39_la_spec(faulted=la_faulted),
+            "pending": [rhs._FW39_PENDING_WQ055, rhs._FW39_PENDING_PHASE,
+                        rhs._FW39_PENDING_LA_RX]}
+    meta = {"results": {"pi_lookahead_counts": {"sent_33": sent_33 or 0, "frames": 1}},
+            "config": {"pi_lookahead": True}}
+    m = rhs.scan_fw39(path, spec, meta, 14.0)
+    return {c["name"]: c for c in rhs.judge_fw39(spec, m)}, m
+
+
+def test_frame_gap_exclusion_is_inclusive_at_50_ms(tmp_path):
+    base = str(tmp_path / "g0.csv")
+    _gen_csv(base)
+    s0 = _scan(base)
+    assert s0["gaps_excluded"] == 0 and s0["loop"]["mean_us"] == pytest.approx(1000.0)
+    # one interval of exactly 50000 us (the extra gap is 49000 on top of the 1000 row step)
+    at = str(tmp_path / "g50.csv")
+    _gen_csv(at, gap_at=5000, gap_us=49_000)
+    s = _scan(at)
+    assert s["gaps_excluded"] == 0, "an interval of exactly 50 ms is NOT a gap (inclusive bound)"
+    assert s["loop"]["span_us"] == s0["loop"]["span_us"] + 49_000
+    over = str(tmp_path / "g50p.csv")
+    _gen_csv(over, gap_at=5000, gap_us=49_001)
+    s = _scan(over)
+    assert s["gaps_excluded"] == 1, "50 ms + 1 us is a gap"
+    assert s["loop"]["span_us"] == s0["loop"]["span_us"] - 1000      # the interval is out of the means
+
+
+def test_gap_frame_lmax_enters_the_max_but_the_interval_leaves_the_mean(tmp_path):
+    p = str(tmp_path / "gap60.csv")
+    _gen_csv(p, gap_at=4000, gap_us=59_000,
+             lmax_fn=lambda i: 9000 if i == 4000 else 1100)
+    s = _scan(p)
+    assert s["gaps_excluded"] == 1
+    assert s["loop"]["mean_us"] == pytest.approx(1000.0)          # the 60 ms interval is excluded
+    assert s["loop"]["max_us"] == 9000                            # ...but its frame's lmax is in the max
+    # the same lmax on a frame BEFORE the settle window (first 1 s of Run) is not scored
+    q = str(tmp_path / "early.csv")
+    _gen_csv(q, lmax_fn=lambda i: 9000 if i == 10 else 1100)
+    assert _scan(q)["loop"]["max_us"] == 1100
+    # an A/B detail names the gap count
+    d = str(tmp_path / "ab_gap")
+    os.makedirs(d)
+    on = os.path.join(d, "hil_scenario_%s_hifi.csv" % hil.SD_LOG_AB_SCENARIO)
+    off = os.path.join(d, "hil_scenario_%s_hifi.csv" % hil.SD_LOG_AB_PARTNER)
+    _gen_csv(on, gap_at=4000, gap_us=59_000)
+    _gen_csv(off, act_fn=lambda i: False)
+    spec = rhs.FAULT_EXPECTATIONS[hil.SD_LOG_AB_SCENARIO]["fw39"]
+    m = rhs.scan_fw39(on, spec, {"results": {"sd_log": {"blg_name": "HL0001.BLG"}}}, 14.0)
+    t = {c["name"]: c for c in rhs.judge_fw39(spec, m)}["sd_log_ab_loop_timing"]
+    assert "excluded from the means: 1 vs 0" in t["detail"]
+
+
+def test_phase_bound_is_inclusive_at_half_a_frame(tmp_path):
+    at, over = str(tmp_path / "p05.csv"), str(tmp_path / "p05e.csv")
+    _gen_csv(at, ph_fn=lambda i: 0.5 if i == 3000 else 0.2)
+    _gen_csv(over, ph_fn=lambda i: 0.5000001 if i == 3000 else 0.2)
+    c, _m = _judged(at)
+    assert c["fw39_ff_phase_error"]["passed"], c["fw39_ff_phase_error"]["detail"]
+    c, _m = _judged(over)
+    assert not c["fw39_ff_phase_error"]["passed"] and "1 over" in c["fw39_ff_phase_error"]["detail"]
+    neg = str(tmp_path / "p05n.csv")
+    _gen_csv(neg, ph_fn=lambda i: -0.5000001 if i == 3000 else 0.2)
+    assert not _judged(neg)[0]["fw39_ff_phase_error"]["passed"]       # the bound is on |err|
+
+
+def test_phase_needs_50_new_frames(tmp_path):
+    # ff_frame changes every row for the first n rows of Run, then holds: n_new = n - 1 changes
+    # are counted after the first FFL-18 frame of Run
+    def run_with(frames_new):
+        p = str(tmp_path / ("f%d.csv" % frames_new))
+        _gen_csv(p, n_run=1600, ff_fn=lambda i: min(max(i, 0), frames_new))
+        return _judged(p)
+    c, m = run_with(50)
+    assert m["frame"]["phase"]["n_new"] == 50
+    assert c["fw39_ff_phase_error"]["passed"] and not c["fw39_ff_phase_error"].get("pending")
+    c, m = run_with(49)
+    assert m["frame"]["phase"]["n_new"] == 49
+    ph = c["fw39_ff_phase_error"]
+    assert not ph["passed"] and not ph.get("pending") and "49 new" in ph["detail"]
+
+
+def test_read_position_bound_is_strictly_below_x_hold(tmp_path):
+    just_below = str(tmp_path / "xb.csv")
+    _gen_csv(just_below, x_fn=lambda i: 1.9999999 if i > 3000 else 1.0)
+    assert _judged(just_below)[0]["fw39_ff_phase_error"]["passed"]
+    at_hold = str(tmp_path / "xh.csv")
+    _gen_csv(at_hold, x_fn=lambda i: 2.0 if i == 3000 else 1.0)
+    c = _judged(at_hold)[0]["fw39_ff_phase_error"]
+    assert not c["passed"] and "(1 frames at the hold)" in c["detail"]
+
+
+def test_ab_active_fraction_bound_at_99_percent(tmp_path):
+    # scored span: n_run - 1000 settle rows = 10000 frames; active_n of them have the log ACTIVE
+    def verdict(active_n):
+        d = tmp_path / ("ab%d" % active_n)
+        d.mkdir()
+        on = str(d / ("hil_scenario_%s_hifi.csv" % AB))
+        off = str(d / ("hil_scenario_%s_hifi.csv" % PARTNER))
+        _gen_csv(on, n_run=11000, act_fn=lambda i: i < 1000 + active_n)
+        _gen_csv(off, n_run=11000, act_fn=lambda i: False)
+        spec = rhs.FAULT_EXPECTATIONS[AB]["fw39"]
+        meta = {"results": {"sd_log": {"blg_name": "HL0004.BLG", "run_near_open": False}}}
+        m = rhs.scan_fw39(on, spec, meta, 14.0)
+        assert m["frame"]["rlog_active"]["n_scored"] == 10000
+        return {c["name"]: c for c in rhs.judge_fw39(spec, m)}["sd_log_ab_loop_timing"]
+    v = verdict(9890)                                                                       # 98.9 %
+    assert not v["passed"] and "A/B not measured" in v["detail"]
+    assert not verdict(9899)["passed"]                                                      # bound - 1 frame
+    v = verdict(9900)                                                                       # exactly 99.0 %
+    assert v["passed"] and "A/B not measured" not in v["detail"]
+    assert verdict(9910)["passed"]                                                          # 99.1 %
+
+
+def _la_count_case(tmp_path, tag, extra, scale):
+    p = str(tmp_path / ("la_%s.csv" % tag))
+    _gen_csv(p, la_fn=lambda i: (max(i, 0) // 20) * scale + (extra if i == 11999 else 0),
+             host_fn=lambda i: (max(i, 0) // 20) * scale)
+    c, m = _judged(p, la_faulted=True, sent_33=1)        # faulted: the rate is not scored here
+    return c["fw39_lookahead_rx_rate"], m["frame"]["la_rx"]
+
+
+def test_count_tolerance_constant_and_proportional_terms(tmp_path):
+    for scale, label in ((1, "constant"), (200, "proportional")):
+        d0, la = _la_count_case(tmp_path, "z%d" % scale, 0, scale)
+        assert d0["passed"] and "the State-2 span" in d0["detail"]
+        sent = la["run_host_delta"]
+        bound = 3 + 0.002 * sent
+        ok_extra = int(bound)                    # largest integer difference inside the bound
+        if scale == 1:
+            assert sent < 1000 and ok_extra == 4          # the constant term decides (600 sent: 3 + 1.2)
+        else:
+            assert sent > 50000 and ok_extra > 100        # the proportional term decides
+        d, _ = _la_count_case(tmp_path, "i%d" % scale, ok_extra, scale)
+        assert d["passed"], (label, d["detail"])
+        d, _ = _la_count_case(tmp_path, "o%d" % scale, ok_extra + 1, scale)
+        assert not d["passed"], (label, d["detail"])
+    # the other direction: the board count BELOW the host count by more than the bound fails too
+    p = str(tmp_path / "la_neg.csv")
+    _gen_csv(p, la_fn=lambda i: max(i, 0) // 20 - (6 if i == 11999 else 0),
+             host_fn=lambda i: max(i, 0) // 20)
+    assert not _judged(p, la_faulted=True)[0]["fw39_lookahead_rx_rate"]["passed"]
+
+
+def test_drive_tick_bound_is_2_percent_of_2000_us(tmp_path):
+    def verdict(row_us):
+        p = str(tmp_path / ("dt%d.csv" % row_us))
+        _gen_csv(p, row_us=row_us, tick_rows=1)          # one drive tick per frame: the mean is exactly row_us
+        return _judged(p)[0]["fw39_drive_tick_wq055"]
+    for row_us in (2000, 2039, 2040, 1961, 1960):        # 2040 = +2 %, 1960 = -2 % (inclusive)
+        assert verdict(row_us)["passed"], row_us
+    for row_us in (2041, 1959, 2200, 1800):              # just outside, and well outside
+        assert not verdict(row_us)["passed"], row_us
+
+
+def test_rx_rate_bound_is_1_percent_of_50_hz(tmp_path):
+    def verdict(hz):
+        p = str(tmp_path / ("hz%d.csv" % round(hz * 10)))
+        fn = lambda i: int(max(i, 0) * 1000 * hz / 1e6)
+        _gen_csv(p, la_fn=fn, host_fn=fn)
+        c, m = _judged(p)
+        return c["fw39_lookahead_rx_rate"], m["frame"]["la_rx"]["run_rate_hz"]
+    for hz in (50.0, 50.3, 49.7):
+        v, rate = verdict(hz)
+        assert v["passed"], (hz, rate, v["detail"])
+    for hz in (50.7, 49.3):
+        v, rate = verdict(hz)
+        assert not v["passed"] and "rate" not in "" and "State-2 receive rate" in v["detail"], (hz, rate)
+
+
+def test_wraps_of_board_clock_u8_sequences_and_u32_count_are_masked(tmp_path):
+    p = str(tmp_path / "wrap.csv")
+    # board time crosses 2**32 early in Run; la_rx_count crosses 2**32 as well
+    _gen_csv(p, bu0=(1 << 32) - 3_000_000,
+             la_fn=lambda i: (1 << 32) - 100 + max(i, 0) // 20,
+             host_fn=lambda i: max(i, 0) // 20)
+    rows = list(csv.DictReader(open(p, newline="")))
+    bus = [int(r["board_us"]) for r in rows]
+    assert min(bus[:-1]) < 1_000_000 < max(bus[:3000]) and bus[0] > (1 << 31)      # the clock wrapped in the file
+    las = [int(r["la_rx_count"]) for r in rows[500:]]
+    assert max(las) == (1 << 32) - 1 or las[0] > las[-1]                            # the count wrapped too
+    s = _scan(p)
+    assert s["gaps_excluded"] == 0                       # u32 mask on d_us: the wrap is not a gap
+    assert s["loop"]["n_loops"] == 12000 - 300 - 1000 - 1 + 1 or s["loop"]["n_loops"] > 10000
+    assert s["loop"]["mean_us"] == pytest.approx(1000.0)
+    assert s["drive"]["mean_us"] == pytest.approx(2000.0)   # the u8 drive_tick_seq mask (and u32 clock)
+    assert s["la_rx"]["run_board_delta"] == s["la_rx"]["run_host_delta"]     # the u32 count mask
+    c, _m = _judged(p)
+    assert all(c[n]["passed"] and not c[n].get("pending") for n in THREE)
+    # the loop_seq u8 mask: start near 255
+    q = str(tmp_path / "seq.csv")
+    _gen_csv(q, loop_seq0=250)
+    sq = _scan(q)
+    assert sq["loop"]["n_loops"] == sq["loop"]["span_us"] // 1000 and sq["loop"]["mean_us"] == pytest.approx(1000.0)
+
+
+# ─────────────────────────────────────────────────────────────────────────
+# 11. Round 2: controller refusal / lost-log rules
+# ─────────────────────────────────────────────────────────────────────────
+
+def test_controller_same_error_as_before_the_arm_needs_two_arms_and_two_retry_intervals():
+    # RE-PIN of test_controller_idle_refusal_is_not_read_within_50_ms_of_the_last_arm:
+    # old rule: a nonzero rlog_err >= 50 ms after the last ARM was a refusal (error at t=1.06);
+    # new rule: an error EQUAL to the pre-arm value becomes a refusal only after it has persisted
+    # >= 2 x retry_s with >= 2 arms sent (error at t=1.20 here; nothing at 1.06 or 1.19).
+    # binary-exact times (retry 0.125 s) so the 2 x retry_s boundary has no float noise
+    c, s = _ctl(retry_s=0.125), _Sock()
+    assert _tick(c, 2.000, _obs(state=1, err=2), s) == hil.HIL_CTL_CMD_ARM       # err 2 was already there
+    assert _tick(c, 2.060, _obs(state=1, err=2), s) is None
+    assert c.phase == "arm" and c.error is None                                  # old rule: error here
+    assert _tick(c, 2.125, _obs(state=1, err=2), s) == hil.HIL_CTL_CMD_ARM       # second ARM
+    assert _tick(c, 2.234, _obs(state=1, err=2), s) is None
+    assert c.phase == "arm" and c.arms_sent == 2
+    assert _tick(c, 2.250, _obs(state=1, err=2), s) is None                      # exactly 2 x retry_s
+    assert c.phase == "error" and "no card" in c.error
+    # one ARM only: never a persisted refusal, however long the same error stands
+    c, s = _ctl(retry_s=10.0), _Sock()
+    _tick(c, 0.0, _obs(state=1, err=2), s)
+    for t in (1.0, 5.0, 9.0):
+        _tick(c, t, _obs(state=1, err=2), s)
+    assert c.phase == "arm" and c.arms_sent == 1
+
+
+def test_controller_a_different_error_counts_after_50_ms():
+    c, s = _ctl(retry_s=0.1), _Sock()
+    _tick(c, 2.00, _obs(state=1, err=1), s)                  # stale err 1 on the frame before the ARM
+    assert c.err_before_arm == 1
+    _tick(c, 2.04, _obs(state=1, err=2), s)
+    assert c.phase == "arm"                                  # < 50 ms after the ARM
+    _tick(c, 2.05, _obs(state=1, err=2), s)
+    assert c.phase == "error" and "no card" in c.error       # a DIFFERENT error, >= 50 ms (inclusive)
+    # a clean pre-arm frame (err 0) then any error is different too
+    c, s = _ctl(retry_s=0.1), _Sock()
+    _tick(c, 0.0, _obs(state=1), s)
+    _tick(c, 0.049, _obs(state=1, err=3), s)
+    assert c.phase == "arm"
+    _tick(c, 0.06, _obs(state=1, err=3), s)
+    assert c.phase == "error" and "open failed" in c.error
+
+
+@pytest.mark.parametrize("reset_flags,reset_err", [(0, 0), (PEND, 2)])
+def test_controller_refusal_timer_resets_when_the_error_clears_or_the_frame_shows_pending(reset_flags, reset_err):
+    c, s = _ctl(retry_s=0.125), _Sock()
+    _tick(c, 2.000, _obs(state=1, err=2), s)                  # ARM 1, err 2 stands (timer starts)
+    _tick(c, 2.125, _obs(state=1, err=2), s)                  # ARM 2
+    assert c.err_since_t == 2.0
+    _tick(c, 2.1875, _obs(state=1, err=reset_err, flags=reset_flags), s)   # the error clears / PENDING
+    assert c.phase == "arm" and c.err_since_t is None
+    # the error is back at 2.25: without the reset it would have persisted 0.25 s from 2.0 and fired
+    _tick(c, 2.250, _obs(state=1, err=2), s)
+    assert c.phase == "arm" and c.error is None and c.err_since_t == 2.25
+    _tick(c, 2.375, _obs(state=1, err=2), s)
+    assert c.phase == "arm"
+    _tick(c, 2.500, _obs(state=1, err=2), s)
+    assert c.phase == "error"                                 # 0.25 s after the timer restarted at 2.25
+
+
+def test_controller_refusal_timer_is_dropped_when_the_log_opens():
+    c, s = _ctl(retry_s=0.125), _Sock()
+    _tick(c, 2.000, _obs(state=1, err=2), s)
+    _tick(c, 2.125, _obs(state=1, err=2), s)
+    _tick(c, 2.1875, _obs(state=1, err=2, flags=ACT, tag=TAG, idx=1), s)
+    assert c.phase == "open"
+
+
+def test_controller_lost_log_in_open_and_close_phases():
+    live = dict(tag=TAG, idx=2)
+    # open phase: nothing ACTIVE / CLOSING / CLOSED for 0.5 s -> error; 0.49 s -> not yet
+    c, s = _ctl(), _Sock()
+    _tick(c, 0.0, _obs(state=1, flags=ACT, **live), s)
+    assert c.phase == "open"
+    _tick(c, 1.00, _obs(state=1, flags=0, **live), s)
+    _tick(c, 1.49, _obs(state=1, flags=0, **live), s)
+    assert c.phase == "open"
+    _tick(c, 1.50, _obs(state=1, flags=0, **live), s)
+    assert c.phase == "error" and "dropped the Run log" in c.error and c.blg_name in c.error
+    # the timer restarts when the log is seen again
+    c, s = _ctl(), _Sock()
+    _tick(c, 0.0, _obs(state=1, flags=ACT, **live), s)
+    _tick(c, 1.00, _obs(state=1, flags=0, **live), s)
+    _tick(c, 1.40, _obs(state=1, flags=ACT, **live), s)
+    _tick(c, 1.45, _obs(state=1, flags=0, **live), s)
+    _tick(c, 1.90, _obs(state=1, flags=0, **live), s)
+    assert c.phase == "open"
+    # CLOSING never counts as lost (a held-off finish lasts until Run exit)
+    c, s = _ctl(), _Sock()
+    _tick(c, 0.0, _obs(state=1, flags=ACT, **live), s)
+    for t in (1.0, 5.0, 20.0, 60.0):
+        _tick(c, t, _obs(state=2, flags=CLOSING, **live), s)
+    assert c.phase == "open" and c.error is None
+    # close phase: ACTIVE gone without CLOSING / CLOSED for 0.5 s -> error
+    c, s = _ctl(retry_s=0.1, close_delay_s=0.0), _Sock()
+    _tick(c, 0.0, _obs(state=1, flags=ACT, **live), s)
+    _tick(c, 0.5, _obs(state=2, flags=ACT, **live), s)
+    _tick(c, 1.0, _obs(state=1, flags=ACT, **live), s)       # run exit, delay 0 -> close phase
+    assert c.phase == "close"
+    _tick(c, 1.1, _obs(state=1, flags=0, **live), s)
+    _tick(c, 1.5, _obs(state=1, flags=0, **live), s)
+    assert c.phase == "close"
+    _tick(c, 1.6, _obs(state=1, flags=0, **live), s)
+    assert c.phase == "error"
+    c, s = _ctl(retry_s=0.1, close_delay_s=0.0), _Sock()
+    _tick(c, 0.0, _obs(state=1, flags=ACT, **live), s)
+    _tick(c, 0.5, _obs(state=2, flags=ACT, **live), s)
+    _tick(c, 1.0, _obs(state=1, flags=ACT, **live), s)
+    for t in (1.1, 5.0, 30.0):
+        _tick(c, t, _obs(state=1, flags=CLOSING, **live), s)
+    assert c.phase == "close" and c.error is None
+
+
+def test_controller_open_phase_in_state_99():
+    live = dict(tag=TAG, idx=2)
+    # a fault closed the log through state99Phase 3: CLOSED -> "closed by the board"
+    c, s = _ctl(), _Sock()
+    _tick(c, 0.0, _obs(state=1, flags=ACT, **live), s)
+    _tick(c, 0.5, _obs(state=2, flags=ACT, **live), s)
+    _tick(c, 0.6, _obs(state=99, flags=CLOSED | hil.RLOG_F_HIL, **live), s)
+    assert c.phase == "closed" and c.t_closed == 0.6
+    # still draining in State 99 (CLOSING): stays open, no error
+    c, s = _ctl(), _Sock()
+    _tick(c, 0.0, _obs(state=1, flags=ACT, **live), s)
+    _tick(c, 0.6, _obs(state=99, flags=CLOSING, **live), s)
+    assert c.phase == "open"
+    # the log vanishes in State 99 without CLOSED: error after the lost timeout, not before
+    c, s = _ctl(), _Sock()
+    _tick(c, 0.0, _obs(state=1, flags=ACT, **live), s)
+    _tick(c, 0.6, _obs(state=99, flags=0, **live), s)
+    _tick(c, 1.0, _obs(state=99, flags=0, **live), s)
+    assert c.phase == "open"
+    _tick(c, 1.2, _obs(state=99, flags=0, **live), s)
+    assert c.phase == "error" and "dropped the Run log" in c.error
+
+
+# ─────────────────────────────────────────────────────────────────────────
+# 12. Round 2: sd_log_opened on every logged leg
+# ─────────────────────────────────────────────────────────────────────────
+
+GOOD_SD = {"blg_name": "HL0004.BLG", "phase": "closed", "records": 100, "dropped": 0, "open_ms": 80,
+           "close_ms": 40, "tag_hex": "0x1", "error": None, "open_to_run_ms": 900.0,
+           "run_near_open": False, "run_near_open_margin_ms": 100}
+
+
+def test_sd_log_opened_check_verdicts():
+    f = rhs.sd_log_opened_check
+    assert f(dict(GOOD_SD))["passed"] and f(dict(GOOD_SD))["name"] == "sd_log_opened"
+    for res in (None, {}):
+        c = f(res)
+        assert not c["passed"] and "no sd_log record in the sidecar" in c["detail"]
+    assert not f(dict(GOOD_SD, blg_name=None))["passed"]
+    assert not f(dict(GOOD_SD, blg_name=""))["passed"]
+    c = f(dict(GOOD_SD, error="board refused the Run log: no card"))
+    assert not c["passed"] and "NOT OPENED" in c["detail"]
+    c = f(dict(GOOD_SD, run_near_open=True))
+    assert not c["passed"] and "RUN TOO CLOSE TO THE OPEN" in c["detail"]
+
+
+def _run_one_scenario(monkeypatch, tmp_path, name, sd_config, sd_result, base_checks, fw_spec=None):
+    """_run_plan() over ONE scenario with the child and the CSV analysis stubbed, and the run's
+    sidecar carrying the given sd_log config / results. Returns the result record."""
+    meta = {"config": {"sd_log": sd_config}, "results": {"sd_log": sd_result}}
+    metrics = {"n_obs": 5, "rows": 5}
+    monkeypatch.setattr(rhs, "run_child", lambda item, args: {
+        "status": "ok", "returncode": 0, "wall_s": 0.01, "log": item["log"], "summary": {}})
+    monkeypatch.setattr(rhs, "warm_reset_count", lambda csv_path, child: ({}, "x"))
+    monkeypatch.setattr(rhs, "judge_warm_resets",
+                        lambda *a, **k: ({"name": "warm_resets", "passed": True, "detail": ""}, None, None))
+    monkeypatch.setattr(rhs, "analyze_scenario_csv", lambda csv_path, survive_to_t=None: dict(metrics))
+    monkeypatch.setattr(rhs, "analyze_events", lambda p: {})
+    monkeypatch.setattr(rhs, "read_run_meta", lambda csv_path, launched: meta)
+    monkeypatch.setattr(rhs, "child_launched_at", lambda child: 0.0)
+    monkeypatch.setattr(rhs, "run_ems_strategy", lambda csv_path, child: None)
+    monkeypatch.setattr(rhs, "run_eta_chg", lambda csv_path, child: None)
+    monkeypatch.setattr(rhs, "judge_scenario", lambda *a, **k: (
+        all(c["passed"] for c in base_checks), list(base_checks)))
+    if fw_spec is not None:
+        monkeypatch.setitem(rhs.FAULT_EXPECTATIONS, name, {"fw39": fw_spec})
+        monkeypatch.setattr(rhs, "scan_fw39", lambda *a, **k: {"frame": {}})
+    args = _args(only=[name], keep_going=True, settle_s=0.0, out=str(tmp_path), scenarios_only=True)
+    plan = rhs.build_plan(args)
+    results, _aborted = rhs._run_plan(plan, args, [], [], lambda m, r: None)
+    return results[0]
+
+
+BASE_OK = [{"name": "base", "passed": True, "detail": ""}]
+
+
+def test_every_logged_leg_gets_sd_log_opened_and_it_is_anded_in(monkeypatch, tmp_path):
+    on = {"enabled": True, "tag": 1}
+    r = _run_one_scenario(monkeypatch, tmp_path, "steady", on, dict(GOOD_SD), BASE_OK)
+    got = [c for c in r["checks"] if c["name"] == "sd_log_opened"]
+    assert len(got) == 1 and got[0]["passed"] and r["passed"]
+    for bad in (dict(GOOD_SD, blg_name=None), dict(GOOD_SD, error="x"), dict(GOOD_SD, run_near_open=True), None):
+        r = _run_one_scenario(monkeypatch, tmp_path, "steady", on, bad, BASE_OK)
+        got = [c for c in r["checks"] if c["name"] == "sd_log_opened"]
+        assert len(got) == 1 and not got[0]["passed"], bad
+        assert r["passed"] is False                          # ANDed into the leg verdict
+    # a leg already failing stays failing; a leg with the log OFF gets no such check
+    r = _run_one_scenario(monkeypatch, tmp_path, "steady", on, dict(GOOD_SD),
+                          [{"name": "base", "passed": False, "detail": ""}])
+    assert r["passed"] is False
+    r = _run_one_scenario(monkeypatch, tmp_path, "steady", {"enabled": False}, None, BASE_OK)
+    assert not any(c["name"] == "sd_log_opened" for c in r["checks"]) and r["passed"]
+    r = _run_one_scenario(monkeypatch, tmp_path, "steady", {}, None, BASE_OK)
+    assert not any(c["name"] == "sd_log_opened" for c in r["checks"])
+
+
+def test_sd_log_opened_is_not_duplicated_on_the_ab_leg(monkeypatch, tmp_path):
+    base = BASE_OK + [rhs.sd_log_opened_check(dict(GOOD_SD, blg_name=None))]     # the A/B judge already added one
+    r = _run_one_scenario(monkeypatch, tmp_path, "steady", {"enabled": True}, dict(GOOD_SD, blg_name=None),
+                          base)
+    assert len([c for c in r["checks"] if c["name"] == "sd_log_opened"]) == 1
+
+
+def test_rx_rate_bound_is_inclusive_at_exactly_1_percent(tmp_path):
+    """The scored span is exactly 10.000000 s (State-2 frames 1.0 s .. 11.0 s after Run entry), so the
+    counts give exact rates: 505 -> 50.5 Hz (+1.0 %), 495 -> 49.5 Hz (-1.0 %), 506 / 494 just outside."""
+    def verdict(n):
+        p = str(tmp_path / ("exact%d.csv" % n))
+        fn = lambda i: 0 if i < 1000 else (n if i >= 11000 else (i - 1000) * n // 10000)
+        _gen_csv(p, n_run=11001, la_fn=fn, host_fn=fn)
+        c, m = _judged(p)
+        assert m["frame"]["la_rx"]["run_rate_hz"] == pytest.approx(n / 10.0, abs=1e-9)
+        return c["fw39_lookahead_rx_rate"]
+    assert verdict(505)["passed"] and verdict(495)["passed"]
+    assert not verdict(506)["passed"] and not verdict(494)["passed"]
+
+
+def test_controller_one_arm_never_makes_a_persisted_refusal():
+    c, s = _ctl(retry_s=0.125), _Sock()
+    assert _tick(c, 2.0, _obs(state=1, err=2), s) == hil.HIL_CTL_CMD_ARM
+    for t in (2.25, 2.5, 3.0, 9.0):                     # the same error, far past 2 x retry_s, tx disabled
+        assert _tick(c, t, _obs(state=1, err=2), s, tx=False) is None
+    assert c.arms_sent == 1 and c.phase == "arm" and c.error is None
+
+
+def test_controller_closed_flag_after_a_gap_is_a_close_not_a_lost_log():
+    live = dict(tag=TAG, idx=2)
+    c, s = _ctl(), _Sock()
+    _tick(c, 0.0, _obs(state=1, flags=ACT, **live), s)
+    _tick(c, 1.0, _obs(state=1, flags=0, **live), s)             # the lost timer starts
+    _tick(c, 1.6, _obs(state=1, flags=CLOSED, **live), s)        # 0.6 s later: CLOSED is a sign of life
+    assert c.phase == "closed" and c.error is None

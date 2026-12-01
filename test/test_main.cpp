@@ -32250,6 +32250,14 @@ int main() {
     test_wq068_la_packet_counter();
     test_wq068_l2_arm_waits_for_a_closing_log();
     test_wq068_l3_refusal_keeps_a_standing_error();
+    test_wq068_r2_disarm_in_state_3_defers_to_idle();
+    test_wq068_r2_no_card_end_publishes_the_close();
+    test_wq068_r2_l_key_cancels_a_pending_arm();
+    test_wq068_r2_k_commands_refused_while_the_run_log_closes();
+    test_wq068_r2_state98_profile_start_does_not_cut_the_run_log();
+#if HIL_SIM
+    test_wq068_r2_ctl_close_in_state_3_defers_to_idle();
+#endif
 #if HIL_SIM
     test_wq068_l4_warm_reset_drops_run_log_requests();
 #endif

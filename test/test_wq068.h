@@ -1440,3 +1440,197 @@ static void test_wq068_l4_warm_reset_drops_run_log_requests() {
           "L4: the last Run log's error, file index and counts are kept");
 }
 #endif
+
+// -- 10. round 2: MED-3 State-3 close, the no-card end, 'L' cancel, K guards, profile start -------
+
+static void test_wq068_r2_disarm_in_state_3_defers_to_idle() {
+    test_group("WQ-068 round 2 (MED-3): a close received in State 3 (Finish) is deferred to Idle (reason 7)");
+    rl68_idle();
+    rl68_key_arm();
+    rl68_pass(3);
+    changeToRun = true;
+    rl68_pass();
+    rl68_pass(4);
+    check(mainState == 2, "State 3 close (setup): in Run");
+    changeToFin = true;
+    rl68_pass();
+    check(mainState == 3, "State 3 close (setup): State 3 reached, doState3 not yet run");
+    const uint32_t before = logRecordCount;
+    runLogDisarm();
+    check(runLogClosePending && logActive && !logCloseRequested && logRunOwned,
+          "State 3 close: runLogDisarm() defers; the log stays active, no close is requested");
+    g_mock_micros += 1000u;
+    runLogTick();                                   // still State 3: no close, one more sample
+    check(logActive && !logCloseRequested && runLogClosePending && logRecordCount == before + 1,
+          "State 3 close: runLogTick() in State 3 neither closes nor stops sampling (one more record)");
+    check(g_sd_state.truncate_calls == 0 && logFile.isOpen(), "State 3 close: nothing finished in State 3");
+    rl68_pass_nodrain();                            // doState3 -> State 1, then the deferred close
+    check(mainState == 1 && logCloseRequested && logCloseReason == LOG_CLOSE_DISARM && !runLogClosePending,
+          "State 3 close: the first pass in Idle requests the close with reason 7");
+    rl68_drain_loop();
+    const std::string* f = sd_file("RL0001.BLG");
+    check(f && rl68_trailer_reason(*f) == 7 && !logFile.isOpen() && g_sd_state.truncate_calls == 1,
+          "State 3 close: the file closes after Idle is reached, trailer reason 7");
+}
+
+#if HIL_SIM
+static void test_wq068_r2_ctl_close_in_state_3_defers_to_idle() {
+    test_group("WQ-068 round 2 (MED-3, HIL): a close control frame received in State 3 is deferred to Idle");
+    rl68_idle();
+    networkUp = true;
+    rl68_bind_host();
+    runLogArm(LOG_TYPE_HILRUN, 0x55u);
+    rl68_queue_inject(2);
+    rl68_pass();
+    check(logActive && runLogIsHil, "State 3 ctl close (setup): HL Run log open");
+    mainState = 3;                                  // as if Finish had been entered
+    const uint32_t before = logRecordCount;
+    uint8_t closeF[8];
+    rl68_build_ctl(closeF, HIL_CTL_CMD_CLOSE, 0u);
+    Udp.queue_packet(closeF, 8, RL68_HOST_IP, RL68_HOST_PORT);
+    receiveCommands();
+    check(hilCtlAccepted == 1 && runLogClosePending && logActive && !logCloseRequested,
+          "State 3 ctl close: accepted and deferred; the log stays active");
+    g_mock_micros += 1000u;
+    runLogTick();
+    check(logActive && logRecordCount == before + 1 && g_sd_state.truncate_calls == 0,
+          "State 3 ctl close: still sampling in State 3, nothing finished");
+    mainState = 1;
+    g_mock_micros += 1000u;
+    runLogTick();
+    check(logCloseRequested && logCloseReason == LOG_CLOSE_DISARM && !runLogClosePending,
+          "State 3 ctl close: the first Idle pass requests the close with reason 7");
+}
+#endif
+
+static void test_wq068_r2_no_card_end_publishes_the_close() {
+    test_group("WQ-068 round 2: the !sdAvailable end of a Run log sets CLOSED, the final counts and RUNLOG_ERR_IO");
+    rl68_idle();
+    rl68_key_arm();
+    rl68_pass(8);
+    const uint32_t written = logRecordsWritten;
+    check(logRunOwned && logActive && written > 0, "no-card end (setup): a Run log with records written");
+    sdAvailable = false;                            // the card is gone
+    logDrainTick();
+    check(!logRunOwned && !logActive && !logCloseRequested, "no-card end: the log is ended and ownership cleared");
+    check(runLogClosed && (runLogFlags() & RUNLOG_F_CLOSED), "no-card end: runLogClosed set, the CLOSED flag shows");
+    check(runLogErr == RUNLOG_ERR_IO, "no-card end: runLogErr is RUNLOG_ERR_IO");
+    check(runLogLastRecords == written, "no-card end: the final record count is kept");
+    HilObsTail t;
+    hilFillObsTail(t);
+    check(t.rlog_records == written && (t.rlog_flags & RUNLOG_F_CLOSED) && !(t.rlog_flags & RUNLOG_F_ACTIVE),
+          "no-card end: the observation tail reports it");
+    // A manual log's no-card end does not touch the Run-log state.
+    reset_test_state();
+    mainState = 98;
+    k_start_manual();
+    sdAvailable = false;
+    logDrainTick();
+    check(!runLogClosed && runLogErr == RUNLOG_ERR_NONE && !logManualActive,
+          "no-card end: a manual log ends without touching the Run-log state");
+}
+
+static void test_wq068_r2_l_key_cancels_a_pending_arm() {
+    test_group("WQ-068 round 2: 'L' with an arm pending cancels it (no re-arm, no open on the next pass)");
+    rl68_idle();
+    runLogArm(LOG_TYPE_RUN, 0u);
+    check(runLogOpenPending, "'L' cancel (setup): an arm is pending");
+    Serial.tx_clear();
+    Serial.rx_queue.push('L');
+    rl68_pass();
+    check(!runLogOpenPending && !logActive && g_sd_state.files.empty(),
+          "'L' cancel: the pending arm is cancelled and nothing opened on that pass");
+    check(Serial.tx_contains("pending arm cancelled") && !Serial.tx_contains("Run log: armed"),
+          "'L' cancel: the cancel line is printed, not the armed line");
+    rl68_pass(3);
+    check(!runLogOpenPending && !logActive && g_sd_state.files.empty(),
+          "'L' cancel: no later pass opens anything");
+    // 'L' again with nothing pending arms as before.
+    rl68_key_arm();
+    check(logActive && logRunOwned, "'L' cancel: a further 'L' arms normally");
+}
+
+// Open a Run log with undrained records, enter State 98 ('T'): the Run log is closing (reason 8).
+static void rl68_run_log_closing_in_state_98() {
+    rl68_idle();
+    rl68_key_arm();
+    g_sd_state.busy_ticks = 1000000;                // stalled card: the ring keeps its records
+    rl68_pass(6);
+    Serial.rx_queue.push('T');
+    rl68_pass_nodrain();
+}
+
+static void test_wq068_r2_k_commands_refused_while_the_run_log_closes() {
+    test_group("WQ-068 round 2: 'K 1' and 'K 0' are refused while the Run log owns the logger");
+    rl68_run_log_closing_in_state_98();
+    check(mainState == 98 && logCloseRequested && logRunOwned && logCloseReason == LOG_CLOSE_TEST_ENTRY,
+          "K guards (setup): State 98 with the Run log closing (reason 8)");
+    Serial.tx_clear();
+    k_send(" 1");
+    check(Serial.tx_contains("Run log is still closing"), "'K 1': refused with the Run-log text");
+    check(!logManualActive && logRunOwned && sd_file("ML0001.BLG") == nullptr && sd_file("ML0002.BLG") == nullptr,
+          "'K 1': logManualActive stays false and no manual file is created");
+    Serial.tx_clear();
+    k_send(" 0");
+    check(Serial.tx_contains("the running log is the Run log"), "'K 0': refused with the Run-log text");
+    check(logRunOwned && !logManualActive, "'K 0': the Run log is untouched");
+    // The status line names the owner.
+    Serial.tx_clear();
+    printSdStatus();
+    check(Serial.tx_contains("Run log"), "'K': the status names the Run log as the owner");
+}
+
+static void test_wq068_r2_state98_profile_start_does_not_cut_the_run_log() {
+    test_group("WQ-068 round 2: a State-98 profile start while a Run log drains is not logged and does not finish it");
+    // (a) 'R' (power-share profile)
+    rl68_run_log_closing_in_state_98();
+    const uint32_t recs = logRecordCount;
+    const uint32_t ring0 = logRingCount;
+    check(ring0 >= 5 && ring0 <= recs, "profile start (setup): the Run log holds records undrained");
+    g_pin_value[MOT_PWR_ENABLE] = HIGH;
+    setManualMotorCurrent(3.0f);
+    Serial.tx_clear();
+    Serial.rx_queue.push('R');
+    doState98();
+    check(powerShareProfileActive, "profile start 'R': the profile itself runs");
+    check(Serial.tx_contains("Run log still closing"), "profile start 'R': the log is refused with the Run-log text");
+    check(logFile.isOpen() && g_sd_state.truncate_calls == 0 && logRunOwned && logRingCount == ring0 &&
+          sd_file("PS0002.BLG") == nullptr && sd_file("PS0001.BLG") == nullptr,
+          "profile start 'R': the Run log was not finished, its ring is intact, no PS file exists");
+    check(!logActive && !logManualActive, "profile start 'R': the profile runs unlogged");
+    g_sd_state.busy_ticks = 0;
+    sd_drain_until_closed();
+    const std::string* f = sd_file("RL0001.BLG");
+    check(f && rl68_trailer_reason(*f) == LOG_CLOSE_TEST_ENTRY && rl68_records_in(*f) == recs,
+          "profile start 'R': the Run log ends through the drain, trailer reason 8, no record lost");
+
+    // (b) 'T' (trapezoid)
+    rl68_run_log_closing_in_state_98();
+    const uint32_t recs2 = logRecordCount;
+    const uint32_t ring0b = logRingCount;
+    g_pin_value[MOT_PWR_ENABLE] = HIGH;
+    Serial.tx_clear();
+    Serial.rx_queue.push('T');
+    doState98();
+    g_mock_millis += 1000;
+    feed_serial_line(" 5 0 100");
+    check(trapProfileActive, "profile start 'T': the trapezoid itself runs");
+    check(Serial.tx_contains("Run log still closing") && logFile.isOpen() && g_sd_state.truncate_calls == 0 &&
+          logRingCount == ring0b && sd_file("TP0002.BLG") == nullptr && sd_file("TP0001.BLG") == nullptr,
+          "profile start 'T': refused for logging, the Run log intact, no TP file");
+    g_sd_state.busy_ticks = 0;
+    sd_drain_until_closed();
+    f = sd_file("RL0001.BLG");
+    check(f && rl68_trailer_reason(*f) == LOG_CLOSE_TEST_ENTRY && rl68_records_in(*f) == recs2,
+          "profile start 'T': the Run log ends with reason 8 and every record");
+
+    // (c) unchanged: a State-98 open with NO Run log still logs
+    reset_test_state();
+    mainState = 98;
+    g_pin_value[MOT_PWR_ENABLE] = HIGH;
+    setManualMotorCurrent(3.0f);
+    Serial.rx_queue.push('R');
+    doState98();
+    check(logActive && !logRunOwned && std::string(logFileName) == "PS0001.BLG",
+          "no Run log: a State-98 profile start still opens PS0001.BLG (unchanged)");
+}
