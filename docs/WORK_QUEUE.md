@@ -42,9 +42,7 @@ updated: 2026-12-01
 | WQ-044 | Purge Prediction Scheme | Predict H-20 purges and move the share and charge requests off them | P1 | L | queued | — | firmware |
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-068 | Feedforward Measurement Logging | Log and observe the fw v39 feedforward in Run, on the bench and on HIL | P1 | L | blocked:owner-machine | — | firmware |
-| WQ-070 | Look-Ahead Grid Sampling | Sample the HIL look-ahead profile on the 20 ms grid and scope the phase-error check | P1 | S | claimed:round-20261130-5 | — | hil |
 | WQ-071 | HIL Warm Reset Look-Ahead | Clear the look-ahead latch in hilWarmReset() so a 22-byte leg never runs FFL-18 | P1 | S | queued | — | firmware |
-| WQ-072 | Loop Counter Unwrap | Unwrap the u8 loop_seq over long frame intervals in the HIL loop-mean scoring | P1 | S | claimed:round-20261130-5 | — | hil |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | WQ-068 | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
@@ -1118,50 +1116,6 @@ host-plant run of one leg with `--sd-log` against a fake board; record the frame
 
 ---
 
-### WQ-070 Look-Ahead Grid Sampling — Sample the HIL look-ahead profile on the 20 ms grid and scope the phase-error check
-
-- **Status:** claimed:round-20261130-5 · **Priority:** P1 · **Size:** S · **Track:** hil · **Env:** any
-- **Added:** 2026-11-30 by orchestration session (round-20261130-5; WQ-062 Fw39 HIL Campaign Block A, `lookahead-fallback` analysis, report `HIL Results/hil_report_20261130_223358`)
-- **Depends on:** — · **Blocks:** —
-
-**Context.** On the first fw v39 HIL Block A (firmware `c24e4ca`), `lookahead-fallback` FAILed two checks, with no board
-defect:
-- `la_faulted_ramp_smooth` 1.1099 A against 0.50 A is a SIMULATOR ARTEFACT. The HIL `PiCommander` (`tools/hil_plant_sim.py`)
-  builds each 33-byte look-ahead frame from `piecewise(v_profile, t)` at its jittered host send time, with the look-ahead
-  at t+20 / t+40 ms, so successive frames disagree by about 0.01 m/s per 20 ms on a 0.5 m/s^2 ramp. FFL-18 (a_ref = the
-  discrete slope, TAU_REF = Ts) turns each disagreement into a one-tick pulse of about delta x M_EFF / (K_F x Ts), about
-  2354 A per m/s (frame 274: 0.94 A predicted, 1.09 A measured). `exact-tick` (1.2197 A, 34 changes over 0.5 A) and
-  `purge-dip` (0.8054 A) show it too; `share-step`'s grid-exact timeline ramp shows 0.0054 A. The real Pi sends grid-exact
-  50 Hz table values (thesis D-547).
-- `fw39_ff_phase_error` 1.0975 against 0.5 frame is a SCORING SCOPE defect. All 180 violations fall inside the leg's
-  22-byte fallback window (12.0011-15.9619 s); outside it 665 frames score max 0.467. In the fallback window a dropped
-  22-byte packet is invisible (no frame index), so the next one counts as d = 1 with ph about -1. The `x_max < X_HOLD`
-  criterion fails on 2 rows at a 41-42 ms drop gap (d = 2 arrivals).
-The FF-on Block B legs (thesis feedforward results) would carry the same pulses, so Block B waits for this fix.
-
-**Scope.**
-- In look-ahead mode, the `PiCommander` samples the speed profile at the frame's deadline-grid time j x 20 ms and at
-  (j+1) x 20 / (j+2) x 20 ms, not at the jittered send time; the frame index stays j. Apply it to every look-ahead source
-  (EMS `v_profile`, `pi_timeline` ramps, `pi_lookahead` legs). Leave the 22-byte stream's content unchanged (its timing is
-  already on the grid since WQ-066). Re-pin under D-136 any captured look-ahead digest that moves (`tools/test_hil_lookahead.py`,
-  `tools/test_wq068.py` `CAPTURED_STREAMS`), and prove the 22-byte digests do NOT move.
-- `fw39_ff_phase_error` (`tools/run_hil_suite.py`, `_judge_fw39_scored` / `_scan_obs_tail`): score only frames received
-  while the board is on the 33-byte path (exclude the scenario's declared 22-byte fallback windows and frames whose
-  `ff_bits` show the fallback path); score the `x < X_HOLD` criterion away from d = 2 arrivals; where a leg delays frames
-  on purpose, derive its late-frame bound as late_ms / 20 + 0.1 frame and keep D-623's 0.5 frame everywhere else. Keep
-  `la_faulted_ramp_smooth`'s 0.50 A bound.
-- Optional if small: `share_step_drive_held` uses a minimum-based floor instead of the peak.
-- Out of scope: firmware; the 22-byte stream; WQ-069's legs (soc-depletion, handoff-sag, fw26-clamp-sweep).
-
-**Acceptance.** An offline look-ahead run of `lookahead-fallback` and `exact-tick` shows successive frames agreeing to
-the grid (frame-to-frame setpoint differences equal the profile's grid differences); the re-scored Block A CSVs
-(`hil_report_20261130_223358`) give `fw39_ff_phase_error` PASS on `lookahead-fallback` with the fallback window excluded;
-targeted tests pass; D-136 re-pins name old and new values.
-
-**Verification.** Record the offline frame check, the re-scored values, and the test counts.
-
----
-
 ### WQ-071 HIL Warm Reset Look-Ahead — Clear the look-ahead latch in hilWarmReset() so a 22-byte leg never runs FFL-18
 
 - **Status:** queued · **Priority:** P1 · **Size:** S · **Track:** firmware · **Env:** any
@@ -1193,38 +1147,6 @@ configurations. Owner-verifiable: flashing needs Ricky's approval; after it, a H
 by a 22-byte leg shows `ff_bits` bit0 clear on the second leg.
 
 **Verification.** Test counts, compile sizes; after the flash, the `ff_path_clean` check on a mixed-order run.
-
----
-
-### WQ-072 Loop Counter Unwrap — Unwrap the u8 loop_seq over long frame intervals in the HIL loop-mean scoring
-
-- **Status:** claimed:round-20261130-5 · **Priority:** P1 · **Size:** S · **Track:** hil · **Env:** any
-- **Added:** 2026-12-01 by orchestration session (round-20261130-5; WQ-062 Fw39 HIL Campaign, SD-logging A/B result)
-- **Depends on:** — · **Blocks:** —
-
-**Context.** `_scan_obs_tail()` in `tools/run_hil_suite.py` computes the HIL loop mean as the sum of `board_us` deltas over the
-sum of `loop_seq` deltas, taking each u8 delta modulo 256. On the HIL rig the loop is unpaced (about 8 us per pass in Idle,
-12 us in Run, 21.6 us in Run with SD logging on), so `loop_seq` wraps after about 2-5 ms, and any frame interval longer
-than 256 passes aliases (frame intervals of 2-3.5 ms occur on about 2 % of State-2 frames). The A/B result of the fw v39
-campaign (`sd-log-ab-meas-ff` against `drive-ripple-meas-ff`, `HIL Results/hil_report_20261201_000559`) therefore reports
-the loop mean as PROVISIONAL: 21.6 us with logging on against 12.5 us off. The drive-tick check and the loop maximum are
-not affected.
-
-**Scope.**
-- Unwrap each `loop_seq` delta against the expected pass count: with a first-pass mean m0 from short intervals (for example
-  d_us <= 1.5 ms), take the delta k that minimises |d_us / m0 - (dseq + 256 k)|; skip an interval when the unwrap is
-  ambiguous (the two nearest candidates within 25 % of each other), and report how many were unwrapped or skipped.
-- Remove the PROVISIONAL label from the loop mean when no interval was ambiguous; keep it otherwise.
-- Tests: synthetic CSVs with intervals of 0.9-4 ms at 8, 12 and 22 us per pass, where the mod-256 mean is wrong and the
-  unwrapped mean is exact; an ambiguous case.
-- Re-score, read-only, the A/B pair and `ems-drive-cycle` in `HIL Results/hil_report_20261201_000559` and
-  `hil_report_20261130_235401`, and report the corrected loop means.
-- Out of scope: the firmware (a wider loop counter is a firmware change); the drive-tick check.
-
-**Acceptance.** The new tests pass with the unwrap and fail with the old mod-256 sum; the targeted tool tests pass; the
-corrected A/B loop means are reported.
-
-**Verification.** Test counts and the re-scored values.
 
 ---
 
@@ -1265,6 +1187,12 @@ hold; the ripple and ramp criteria of section 6.6 are recorded against the FF-of
 Ideas noted but not yet turned into items (an exploratory session may
 promote one with `work-queue-add`):
 
+- **Partner CSV Subfolder Lookup** (2026-12-01, from WQ-072): `_partner_csv()` in `tools/run_hil_suite.py` looks for the SD-logging A/B partner in the same directory, but `hil_report_analysis` moves each CSV into `scenario_<leg>_hifi/`, so re-scoring an analysed report folder reports the A/B as not measured.
+- **DP Replay Floor H-20** (2026-12-01, from WQ-062): re-derive the `ems-dp-replay` `signal_dp_fc_current_railed` 0.95 A floor from the H-20 DP table (the board reads 0.8820 A, identical to campaign II; the H-20 table commands a 0.625 rail).
+- **Phase-Aware Step Settle** (2026-12-01, from WQ-062): `drive-ripple-force-ff` `ripple_step_settle` FAILs because `predict_step()` starts the 1x force ripple at phase 0 (board fly_theta 2.735 rad at the step); make the prediction phase-aware or score a one-revolution-averaged settle (1.256 s).
+- **FTP75S Hash Exclusion** (2026-12-01, from WQ-062): add `FTP75S_` to `CONSTANTS_EXCLUDE_PREFIXES` in `tools/hil_plant_sim.py` so scenario-timing constants do not move `constants_hash` (moved 4749d0ab -> 4d175874 by WQ-067 with no model change).
+- **SD Open Stall Loop Max** (2026-12-01, from WQ-062): the 35 ms Run-log open stall shows as a `board_us` step but not in the frame's `loop_period_max_us`; find out why (firmware observability).
+- **MPC Hold Gap Unpark** (2026-12-01, from WQ-062): ems-mpc (0.374) and ems-ftp75-mpc (0.490) FAIL `signal_mpc_share_prediction` on the planner HOLD gap of I-18 MPC Release Preview; un-parking I-18 needs an owner decision.
 - **Fw40 FC Charging HIL Legs** (2026-11-30, D-141 / D-143): the HIL legs that need FC charging (the fw v40 set in `docs/hil_campaign_plan_fw39.md`, classified by WQ-061) run on fw v40 with `FC_CHARGE_ALLOWED` 1 and the BQ25798 charger. Promote when WQ-043 BQ25798 Charger Firmware lands.
 - **D16 Lever Mass Rewalk** (2026-11-30, from WQ-056): the walked H-20 lever constants `EMS_LEVER_H20_WALK_*` in `tools/sdp_ems_solver.py` re-walk at the as-built mass to L_share 0.5671181 (-60 ppm) and L_chg(0.88) 0.3810448 (+8 ppm), inside their +/- 2 % spread, so they were held; the measured-era charge lever was not re-walked. Promote if the EMS rework needs the levers at ppm precision.
 - **Charger Sim Mass Literal** (2026-11-25, from WQ-051): `hardware/charger_evm_r8/sim/regen_nocut/run.py` hard-codes `M_EFF = 3.5`; align it with the as-built 3.54873559723 kg or record it as an era value when the charger sim is next run.

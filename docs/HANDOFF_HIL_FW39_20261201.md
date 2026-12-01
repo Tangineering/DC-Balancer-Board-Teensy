@@ -217,9 +217,10 @@ Leg v-bus-sense-offset in `hil_report_20261130_223358` (12 s, 1 ms frames).
   The campaign found one board defect in the firmware state handling (section 3.1), which a reboot and the leg
   order worked around.
 - **W10 (host tick rate):** achieved rate 999.8 to 999.9 Hz on every analyzed leg (0.01 to 0.02 % below 1 kHz). The
-  HIL main loop is unpaced (about 8 to 12 us per pass); the realized main-loop period of fw v39 comes from hardware,
-  not from HIL. Loop-mean figures from the observation frame are provisional because loop_seq is u8 and wraps after
-  about 3 ms.
+  HIL main loop is unpaced: about 2.95 to 2.97 us per pass in Run (WQ-072 Loop Counter Unwrap; ems-drive-cycle
+  2.948 us FF off and 2.949 us FF on, drive-ripple-meas 2.971 us FF off and 2.973 us FF on). The realized main-loop
+  period of fw v39 comes from hardware, not from HIL. The earlier frame loop means of 8 to 22 us were aliases of the
+  u8 loop_seq, which wraps after about 0.77 ms at this rate.
 - **W11 (host tests at the flashed commit `c24e4ca`):** run_tests 6290, run_tests_bench 732, run_tests_hil 6556,
   run_tests_encoder 51, all 0 failed; Python stdlib 2842 and numpy 3636 passed.
 
@@ -251,7 +252,8 @@ Leg v-bus-sense-offset in `hil_report_20261130_223358` (12 s, 1 ms frames).
   dropped); rlog_open_ms 35 on A-sdlog (HL0001.BLG; the 10 s leg ended before the close was reported). The blocking
   open is a 35 ms main-loop stall in Idle (board_us step of 35 083 us), which `loop_period_max_us` does not show.
   Logging changes no control behaviour: drive tick 2000.0 vs 2000.0 us, lock-ins within 0.32 %, step settle
-  1.2292 vs 1.2293 s; the loop mean rises by 9.2 us (provisional).
+  1.2292 vs 1.2293 s; the loop mean rises from 2.973 to 3.308 us per pass (+0.335 us, +11 %), the loop maximum
+  from 97 to 99 us (WQ-072 Loop Counter Unwrap; the earlier 12.5 vs 21.6 us were aliases of the u8 loop_seq).
 - **EMS strategies run safely (goal 1):** in the clean Block C (`hil_report_20261130_230538`) and C-ftp75, no leg has
   a fault in Run; peak I_fc is at most 1.1993 A (ems-sdp, under the 1.25 A ceiling); the hydrogen totals repeat
   campaign II within 0.06 % on the SDP, Y, FTP-75 5050 / sdp / dp legs (1 % on ems-y-b00-v1).
@@ -275,7 +277,7 @@ Leg v-bus-sense-offset in `hil_report_20261130_223358` (12 s, 1 ms frames).
 4. Tools: I-18 MPC Release Preview (a source-aware planner HOLD state) closes the ems-mpc and ems-ftp75-mpc FAILs.
 5. Suite: on lookahead-fallback the phase-error bound has a margin of 0.017 frame at 8 ms late.
 6. Firmware observability: `loop_period_max_us` does not show the SD-open stall; loop_seq is u8 and wraps after
-   about 3 ms (the scorer unwrap is queued).
+   about 0.77 ms on the HIL loop (the scorer unwraps it since WQ-072, using `loop_period_max_us` as a bound).
 7. Plan: the W3 row cites a 0 to 1.2 m/s step that ems-drive-cycle does not contain (section 4.3); W6's 0.219 figure
    needs a recheck (section 4.5).
 8. Modeling: the FFL-18 launch pulse (section 4.9).

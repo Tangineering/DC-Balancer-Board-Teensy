@@ -902,7 +902,9 @@ ledgers under `HIL Results/hil_report_20261130_*` / `_20261201_*` and `HIL Resul
   40 ms; drive_ff_prototype.md section 2 item 4), a D-138 question.
 - **SD logging (WQ-068) on hardware:** rlog_open_ms 32-35, rlog_close_ms 33; the blocking open stalls the loop about
   35 ms in Idle (allowed outside Run; not visible in loop_period_max_us); the drive tick and the control behaviour are
-  unchanged with logging on. loop_seq is u8 and wraps after about 3 ms, so frame loop means are provisional until WQ-072 Loop Counter Unwrap.
+  unchanged with logging on. The HIL loop runs about 2.97 us per pass in Run, 3.31 us with logging on (+0.34 us;
+  WQ-072 Loop Counter Unwrap; the u8 loop_seq wraps after about 0.77 ms, so the 12.5 / 21.6 us read during the
+  campaign were aliases).
 - **Tooling fixed during the campaign:** WQ-066 (22-byte stream on the 20 ms grid), WQ-069 (soc-depletion now
   latches UV_BATT at 239.34 s as required; handoff-sag soc0 0.90; fw26-clamp-sweep window inset 4.0 s for the fw v39
   law's post-rail recovery), WQ-070 (look-ahead sampled on the 20 ms grid, removing about 1 A one-tick pulses;

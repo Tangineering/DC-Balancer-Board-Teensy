@@ -35,6 +35,46 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-070 Look-Ahead Grid Sampling — Sample the HIL look-ahead profile on the 20 ms grid and scope the phase-error check
+
+- **Closed:** 2026-12-01 · **Outcome:** done-with-deviations
+- **Executed by:** execution agent on Opus; orchestrator review on Opus · **Round:** round-20261130-5
+- **Commits / PR:** f580bfa, merged in bcd26f5 via int-r5b, fast-forwarded to main at 0015aed
+
+**What was done.** `tools/hil_plant_sim.py`: in look-ahead mode `PiCommander.tick()` samples each 33-byte frame at its deadline-grid time (`_la_due()`), covering EMS profile frames, the timeline walk, the +20/+40 ms peeks (rounded to 1 ns) and the fallback-window decision; the 22-byte look-ahead-off stream is byte-identical. `tools/run_hil_suite.py`: `fw39_ff_phase_error` excludes the declared 22-byte fallback windows (`_fw39_phase_scope()`), scores `x < X_HOLD` away from d >= 2 arrivals, and uses late_ms / 20 + 0.1 (never below 0.5) on delayed-frame legs; a new `ff_path_clean` check FAILs a 22-byte leg whose State-2 frames show `ff_bits` bit0 on a 65-byte board. One D-136 re-pin (`CAPTURED_STREAMS[("share-step", True)]`); docs in `docs/HIL_USER_MANUAL.md` section 8 and `docs/HIL_SCENARIOS.md` 12.11.
+
+**Why.** WQ-062 Block A: `lookahead-fallback` FAILed `la_faulted_ramp_smooth` (1.1099 A, the jittered look-ahead sampling turned into one-tick FFL-18 pulses) and `fw39_ff_phase_error` (1.0975, all violations inside the 22-byte fallback window).
+
+**Deviations.** (1) Added scope from the orchestrator: `ff_path_clean`, after the campaign found the FFL-18 look-ahead latch surviving `hilWarmReset()` (WQ-071). (2) ff_bits has no fallback bit, so the exclusion uses the sidecar's declared windows. (3) The late-frame bound applies to every frame of a delayed-frame leg. (4) The timeline peek rounding also fixed a pre-existing share-step mismatch (98 frames). (5) The optional `share_step_drive_held` floor was not done.
+
+**Verification.** Agent: offline jittered-clock frame check 0 mismatches on exact-tick, lookahead-fallback and purge-dip; 22-byte streams byte-identical on 6 scenarios; targeted tests 166 + 92 passed. Orchestrator on the combined branch: 984 passed. Board (WQ-062 A2b, `HIL Results/hil_report_20261201_000356`, firmware c24e4ca, tooling 0015aed): exact-tick, lookahead-fallback, share-step and purge-dip all PASS; `la_faulted_ramp_smooth` 0.0375 A (bound 0.50 A); `fw39_ff_phase_error` 0.4835 on lookahead-fallback; `ff_path_clean` PASS on every 22-byte leg run after the reboot.
+
+**Follow-ups.** The lookahead-fallback phase-error margin is 0.017 frame at 8 ms late (hand-off section 6 item 5).
+
+---
+
+---
+
+### WQ-072 Loop Counter Unwrap — Unwrap the u8 loop_seq over long frame intervals in the HIL loop-mean scoring
+
+- **Closed:** 2026-12-01 · **Outcome:** done-with-deviations
+- **Executed by:** execution agent on Opus; orchestrator review on Opus · **Round:** round-20261130-5
+- **Commits / PR:** 3c9abef, merged in 8a7205f
+
+**What was done.** `tools/run_hil_suite.py`: `_unwrap_one()` and `_unwrap_loop_intervals()` unwrap each u8 `loop_seq` delta as dseq + 256k, keeping only candidates that satisfy the hard bound (n + 1) x `loop_period_max_us` >= d_us and taking the one nearest d_us / m0; an interval whose two nearest feasible candidates lie within 25 % of each other is skipped. m0 is seeded from the mean `loop_period_last_us` of the scored frames and refined on the short intervals; without that column the seed is the short-interval mean, and without any seed the old mod-256 sum is kept and marked PROVISIONAL. `_scan_obs_tail()` reports the census (`m0_us`, `n_unwrapped`, `n_bound`, `n_ambiguous`, `provisional`); `_judge_sd_log_ab()` prints it. Ten new test cases in `tools/test_wq068.py` fail on the previous code.
+
+**Why.** The fw v39 HIL campaign (WQ-062) reported the SD-logging A/B loop means as provisional because `loop_seq` is u8.
+
+**Deviations.** (1) The m0 seed is the mean `loop_period_last_us`, not the item's short-interval mean: the HIL loop runs at about 3 us per pass, so even 1 ms intervals wrap and a short-interval seed is itself aliased (it gave 12.44 us as "exact", which the loop-max bound proves impossible on 3,000-8,700 intervals per leg). (2) The feasibility bound was added. (3) The item's Context figures (8-22 us per pass) were themselves aliases. Orchestrator: the hand-off `docs/HANDOFF_HIL_FW39_20261201.md` (sections 4.8 W10, 4.10, 6 item 6) and the CLAUDE.md addendum were corrected to the unwrapped figures.
+
+**Verification.** Agent: `tools/test_wq068.py` 88 passed; the 10 new cases fail against the old `run_hil_suite.py`. Orchestrator on main after the merge: `test_wq068.py`, `test_run_hil_suite.py`, `test_hil_fw39.py`, `test_hil_lookahead.py` 994 passed, 1 skipped. Re-scored campaign CSVs (read-only): sd-log-ab-meas-ff 21.619 -> 3.308 us (54617 of 54617 unwrapped, exact); drive-ripple-meas-ff 12.453 -> 2.973 us (2 of 53817 ambiguous); ems-drive-cycle-ff 12.079 -> 2.949 us; FF-off drive-ripple-meas 12.419 -> 2.971 us; ems-drive-cycle 12.229 -> 2.948 us. The SD-logging cost is +0.335 us per pass (+11 %), not +9.2 us; the drive tick is 2000.0 us in both legs.
+
+**Follow-ups.** `_partner_csv()` looks for the A/B partner in the same directory, but `hil_report_analysis` moves each CSV into a `scenario_<leg>_hifi/` subfolder, so re-scoring an analysed report folder reports the A/B as not measured (parking lot: Partner CSV Subfolder Lookup).
+
+---
+
+---
+
 ### WQ-062 Fw39 HIL Campaign — Run the partial fw v39 HIL campaign and hand the results to the thesis
 
 - **Closed:** 2026-12-01 · **Outcome:** done-with-deviations
