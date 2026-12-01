@@ -399,19 +399,40 @@ the fw v24 expectation; the fw v23 record it replaces is kept at the end.
 
 ## 5. Source-model endurance
 
-### soc-depletion (400 s in the suite, any engine, suite forces `--soc0 0.20`)
+### soc-depletion (300 s in the suite, any engine, suite forces `--soc0 0.82`)
 
 - **Tests:** a sustained battery-only load (share railed to 0.0, so FC_BUS is cut
-  and BT carries everything): V_batt walks down the OCV curve toward
-  `LIMIT_V_BATT_MIN` — the honest UV_BATT path.
-- **Pass/fail:** only `FAULT_UV_BATT` is allowed (not required — arrival depends on
-  `--soc0`/`--capacity-ah`); the board must survive the load ramp to t = 13 in Run;
-  and a disjunctive depletion proof must hold: SoC fell by ≥ 0.05 **or** UV_BATT
-  latched after the ramp. The two arms foreclose each other, so either satisfies
-  the objective. Measured latch: 270.7 s against the ~273 s estimate.
+  and BT carries everything): V_batt walks down the OCV curve to
+  `LIMIT_V_BATT_MIN` — the honest UV_BATT path, and the thesis W7 drained-pack
+  reading (`docs/hil_campaign_plan_fw39.md` section 4.5).
+- **Pass/fail:** `FAULT_UV_BATT` is **required**, latched at or after t = 13 (the
+  end of the load ramp; an earlier latch is a load-step sag, not depletion), and
+  it is the only fault allowed; the board must survive the load ramp to t = 13 in
+  Run; and the SoC must fall by ≥ 0.05 over the run. The two proofs are
+  conjunctive: the latch stops the draw, so a latch early enough to be a sag
+  leaves the fall short of 0.05.
+- **Design (WQ-069, 2026-11-30).** The fw v30 floor is an armed leaky dwell: it
+  arms on any post-bring-up tick with the BT pair closed and V_batt ≥
+  `V_BATT_ARM_THRESH` 7.8 V (Idle as well as Run), adds dt below 7.4 V, leaks
+  0.05 dt above it, and latches at 1000 ms. The old `--soc0 0.20` start (OCV
+  7.40 V) never armed it, so Block A (`hil_report_20261130_223358`) walked V_batt
+  to 5.43 V with no latch. At `--soc0 0.82` (OCV 8.008 V) an offline replay of
+  the Block A board's actuator words into the hi-fi plant gives: armed in Idle at
+  ~0.62 s, 0.19 V above the arm threshold; loaded V_batt 7.523 V at 16 s (+0.12 V
+  over the floor); V_batt falling ~0.45 mV/s at a constant 38.85 W of pack power;
+  crossing 7.4 V at **238.34 s**, latch at **239.34 s**, SoC 0.7536 (a fall of
+  0.066 = 1.32× the 0.05 floor). The same replay at the Block A soc0 reproduces
+  the board's V_batt to 4 decimals.
+- **Uncertainty budget.** The plant is deterministic given the board's actuator
+  words, so the residual is pack power: ±1 % moves the latch ∓17.5 s (±2 %:
+  205–275 s), and soc0 ±0.01 moves it ±35 s. The 300 s duration is the predicted
+  latch + 61 s, which covers −3.5 % of pack power. The OCV/Rs curve itself is
+  `TODO(calibrate)` (`tools/hil_electrical.py` `BatterySource`).
 - **Why useful:** the only long-horizon pack-model coverage, and the only path to a
-  genuine (not sensor-injected) UV_BATT. The disjunctive gate replaced a threshold
-  that was physically unreachable and had rubber-stamped a dead board.
+  genuine (not sensor-injected) UV_BATT. History: the 2026-08-30 derivation
+  (`--soc0 0.20`, 400 s, a disjunctive SoC-fall-or-latch proof) was built for the
+  fw v5 6.2 V floor, where the latch at soc ≈ 0.113 foreclosed the fall; it
+  measured a latch at 270.7 s in that era.
 
 ## 6. EMS (Mode A) scenarios
 
@@ -1859,7 +1880,7 @@ Legs whose subject is the velocity loop itself, not energy management. They borr
 
 ## 7. Share-loop and topology scenarios
 
-### handoff-sag (24 s, hifi only)
+### handoff-sag (24 s, hifi only, suite forces `--soc0 0.90`)
 
 - **Tests:** the TP0178/TP0201 class: at a 0.74 A pre-load the share setpoint is
   railed to 0.0, so the setpoint latch cuts FC off the bus; a +1.5 A step at t = 20
@@ -1873,6 +1894,15 @@ Legs whose subject is the velocity loop itself, not energy management. They borr
   the whole (8, 20) s window (≤ 200 set ticks), proving the cut actually happened
   and held. The 2 s gap between the cruise step and the rail command is
   load-bearing: the drive transient must settle below the 0.5 A cut guard first.
+- **Pack-floor margin (WQ-069, 2026-11-30).** The suite starts this leg at
+  `--soc0 0.90` (OCV 8.120 V). At the default 0.70 (OCV 7.857 V) the +1.5 A
+  step put ~5.0 A on the pack and V_batt settled 43 mV under the fw v30
+  `LIMIT_V_BATT_MIN` 7.4 V, so the armed dwell latched `FAULT_UV_BATT` at
+  22.706 s and Block A (`hil_report_20261130_223358`) failed `fault_allow_only`.
+  An offline replay of that run's actuator words at 0.90 gives 4.86 A on the
+  pack after the step and V_batt 7.655 V at the 24 s run end, **0.255 V above
+  the floor**, settling toward 7.631 V (+0.231 V). `UV_BATT` is deliberately
+  not in `allow_only`: a latch here means the stimulus left its design point.
 - **Why useful:** live reproduction of a recorded bench hazard class, and the
   single-source sag depth on the hi-fi droop model.
 - **⚠️ THE UV-DWELL OBJECTIVE MOVED OUT (2026-09-01, operator ruling).** This scenario
@@ -2001,9 +2031,19 @@ Legs whose subject is the velocity loop itself, not energy management. They borr
   transitions the per-region windows exclude — `I_batt` at or under **2.4 A**
   (walked worst case 1.6130 A, `LIMIT_I_BT_MAX` 3.0 A) and `I_fc + I_batt` at or
   under **3.6 A** (walked worst case 2.016 A). ⚠️ The settled window is inset
-  **2.5 s** from each region start, not 1.5 s: regions 2 and 9 step from
-  standstill to 3.0 m/s and rail the drive controller at its 12 A clamp for
-  about 1.69 s.
+  **4.0 s** from each region start (`_FW26_SWEEP_SETTLE_S`; 2.5 s until
+  WQ-069, 1.5 s before H3): regions 2 and 9 step from standstill to 3.0 m/s
+  and rail the drive controller at its 12 A clamp for about 1.69 s, and under
+  the fw v37–v39 drive law the droop words keep moving through the post-rail
+  recovery (motor 3.92 A against 4.78 A settled, speed overshoot +5.5 %). On
+  fw v39 Block A (`hil_report_20261130_223358`) the 2.5 s inset opened region 2
+  at `mdac_bt` 5868 against the ≤ 5804 pin (76 ticks over) with the `mdac_fc`
+  floor passed by 27 codes. Measured on that run, the last sample more than
+  2 codes off a region's settled range is at t0 + 3.687 s (region 9; region 2
+  3.683 s); 4.0 s clears it by 0.31 s, every region check passes, and region 2
+  reads `mdac_fc` 5110–5111 (111 codes over the floor) and `mdac_bt`
+  5625–5626 (178 codes under the pin). Each scored window is 2.0 s (2000 ticks,
+  clamp-duty floor 1560); the ±10 % band and the pins are unchanged.
 - **The droop-code pins, on the board.** Two arms, and only the second
   discriminates fw v25 from fw v26.
   - *Model fidelity, three standstill sub-threshold regions.* The droop codes
@@ -2038,7 +2078,8 @@ Legs whose subject is the velocity loop itself, not energy management. They borr
   region's commanded share, and the share axis steps once the drive
   controller's own current rail has cleared (0.27 s and 1.08 s at the two
   boundaries, at the measured 1.85 m/s² rail acceleration). The bridge ends
-  1.0 s before the 2.5 s settle inset opens the first scored sample, and
+  2.5 s before the 4.0 s settle inset opens the first scored sample (1.0 s
+  before the 2.5 s inset this was written against), and
   `run_hil_suite.py` asserts that relation at import. The hazard statement is
   `docs/fw26_current_ceiling_governor.md` section 8.6.
 - **⚠️ Ten of the entry's checks PASSED on that run and every one is
