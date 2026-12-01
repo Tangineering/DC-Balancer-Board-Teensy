@@ -211,6 +211,15 @@ durations are on the frame (`rlog_open_ms`, `rlog_close_ms`) and in the run side
 The stall still enters the WQ-055 loop maximum of the next frame (and of the first BLG
 records, by design); the logging A/B therefore scores State 2 only.
 
+**The backlog after an Idle stall.** The injection frames that queued during the stall
+are drained by the next passes (`UDP_DRAIN_MAX_PER_TICK` per pass), and the newest of
+each drain is committed as FRESH (`hilLastFrameMs = millis()`), although it may be up to
+the stall duration old. In Idle this is harmless: the plant is at rest and no control
+loop runs on it. The tooling keeps Run away from it: `SdLogController` records the board
+time from the open to Run entry (`results.sd_log.open_to_run_ms`) and flags a Run that
+starts within the open duration + 100 ms (`run_near_open`), and the suite's
+`sd_log_opened` check fails on that flag. The firmware is unchanged for this.
+
 ## Link-loss behaviour: hold, then zero, then latch — and (fw v22/v23) auto-recover
 
 Three thresholds and one recovery path. The staging is deliberate:

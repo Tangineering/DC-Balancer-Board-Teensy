@@ -4943,7 +4943,11 @@ uint16_t       pkt_counter_T = 0;
 #define HIL_SYNC_OUTPUT   0xB6u
 #define HIL_INJECT_SIZE   40
 #define HIL_OUTPUT_SIZE_V25 18   // the fw v25..v39 (pre-WQ-068) layout: bytes 0..16 + checksum
-#define HIL_OUTPUT_SIZE   65     // WQ-068: bytes 0..16 unchanged, tail 17..63, checksum at 64
+#define HIL_OUTPUT_SIZE   65     // WQ-068: bytes 0..16 unchanged, tail 17..63, checksum at 64.
+                                 // NOTE the host name differs: tools/hil_plant_sim.py keeps
+                                 // HIL_OUTPUT_SIZE = 18 (the fw v25 layout) and calls this
+                                 // length HIL_OUTPUT_SIZE_WQ068 (= 65); HIL_OUTPUT_SIZE_V25 here
+                                 // is the host's HIL_OUTPUT_SIZE.
 // WQ-068 HIL CONTROL FRAME, host -> Teensy, 8 bytes, little-endian, same UDP port:
 //    0  1  sync 0xB7
 //    1  1  cmd: HIL_CTL_CMD_ARM (1) arms the HIL Run log, HIL_CTL_CMD_CLOSE (2) closes it
@@ -7653,7 +7657,9 @@ static uint16_t runLogParseIndex(const char *name) {
 void runLogArm(uint8_t type, uint32_t tag) {
     if (logRunOwned && logActive) return;              // already open and sampling: no-op
     if (mainState != 0 && mainState != 1) {
-        runLogErr = RUNLOG_ERR_STATE;
+        // Review L3: record the refusal only when no earlier error is standing, so a repeated
+        // arm cannot overwrite the cause the host has not read yet.
+        if (runLogErr == RUNLOG_ERR_NONE) runLogErr = RUNLOG_ERR_STATE;
         return;
     }
     runLogOpenPending  = true;
@@ -7707,7 +7713,14 @@ void runLogTick() {
         if (logRunOwned && logActive) logRequestClose(LOG_CLOSE_DISARM);
     }
     // Pending open: State 0 waits for Idle; any other state refuses it.
-    if (runLogOpenPending && mainState != 0) {
+    // Review L2: in Idle the arm also stays pending while ANOTHER log is open or still closing
+    // (a State-98 profile or manual log after 'Q', or a previous Run log draining its ring).
+    // logOpenForProfile()'s handover branch would otherwise finish that file at once and cut
+    // its ring short; waiting lets logDrainTick() finish it normally (or at its own deadline).
+    // A stale open handle with both flags clear has nothing to cut short and is handed over.
+    if (runLogOpenPending && mainState == 1 && (logActive || logCloseRequested)) {
+        // keep pending; the sampling below still runs for an active Run log
+    } else if (runLogOpenPending && mainState != 0) {
         runLogOpenPending = false;
         if (mainState != 1) {
             runLogErr = RUNLOG_ERR_STATE;
@@ -9372,6 +9385,12 @@ void hilWarmReset() {
     faultFlagsLatched  = 0;   // WQ-059: the telemetry latch clears with error_code
     error_code         = ERR_NONE;
     error_source_state = 0;
+    // WQ-068 review L4 (defence in depth): the warm reset is admitted only with the bench log fully
+    // closed, so logRunOwned is already false; the two Run-log requests are dropped with the run.
+    // runLogErr / the file index / the counts are kept: they describe the last Run log.
+    logRunOwned        = false;
+    runLogOpenPending  = false;
+    runLogClosePending = false;
     state99Phase       = 0;   // doState99()'s function-static phaseStart is re-stamped by case 0
                               // on the next entry, so it needs no separate reset.
 

@@ -136,7 +136,9 @@ HIL_OUTPUT_SIZE_LEGACY = 16     # fw v21-v23
 # (loop timing, drive tick, FFL-18 phase clock, the board's 33-byte receive
 # count and the Run-log state), checksum over 1..63 at byte 64.  HIL_OUTPUT_SIZE
 # keeps meaning the 18-byte fw v25 layout (tests and docs cite it as such).
-HIL_OUTPUT_SIZE_WQ068 = 65
+HIL_OUTPUT_SIZE_WQ068 = 65     # = the FIRMWARE's HIL_OUTPUT_SIZE (65) since WQ-068;
+                               # the firmware calls 18 HIL_OUTPUT_SIZE_V25 (= this
+                               # module's HIL_OUTPUT_SIZE)
 HIL_OUTPUT_SIZES = (HIL_OUTPUT_SIZE_LEGACY, HIL_OUTPUT_SIZE_V24, HIL_OUTPUT_SIZE,
                     HIL_OUTPUT_SIZE_WQ068)
 # The tail layout (offset 17), little-endian; teensy_controller.ino
@@ -959,6 +961,9 @@ CONSTANTS_EXCLUDE_PREFIXES = (
     "META_", "WARM_RESET_", "HIL_SYNC_", "HIL_INJECT_", "HIL_OUTPUT_",
     "TEENSY_PORT", "SW_", "AUX_", "MDAC_CMD_", "CONSTANTS_EXCLUDE",
     "UDP_", "PI_CMD_", "FB_", "FW26_", "DRIVE_RIPPLE_",
+    # WQ-068: protocol constants of the control frame, the observation tail
+    # and the Run log (not model values; they must not move constants_hash).
+    "HIL_CTL_", "RLOG_", "FF_BIT_", "OBS_EXT_", "SD_LOG_",
 )
 
 
@@ -1299,23 +1304,27 @@ def pack_ctl(cmd, tag) -> bytes:
     return bytes([HIL_SYNC_CTL]) + body + bytes([xor_checksum(body)])
 
 
-def sd_log_run_tag(report_dir, leg) -> int:
-    """WQ-068: the 32-bit run tag of one HIL leg's Run log.
-
-    CRC-32 of "<report folder basename>/<leg>" (UTF-8), so a tag names its
-    report folder and leg, and a pulled card's HLnnnn.BLG (header bytes 28-31)
-    maps back to them (tools/hil_sd_log.py).  0 is reserved for "no tag"
-    (bench RL files carry 0), so a CRC of 0 maps to 1.
-    """
+def sd_log_run_tag(label) -> int:
+    """WQ-068: the 32-bit run tag of one run's HIL Run log: CRC-32 of the run
+    label (sd_log_run_label(), UTF-8).  The firmware writes it to header bytes
+    28-31 of the HLnnnn.BLG, and the run's sidecar records it, so a pulled
+    card maps back to the run (tools/hil_sd_log.py).  0 is reserved for "no
+    tag" (bench RL files carry 0), so a CRC of 0 maps to 1."""
     import zlib
-    label = sd_log_run_label(report_dir, leg)
-    tag = zlib.crc32(label.encode("utf-8")) & 0xFFFFFFFF
+    tag = zlib.crc32(str(label).encode("utf-8")) & 0xFFFFFFFF
     return tag or 1
 
 
-def sd_log_run_label(report_dir, leg) -> str:
-    """The text the run tag hashes: "<report folder basename>/<leg>"."""
-    return "%s/%s" % (os.path.basename(os.path.normpath(report_dir or ".")), leg)
+def sd_log_run_label(csv_path=None, fallback=None) -> str:
+    """The text the run tag hashes (review L7: the CSV basename, which is unique
+    per run): "<CSV folder basename>/<CSV basename>".  The folder is kept so the
+    suite's fixed leg file names (hil_scenario_<leg>_<mode>.csv) stay distinct
+    across report folders.  Without a CSV, `fallback` (the caller passes the
+    scenario and the start time)."""
+    if csv_path:
+        a = os.path.abspath(csv_path)
+        return "%s/%s" % (os.path.basename(os.path.dirname(a)), os.path.basename(a))
+    return str(fallback or "run")
 
 
 def sd_log_blg_name(file_idx, hil=True):
@@ -1340,9 +1349,13 @@ class SdLogController:
                 frame length cannot log (`unsupported`, recorded, nothing sent).
       arm       board in State 0/1: send ARM every `retry_s` until the frame
                 shows RLOG_F_ACTIVE with this run's tag (-> open), or reports a
-                Run-log error with nothing pending (-> error).  The firmware
-                opens only in Idle and refuses an open once Run has begun, so a
-                board that reaches State 2 first ends here as `error`.
+                Run-log error with nothing pending (-> error).  No ARM is sent
+                or counted while the frame shows RLOG_F_PENDING (review L1).
+                Any other state while nothing is active is a WAIT (review H1):
+                a leg after the first starts with the board latched in State 99
+                (phase 3, the 500 ms recovery debounce) before its warm reset to
+                State 0.  The firmware opens only in Idle, so the error is
+                reported only when State 2 is seen without RLOG_F_ACTIVE.
       open      the log samples; the controller waits for Run (State 2) and then
                 for Run exit (State 1 again), plus `close_delay_s`.
       close     send CLOSE every `retry_s` until the frame shows the file
@@ -1361,6 +1374,7 @@ class SdLogController:
     def __init__(self, tag, label, retry_s=RETRY_S, close_delay_s=CLOSE_DELAY_S):
         self.tag = int(tag) & 0xFFFFFFFF
         self.label = label
+        self.leg = None              # the scenario name (main() sets it)
         self.retry_s = float(retry_s)
         self.close_delay_s = float(close_delay_s)
         self.phase = "wait"
@@ -1376,6 +1390,14 @@ class SdLogController:
         self.error = None
         self.last_ext = None
         self.frame_len_note = None
+        self.last_arm_t = None
+        # Review M4: board time (frame board_us) at the first ACTIVE frame and
+        # at the first State-2 frame after it, and the open stall reported.
+        self.bu_open = None
+        self.bu_run = None
+        self.open_ms = None
+        self.open_to_run_ms = None
+        self.run_near_open = None
 
     def _send(self, sock, dest, cmd):
         try:
@@ -1407,26 +1429,40 @@ class SdLogController:
             if (flags & RLOG_F_ACTIVE) and mine:
                 self.phase = "open"
                 self.t_open = t
+                self.bu_open = int(ext["board_us"])
+                self.open_ms = int(ext["rlog_open_ms"])
                 self.file_idx = int(ext["rlog_file_idx"])
                 self.blg_name = sd_log_blg_name(self.file_idx, hil=True)
                 print("[hil] sd-log: %s open (tag 0x%08X, open %d ms)"
-                      % (self.blg_name, self.tag, int(ext["rlog_open_ms"])))
+                      % (self.blg_name, self.tag, self.open_ms))
                 return None
-            if (self.arms_sent and int(ext["rlog_err"]) != 0
+            if st == 2:
+                # H1: Run began without an active log - the open was refused
+                # or never serviced (the firmware opens only in Idle).
+                self.phase = "error"
+                err = int(ext["rlog_err"])
+                self.error = ("Run entered before the Run log was active%s"
+                              % ((" (board: %s)" % RLOG_ERR_NAMES.get(err, err))
+                                 if (err and self.arms_sent) else ""))
+                print("[hil] sd-log: %s" % self.error, file=sys.stderr)
+                return None
+            if st not in (0, 1):
+                return None          # H1: State 99 / 3 / 98 before the arm - wait
+            # A refusal in Idle (no card, open failed). Judged only on a frame
+            # well after our last ARM, so an error left on the frame by an
+            # earlier run (the firmware keeps it until the next accepted arm)
+            # is not read as this run's answer.
+            if (self.arms_sent and self.last_arm_t is not None
+                    and t >= self.last_arm_t + 0.05
+                    and int(ext["rlog_err"]) != 0
                     and not (flags & (RLOG_F_PENDING | RLOG_F_ACTIVE))):
                 self.phase = "error"
                 self.error = "board refused the Run log: %s" % RLOG_ERR_NAMES.get(
                     int(ext["rlog_err"]), int(ext["rlog_err"]))
                 print("[hil] sd-log: %s" % self.error, file=sys.stderr)
                 return None
-            if st not in (0, 1):
-                if self.arms_sent:
-                    return None      # the frame's rlog_err settles it
-                self.phase = "error"
-                self.error = ("the board left Idle (state %d) before the Run "
-                              "log was armed" % st)
-                print("[hil] sd-log: %s" % self.error, file=sys.stderr)
-                return None
+            if flags & RLOG_F_PENDING:
+                return None          # L1: accepted; waiting for Idle / the open
             if not tx_enabled or t < self.next_tx:
                 return None
             if self.arms_sent >= self.MAX_ARMS:
@@ -1437,10 +1473,13 @@ class SdLogController:
             self.next_tx = t + self.retry_s
             if self._send(sock, dest, HIL_CTL_CMD_ARM):
                 self.arms_sent += 1
+                self.last_arm_t = t
                 return HIL_CTL_CMD_ARM
             return None
         if self.phase == "open":
             if st == 2:
+                if not self.seen_run:
+                    self._run_entry(ext)
                 self.seen_run = True
             elif self.seen_run and self.run_exit_t is None and st == 1:
                 self.run_exit_t = t
@@ -1464,6 +1503,27 @@ class SdLogController:
                 return HIL_CTL_CMD_CLOSE
         return None
 
+    # Review M4: the board drains the injection frames that queued during the
+    # Idle open stall and commits the newest as fresh. Harmless in Idle, but a
+    # Run that starts within the stall + 100 ms of the open may begin on that
+    # backlog, so the gap is recorded and flagged (run_hil_suite fails
+    # `sd_log_opened` on it).
+    RUN_NEAR_OPEN_MARGIN_MS = 100
+
+    def _run_entry(self, ext):
+        self.bu_run = int(ext["board_us"])
+        if self.bu_open is None:
+            return
+        self.open_to_run_ms = round(((self.bu_run - self.bu_open) & 0xFFFFFFFF) / 1000.0, 3)
+        self.run_near_open = bool(self.open_to_run_ms
+                                  < (self.open_ms or 0) + self.RUN_NEAR_OPEN_MARGIN_MS)
+        if self.run_near_open:
+            print("[hil] sd-log: WARNING Run entered %.1f ms (board time) after "
+                  "the log open, within the open stall (%d ms) + %d ms: the Run "
+                  "may start on the injection backlog of the stall"
+                  % (self.open_to_run_ms, self.open_ms or 0,
+                     self.RUN_NEAR_OPEN_MARGIN_MS), file=sys.stderr)
+
     def _closed(self, t, ext, note=None):
         self.phase = "closed"
         self.t_closed = t
@@ -1481,6 +1541,7 @@ class SdLogController:
         ext = self.last_ext or {}
         return {
             "tag": self.tag, "tag_hex": "0x%08X" % self.tag, "label": self.label,
+            "leg": self.leg,
             "phase": self.phase, "error": self.error,
             "blg_name": self.blg_name, "file_idx": self.file_idx,
             "arms_sent": self.arms_sent, "closes_sent": self.closes_sent,
@@ -1490,12 +1551,32 @@ class SdLogController:
             "records": ext.get("rlog_records"), "dropped": ext.get("rlog_dropped"),
             "open_ms": ext.get("rlog_open_ms"), "close_ms": ext.get("rlog_close_ms"),
             "rlog_flags": ext.get("rlog_flags"), "rlog_err": ext.get("rlog_err"),
+            # Review M4: board time from the first ACTIVE frame (the open's
+            # end) to the first State-2 frame, and the flag for a Run inside
+            # the open stall + RUN_NEAR_OPEN_MARGIN_MS.
+            "open_to_run_ms": self.open_to_run_ms,
+            "run_near_open": self.run_near_open,
+            "run_near_open_margin_ms": self.RUN_NEAR_OPEN_MARGIN_MS,
         }
 
 
-def resolve_sd_log(cli_mode, meta):
-    """WQ-068: (enabled, source).  `--sd-log on|off` over the scenario key
-    `sd_log`; absent both = off."""
+# Review M2: the two legs of the logging A/B pair carry a FIXED role that no
+# `--sd-log` override changes, so a global `--sd-log on|off` cannot turn the
+# pair into on-vs-on or off-vs-off. Filled in after the scenario registry.
+SD_LOG_ROLES = {}
+
+
+def resolve_sd_log(cli_mode, meta, scenario=None):
+    """WQ-068: (enabled, source).  An A/B role (SD_LOG_ROLES) wins over
+    everything; then `--sd-log on|off` over the scenario key `sd_log`; absent
+    all = off."""
+    if scenario in SD_LOG_ROLES:
+        role = SD_LOG_ROLES[scenario]
+        if cli_mode in ("on", "off") and (cli_mode == "on") != role:
+            print("[hil] sd-log: --sd-log %s IGNORED: %s is the logging-%s half "
+                  "of the A/B pair (fixed role)"
+                  % (cli_mode, scenario, "ON" if role else "OFF"), file=sys.stderr)
+        return role, "ab-role"
     if cli_mode in ("on", "off"):
         return cli_mode == "on", "cli"
     if meta and meta.get("sd_log") is not None:
@@ -13186,6 +13267,7 @@ SCENARIOS[SD_LOG_AB_SCENARIO] = dict(
                  % SD_LOG_AB_PARTNER),
     sd_log=True,
 )
+SD_LOG_ROLES.update({SD_LOG_AB_SCENARIO: True, SD_LOG_AB_PARTNER: False})
 
 # ── WQ-067 Fw39 FTP-75 Drive Leg: the smoothed 50 Hz FTP-75 cycle ───────────
 # Thesis FF_RIPPLE_FIRMWARE_HANDOFF.md section 7.3.1 (D-518, D-587; thesis
@@ -14611,7 +14693,8 @@ def main(argv=None):
         ap.error(str(exc))
     # ── WQ-068: SD Run log (scenario key `sd_log`, --sd-log on|off) ────────
     sd_log_on, sd_log_source = resolve_sd_log(
-        args.sd_log, None if args.replay else meta)
+        args.sd_log, None if args.replay else meta,
+        None if args.replay else scenario)
     if la_on and args.replay and not args.replay_commands:
         ap.error("--lookahead on needs a command stream: in --replay mode pass "
                  "--replay-commands")
@@ -14689,9 +14772,10 @@ def main(argv=None):
     if sd_log_on:
         _sd_leg = scenario if scenario else (
             os.path.splitext(os.path.basename(args.replay))[0] if args.replay else "run")
-        _sd_dir = os.path.dirname(os.path.abspath(args.csv)) if args.csv else os.getcwd()
-        sd_log_ctl = SdLogController(sd_log_run_tag(_sd_dir, _sd_leg),
-                                     sd_log_run_label(_sd_dir, _sd_leg))
+        _sd_label = sd_log_run_label(
+            args.csv, fallback="%s/%s" % (_sd_leg, time.strftime("%Y%m%d_%H%M%S")))
+        sd_log_ctl = SdLogController(sd_log_run_tag(_sd_label), _sd_label)
+        sd_log_ctl.leg = _sd_leg
         print("[hil] sd-log: ON (%s), run tag 0x%08X = crc32(%r)"
               % (sd_log_source, sd_log_ctl.tag, sd_log_ctl.label))
 
@@ -15484,6 +15568,11 @@ def main(argv=None):
         # all, after the scenario-conditional v_true / fly_theta, so no
         # established column moves; every consumer reads by header name.
         header_row += list(OBS_EXT_FIELDS)
+        # Review M3: the host's cumulative 33-byte send count at this tick
+        # (PiCommander.la_sent_33), so the board's receive count can be
+        # compared over the State-2 span only. Blank without a look-ahead
+        # commander.
+        header_row += ["host_la_sent_33"]
         writer.writerow(header_row)
 
     # M3: open the electrical-events sidecar UP FRONT and stream into it as events
@@ -15754,7 +15843,8 @@ def main(argv=None):
                            "tag": (sd_log_ctl.tag if sd_log_ctl else None),
                            "tag_hex": ("0x%08X" % sd_log_ctl.tag
                                        if sd_log_ctl else None),
-                           "label": (sd_log_ctl.label if sd_log_ctl else None)},
+                           "label": (sd_log_ctl.label if sd_log_ctl else None),
+                           "leg": (sd_log_ctl.leg if sd_log_ctl else None)},
                 "pi_lookahead_faults": (dict(commander.la_faults)
                                         if (commander is not None
                                             and commander.la_faults)
@@ -16423,6 +16513,8 @@ def main(argv=None):
                     for _k in OBS_EXT_FIELDS:
                         _v = _ext[_k]
                         row.append(("%.6g" % _v) if isinstance(_v, float) else _v)
+                row.append(commander.la_sent_33
+                           if (commander is not None and commander.lookahead) else "")
                 writer.writerow(row)
 
             ticks += 1

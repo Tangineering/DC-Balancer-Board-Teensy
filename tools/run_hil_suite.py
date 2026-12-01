@@ -179,7 +179,7 @@ from hil_plant_sim import (                                        # noqa: E402
     DRIVE_RIPPLE_STEP, drive_ripple_analysis_windows,
     # WQ-061 Fw39 HIL Suite Readiness: the fw v39 legs' stimulus geometry.
     DRIVE_RIPPLE_FF_SCENARIOS, EXACT_TICK_WINDOW, LOOKAHEAD_FALLBACK_WINDOW,
-    SD_LOG_AB_SCENARIO, SD_LOG_AB_PARTNER, OBS_EXT_FIELDS, FF_BIT_PATH_FFL18,
+    SD_LOG_AB_SCENARIO, SD_LOG_AB_PARTNER, OBS_EXT_FIELDS, FF_BIT_PATH_FFL18, RLOG_F_ACTIVE,
     LOOKAHEAD_FALLBACK_RAMP, SHARE_STEP_HOLD, SHARE_STEP_T, SHARE_STEP_V,
     SHARE_STEP_FROM, SHARE_STEP_TO, PURGE_DIP_T, PURGE_DIP_S, PURGE_DIP_V,
     M_EFF as PLANT_M_EFF, B_EFF as PLANT_B_EFF, K_F as PLANT_K_F,
@@ -15032,6 +15032,7 @@ FW39_PHASE_ERR_MAX_FRAMES = 0.5   # thesis D-623 (FF handoff 6.6 step 13)
 FW39_FRAME_GAP_MAX_US = 50000     # a longer frame-to-frame gap is not a loop
 FW39_PHASE_MIN_FRAMES = 50        # new frames a phase verdict needs
 FW39_LA_COUNT_TOL = 3             # board vs host 33-byte count, + 0.2 %
+FW39_AB_ACTIVE_MIN = 0.99         # review M2: logging leg's ACTIVE fraction
 _FF_X_HOLD_CACHE = []
 
 
@@ -15074,7 +15075,8 @@ def _scan_obs_tail(csv_path, settle_s=1.0, t_window=None):
         ph = {"n_new": 0, "max_abs": None, "n_over": 0, "x_max": None,
               "n_x_hold": 0, "prev_frame": None}
         la_first = la_last = None
-        la_run = []            # (board_us, la_rx_count) on State-2 frames
+        la_run = []            # (board_us, la_rx_count, host count) on State-2 frames
+        n_scored = n_active = 0   # review M2: scored frames, and those with the log ACTIVE
         x_hold = _ff_x_hold()
         for row in rd:
             bu = _fnum(row.get("board_us"))
@@ -15097,7 +15099,9 @@ def _scan_obs_tail(csv_path, settle_s=1.0, t_window=None):
                    "ff_frame": int(_fnum(row.get("ff_frame")) or 0),
                    "ph": _fnum(row.get("ff_ph_err")),
                    "x": _fnum(row.get("ff_x_read")),
-                   "la": int(_fnum(row.get("la_rx_count")) or 0)}
+                   "la": int(_fnum(row.get("la_rx_count")) or 0),
+                   "host": _fnum(row.get("host_la_sent_33")),
+                   "rflags": int(_fnum(row.get("rlog_flags")) or 0)}
             if la_first is None:
                 la_first = cur["la"]
             la_last = cur["la"]
@@ -15107,7 +15111,10 @@ def _scan_obs_tail(csv_path, settle_s=1.0, t_window=None):
             scored = (in_run and t_run0 is not None and t >= t_run0 + settle_s
                       and (t_window is None or t_window[0] <= t <= t_window[1]))
             if scored:
-                la_run.append((bu, cur["la"]))
+                la_run.append((bu, cur["la"], cur["host"]))
+                n_scored += 1
+                if cur["rflags"] & RLOG_F_ACTIVE:
+                    n_active += 1
             if (scored and prev is not None and prev["st"] == 2):
                 d_us = (bu - prev["bu"]) & 0xFFFFFFFF
                 if 0 < d_us <= FW39_FRAME_GAP_MAX_US:
@@ -15159,15 +15166,27 @@ def _scan_obs_tail(csv_path, settle_s=1.0, t_window=None):
     ph.pop("prev_frame")
     ph["x_hold"] = x_hold
     out["phase"] = ph
+    out["rlog_active"] = {"n_scored": n_scored, "n_active": n_active,
+                          "frac": (n_active / n_scored) if n_scored else None}
     la_rate = None
     if len(la_run) >= 2:
         span = (la_run[-1][0] - la_run[0][0]) & 0xFFFFFFFF
         if span > 0:
             la_rate = (((la_run[-1][1] - la_run[0][1]) & 0xFFFFFFFF)
                        / (span * 1e-6))
+    # Review M3: the board's and the host's 33-byte counts over the SAME
+    # scored State-2 span (the host count is the CSV's host_la_sent_33 at the
+    # first and last scored frame; None on a CSV without that column), so an
+    # Idle open stall cannot move the comparison.
+    run_board = run_host = None
+    if len(la_run) >= 2:
+        run_board = (la_run[-1][1] - la_run[0][1]) & 0xFFFFFFFF
+        if la_run[0][2] is not None and la_run[-1][2] is not None:
+            run_host = int(la_run[-1][2] - la_run[0][2])
     out["la_rx"] = {"delta": (None if la_first is None
                               else (la_last - la_first) & 0xFFFFFFFF),
-                    "run_rate_hz": la_rate}
+                    "run_rate_hz": la_rate,
+                    "run_board_delta": run_board, "run_host_delta": run_host}
     return out
 
 
@@ -15223,8 +15242,13 @@ def _judge_fw39_scored(pd, spec, m, la_counts):
         la_spec = spec.get("lookahead_rate") or {}
         hz = float(la_spec.get("hz", FW39_LA_RATE_HZ))
         tol = float(la_spec.get("tol_frac", FW39_LA_RATE_TOL))
-        sent = int((la_counts or {}).get("sent_33", 0)) if la_counts else None
-        delta = la.get("delta")
+        if la.get("run_host_delta") is not None and la.get("run_board_delta") is not None:
+            # M3: the State-2 span only (both counts from the CSV).
+            sent, delta, span_txt = la["run_host_delta"], la["run_board_delta"], "the State-2 span"
+        else:
+            sent = int((la_counts or {}).get("sent_33", 0)) if la_counts else None
+            delta = la.get("delta")
+            span_txt = "the run (no host_la_sent_33 column)"
         cnt_ok = (sent is not None and delta is not None
                   and abs(delta - sent) <= FW39_LA_COUNT_TOL + 0.002 * sent)
         rate = la.get("run_rate_hz")
@@ -15238,9 +15262,9 @@ def _judge_fw39_scored(pd, spec, m, la_counts):
                            hz, tol * 100.0))
         return {"name": name, "passed": ok,
                 "detail": ("board-side 33-byte receive count: %s accepted over "
-                           "the run against %s sent by the host (tolerance %d "
+                           "%s against %s sent by the host (tolerance %d "
                            "+ 0.2 %%); %s"
-                           % (delta, sent, FW39_LA_COUNT_TOL, rate_txt))}
+                           % (delta, span_txt, sent, FW39_LA_COUNT_TOL, rate_txt))}
     return None
 
 
@@ -15255,16 +15279,38 @@ def _judge_sd_log_ab(spec, m, run_meta):
     tol = float(ab.get("tol_frac", FW39_DRIVE_TICK_TOL))
     checks = []
     opened = bool(res.get("blg_name")) and not res.get("error")
+    # Review M4: a Run that began inside the open stall + margin may have run
+    # on the injection backlog the stall left; the leg's A/B data is suspect.
+    near = bool(res.get("run_near_open"))
     checks.append({
-        "name": "sd_log_opened", "passed": opened,
+        "name": "sd_log_opened", "passed": opened and not near,
         "detail": ("the board's Run log: %s (phase %s, %s records, %s dropped, "
-                   "open %s ms, finish %s ms, tag %s)%s"
+                   "open %s ms, finish %s ms, tag %s; Run entered %s ms of board "
+                   "time after the open)%s%s"
                    % (res.get("blg_name"), res.get("phase"), res.get("records"),
                       res.get("dropped"), res.get("open_ms"), res.get("close_ms"),
-                      res.get("tag_hex"),
+                      res.get("tag_hex"), res.get("open_to_run_ms"),
                       "" if opened else "; NOT OPENED: %s" % (
-                          res.get("error") or "no sd_log record in the sidecar"))
+                          res.get("error") or "no sd_log record in the sidecar"),
+                      ("; RUN TOO CLOSE TO THE OPEN: within the open stall + %s ms"
+                       % res.get("run_near_open_margin_ms")) if near else "")
                    )})
+    # Review M2: the pair must be logging-ON against logging-OFF over the
+    # scored span (>= 99 % ACTIVE frames on this leg, none on the partner).
+    ma, pa_act = me.get("rlog_active") or {}, pa.get("rlog_active") or {}
+    roles_ok = (ma.get("frac") is not None and ma["frac"] >= FW39_AB_ACTIVE_MIN
+                and pa_act.get("n_scored") and pa_act.get("n_active") == 0)
+    if me.get("available") and pa.get("available") and not roles_ok:
+        checks.append({
+            "name": "sd_log_ab_loop_timing", "passed": False,
+            "detail": ("A/B not measured: the pair is not logging-on against "
+                       "logging-off over the scored State-2 span (this leg %s of "
+                       "%s frames ACTIVE, need >= %.0f %%; partner %s %s of %s "
+                       "frames ACTIVE, need 0)"
+                       % (ma.get("n_active"), ma.get("n_scored"),
+                          FW39_AB_ACTIVE_MIN * 100.0, ab.get("partner"),
+                          pa_act.get("n_active"), pa_act.get("n_scored")))})
+        return checks
     if not me.get("available") or not pa.get("available"):
         checks.append({
             "name": "sd_log_ab_loop_timing", "passed": False,
@@ -18355,8 +18401,9 @@ def main(argv=None):
                     choices=["scenario", "on", "off"],
                     help="WQ-068: the board's SD Run log on the SCENARIO half: "
                          "'scenario' (default) lets each leg use its own "
-                         "`sd_log` key (only sd-log-ab-meas-ff sets it); 'on' / "
-                         "'off' force it on every scenario leg. Each logged "
+                         "`sd_log` key; 'on' / 'off' force it on every scenario "
+                         "leg EXCEPT the A/B pair (sd-log-ab-meas-ff always "
+                         "logs, drive-ripple-meas-ff never does). Each logged "
                          "leg's sidecar records its run tag and HLnnnn.BLG "
                          "name; tools/hil_sd_log.py maps a pulled card's files "
                          "to the legs and back. Needs a WQ-068 board.")

@@ -5,7 +5,7 @@ WQ-068 Feedforward Measurement Logging (fw v39 revision). With `--sd-log` (or a
 scenario's `sd_log` key) hil_plant_sim arms the board's HIL Run log before Run
 entry and closes it after Run exit. The run tag it sends is
 
-    tag = CRC-32("<report folder basename>/<leg>")   (0 -> 1)
+    tag = CRC-32("<CSV folder basename>/<CSV basename>")   (0 -> 1)
 
 (hil_plant_sim.sd_log_run_tag()), the firmware writes it to header bytes 28-31
 of the HLnnnn.BLG it opens, and the leg's CSV sidecar records it
@@ -18,8 +18,8 @@ of the HLnnnn.BLG it opens, and the leg's CSV sidecar records it
   leg     python tools/hil_sd_log.py leg <report dir> <leg> [--card <card dir>]
           a report leg -> its run tag and BLG name (and, with --card, the file
           on the card whose header carries that tag).
-  tag     python tools/hil_sd_log.py tag <report dir> <leg>
-          the run tag a leg in that folder gets (no files read).
+  tag     python tools/hil_sd_log.py tag <leg CSV path>
+          the run tag of the run that writes that CSV (no files read).
 
 Matching is by the TAG, never by the file index alone: the index is the
 board's card-wide counter and repeats across cards. A tag that two legs share
@@ -42,10 +42,16 @@ PROFILE_RUN = 0x10      # bench Run log, RLnnnn.BLG
 PROFILE_HILRUN = 0x20   # HIL Run log, HLnnnn.BLG (tag in header bytes 28-31)
 
 
-def run_tag(report_dir, leg):
-    """The run tag of `leg` in `report_dir` (hil_plant_sim.sd_log_run_tag)."""
+def run_label(csv_path):
+    """The run label of the run that writes `csv_path`."""
+    from hil_plant_sim import sd_log_run_label
+    return sd_log_run_label(csv_path)
+
+
+def run_tag(csv_path):
+    """The run tag of the run that writes `csv_path` (hil_plant_sim)."""
     from hil_plant_sim import sd_log_run_tag
-    return sd_log_run_tag(report_dir, leg)
+    return sd_log_run_tag(run_label(csv_path))
 
 
 def card_blg_paths(card_dir):
@@ -102,7 +108,7 @@ def iter_logged_legs(results_root):
                 continue
             res = (meta.get("results") or {}).get("sd_log") or {}
             label = cfg.get("label") or ""
-            leg = label.split("/", 1)[1] if "/" in label else label
+            leg = cfg.get("leg") or (label.split("/", 1)[1] if "/" in label else label)
             yield {"report_dir": os.path.dirname(meta_path), "leg": leg,
                    "csv": meta_path[:-len(".meta.json")],
                    "tag": cfg.get("tag"), "blg_name": res.get("blg_name"),
@@ -151,15 +157,13 @@ def main(argv=None):
     lg.add_argument("report_dir")
     lg.add_argument("leg")
     lg.add_argument("--card", default=None, help="a card folder to search")
-    tg = sub.add_parser("tag", help="print the run tag of a leg")
-    tg.add_argument("report_dir")
-    tg.add_argument("leg")
+    tg = sub.add_parser("tag", help="print the run tag of a leg CSV path")
+    tg.add_argument("csv_path")
     args = ap.parse_args(argv)
 
     if args.cmd == "tag":
-        t = run_tag(args.report_dir, args.leg)
-        print("0x%08X  %d  %s/%s" % (t, t, os.path.basename(
-            os.path.normpath(args.report_dir)), args.leg))
+        t = run_tag(args.csv_path)
+        print("0x%08X  %d  %s" % (t, t, run_label(args.csv_path)))
         return 0
     if args.cmd == "leg":
         rec = leg_record(args.report_dir, args.leg)
