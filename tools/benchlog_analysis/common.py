@@ -153,6 +153,33 @@ CSV_COLUMNS_V9 = (CSV_COLUMNS_V8[:CSV_COLUMNS_V8.index("fault_flags")]
                   + ["selector_bits", "enc_dir_sign", "enc_dir_flips"]
                   + CSV_COLUMNS_V8[CSV_COLUMNS_V8.index("fault_flags"):])
 
+# v10 decode_benchlog CSVs (tools/decode_benchlog.py CSV_HEADER_V10, fw v39,
+# WQ-005) APPEND 27 columns at the very END of the row, after the derived
+# `share_gov_ceiling` helper, so every v9 column index is unchanged -- 64
+# columns. The tail must equal decode_benchlog.CSV_COLUMNS_V10_TAIL (the
+# decoder is the source; this literal follows the module's convention of
+# literal column lists). FIELD CONTRACT (the three-class contract, extended):
+#   ff_* floats, ff_la_frame, ff_frame, enc_pos_at_last_edge,
+#   enc_period_last_us, enc_last_pitches, switch_state, ff_bits and the six
+#   ff_* bit columns, loop_period_last_us, drive_tick_last_us  LEVELS;
+#   ff_la_micros, enc_last_edge_us  micros() STAMPS (difference modulo 2^32);
+#   loop_seq, drive_tick_seq  u8 SEQUENCE counters (difference modulo 256);
+#   loop_period_max_us  WINDOWED MAXIMUM since the previous stored record;
+#   drive_tick_inherited  DERIVED 0/1: 1 while fewer than two drive-law
+#   executions have occurred since record 1 (the value, or the interval it
+#   ends, starts before the log), and whenever drive_tick_last_us is 0 --
+#   exclude those rows from any drive-tick statistic.
+# As float64 arrays the two u32 stamps are exact (< 2^53). Pre-v10 dicts
+# simply lack the keys -- the same contract as every bump before it.
+CSV_COLUMNS_V10 = CSV_COLUMNS_V9 + [
+    "ff_i_ff", "ff_v_err_ref", "ff_v_ref", "ff_a_ref", "ff_x_read",
+    "ff_ph_err", "ff_la_micros", "enc_last_edge_us", "enc_pos_at_last_edge",
+    "enc_period_last_us", "ff_la_frame", "ff_frame", "loop_period_last_us",
+    "loop_period_max_us", "drive_tick_last_us", "loop_seq", "drive_tick_seq",
+    "switch_state", "enc_last_pitches", "ff_bits", "ff_path_ffl18",
+    "ff_enable", "ff_la_seen", "ff_la_lookahead_seen", "ff_build_ff",
+    "ff_build_prototype", "drive_tick_inherited"]
+
 _decoder = None
 
 
@@ -245,7 +272,9 @@ def load_csv(csv_path):
     CSV_COLUMNS_V8 -- further adds g_clamp_count, k_d after
     enc_duty_b_ewma, plus the same trailing share_gov_ceiling helper), or
     v9 (37-column, CSV_COLUMNS_V9 -- further adds selector_bits,
-    enc_dir_sign, enc_dir_flips after k_d)
+    enc_dir_sign, enc_dir_flips after k_d), or v10 (64-column,
+    CSV_COLUMNS_V10 -- appends the fw v39 feedforward, encoder pitch-map,
+    loop-period, switch-state and ff_bits columns after share_gov_ceiling)
     header; the matching column list is used to parse the rest of
     the file, so a v1/v2 CSV's returned dict has exactly the same 16 keys
     it always has, a v3/v4 CSV's dict additionally has the four voltage
@@ -278,6 +307,8 @@ def load_csv(csv_path):
         columns = CSV_COLUMNS_V8
     elif header == CSV_COLUMNS_V9:
         columns = CSV_COLUMNS_V9
+    elif header == CSV_COLUMNS_V10:
+        columns = CSV_COLUMNS_V10
     else:
         raise ValueError(
             f"unexpected CSV header in {csv_path}: {header!r}, "
@@ -286,7 +317,8 @@ def load_csv(csv_path):
             f"{CSV_COLUMNS_V7!r} (v7), "
             f"{CSV_COLUMNS_V7_SHARE_CEILING!r} (v7 + fw v26 share_gov_ceiling), "
             f"{CSV_COLUMNS_V8!r} (v8), "
-            f"or {CSV_COLUMNS_V9!r} (v9)")
+            f"{CSV_COLUMNS_V9!r} (v9), "
+            f"or {CSV_COLUMNS_V10!r} (v10)")
 
     n = len(rows)
     data = {col: np.full(n, np.nan, dtype=np.float64) for col in columns}
