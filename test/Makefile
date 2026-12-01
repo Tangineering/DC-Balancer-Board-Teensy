@@ -34,7 +34,7 @@ CXXFLAGS_HIL = -std=c++17 -Wall -Wextra -I. -I../teensy_controller -I../controll
 DEPS = mock_arduino.h mock_wire.h mock_spi.h mock_vesc.h mock_ethernet.h mock_sd.h \
        VescUart.h SPI.h Wire.h NativeEthernet.h NativeEthernetUdp.h SdFat.h EEPROM.h \
        ../teensy_controller/teensy_controller.ino \
-       test_wq068.h test_wq074.h \
+       test_wq068.h test_wq074.h test_wq078.h \
        ../teensy_controller/drive_controller.h ../teensy_controller/drive_controller_coeffs.h \
        ../controller_design_MIMO/drive_replay_vectors.h
 

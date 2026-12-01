@@ -31622,6 +31622,7 @@ static void test_wq59_second_cause_same_pass() {
 
 #include "test_wq068.h"   // WQ-068: Run log, HIL control frame, 65-byte observation frame
 #include "test_wq074.h"   // WQ-074: loop / share / drive execution counters and the # rate line
+#include "test_wq078.h"   // WQ-078: the [BUILD] line in the Idle '?' reply and the 'S' dump
 
 int main() {
     printf("teensy_controller.ino — unit tests\n");
@@ -32371,6 +32372,11 @@ int main() {
     test_wq074_print_never_blocks();
     test_wq074_peek_only();
     test_wq074_status_dump_and_reset();
+
+    // WQ-078 Build Line Key (every build).
+    test_wq078_build_line_format();
+    test_wq078_idle_help_starts_with_build_line();
+    test_wq078_state98_dump_contains_build_line();
 
     printf("\n===================================\n");
     printf("Results: %d passed, %d failed\n", g_tests_passed, g_tests_failed);

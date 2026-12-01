@@ -125,6 +125,14 @@
  *   the totals and the same line on its own snapshot. Observation only: no control, fault,
  *   sequencing, telemetry, command, BLG or HIL-frame change. Record: docs/firmware-versions.md row
  *   39 (WQ-074 block).
+ * fw v39 REV (WQ-078 Build Line Key, 2026-12-01, PENDING FLASH; FW_VERSION stays 39, D-131) - A
+ *   BUILD LINE ON DEMAND, so a host that opens the USB port after the boot banner can check the
+ *   flashed build (the WQ-076 laptop Pi emulator parses it). printBuildLine() prints
+ *   '[BUILD] fw=<FW_VERSION_LOGGED> BENCH_TEST=<0|1> HIL_SIM=<0|1> USE_ETHERNET=<0|1>
+ *   USE_DRIVE_FEEDFORWARD=<0|1> FC_CHARGE_ALLOWED=<0|1>' (one line) as the first line of the State-1
+ *   '?' / 'H' reply and after the header of the State-98 'S' dump. The boot banner is unchanged.
+ *   Observation only: no control, fault, sequencing, telemetry, command, BLG or HIL-frame change.
+ *   Record: docs/firmware-versions.md row 39 (WQ-078 block).
  *
  * DRIVE REFERENCE FEEDFORWARD PROTOTYPE (2026-11-23, branch claude/drive-ff on fw v38; NOT A
  *   VERSION, default OFF). USE_DRIVE_FEEDFORWARD 1 adds a reference shaper (rate limit 2.0 m/s^2,
@@ -6359,6 +6367,7 @@ bool motPwrConnectBlocked();
 bool assertMotPwrEnable(bool enable);
 void safeAllSwitches();
 void printTestStatus();
+void printBuildLine();
 void advanceDriveCycle();
 void setPowerShareSetpointLive(float s);
 void applyOpenLoopDroop(float ratio);
@@ -9364,6 +9373,7 @@ void doState1() {
             }
         }
         if (c == '?' || c == 'H' || c == 'h') {   // WQ-068: the State-1 key list
+            printBuildLine();   // WQ-078: first line of the reply (the WQ-076 emulator parses it)
             Serial.println("Idle keys: T = State 98 (TEST) | S = 1 Hz sensor stream on/off | "
                            "L = Run log on/off (RLnnnn.BLG, samples Idle/Run/Finish) | "
                            "# = loop/share/drive rates since the last # (also in Run) | ? = this list");
@@ -13784,8 +13794,24 @@ void parseJLine(const char *line) {
     }
 }
 
+// WQ-078 Build Line Key: one line naming the firmware version and the compiled build flags, so a
+// host that opens the USB port after the boot banner can still check which build is flashed. The
+// exact format is parsed by the WQ-076 laptop Pi emulator; do not reword it:
+//   [BUILD] fw=<FW_VERSION_LOGGED> BENCH_TEST=<0|1> HIL_SIM=<0|1> USE_ETHERNET=<0|1>
+//           USE_DRIVE_FEEDFORWARD=<0|1> FC_CHARGE_ALLOWED=<0|1>        (one line, one space apart)
+// Printed first in the State-1 '?' reply and in the State-98 'S' dump. Observation only.
+void printBuildLine() {
+    Serial.print("[BUILD] fw=");                    Serial.print((int)FW_VERSION_LOGGED);
+    Serial.print(" BENCH_TEST=");                   Serial.print((int)(BENCH_TEST ? 1 : 0));
+    Serial.print(" HIL_SIM=");                      Serial.print((int)(HIL_SIM ? 1 : 0));
+    Serial.print(" USE_ETHERNET=");                 Serial.print((int)(USE_ETHERNET ? 1 : 0));
+    Serial.print(" USE_DRIVE_FEEDFORWARD=");        Serial.print((int)(USE_DRIVE_FEEDFORWARD ? 1 : 0));
+    Serial.print(" FC_CHARGE_ALLOWED=");            Serial.println((int)(FC_CHARGE_ALLOWED ? 1 : 0));
+}
+
 void printTestStatus() {
     Serial.println("=== State 98 Status ===");
+    printBuildLine();   // WQ-078
     Serial.print("FW_VERSION:         "); Serial.println(FW_VERSION_LOGGED);
     Serial.print("FC_REG_ENABLE:      "); Serial.println(digitalRead(FC_REG_ENABLE));
     Serial.print("BT_REG_ENABLE:      "); Serial.println(digitalRead(BT_REG_ENABLE));
