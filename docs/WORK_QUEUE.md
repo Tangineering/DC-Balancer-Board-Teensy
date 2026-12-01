@@ -30,7 +30,7 @@ How to use it:
 
 ```yaml
 next_id: WQ-073
-updated: 2026-11-30
+updated: 2026-12-01
 ```
 
 ## Index
@@ -44,7 +44,7 @@ updated: 2026-11-30
 | WQ-068 | Feedforward Measurement Logging | Log and observe the fw v39 feedforward in Run, on the bench and on HIL | P1 | L | blocked:owner-machine | — | firmware |
 | WQ-070 | Look-Ahead Grid Sampling | Sample the HIL look-ahead profile on the 20 ms grid and scope the phase-error check | P1 | S | claimed:round-20261130-5 | — | hil |
 | WQ-071 | HIL Warm Reset Look-Ahead | Clear the look-ahead latch in hilWarmReset() so a 22-byte leg never runs FFL-18 | P1 | S | queued | — | firmware |
-| WQ-072 | Loop Counter Unwrap | Unwrap the u8 loop_seq over long frame intervals in the HIL loop-mean scoring | P1 | S | queued | — | hil |
+| WQ-072 | Loop Counter Unwrap | Unwrap the u8 loop_seq over long frame intervals in the HIL loop-mean scoring | P1 | S | claimed:round-20261130-5 | — | hil |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | WQ-068 | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
@@ -1238,7 +1238,7 @@ by a 22-byte leg shows `ff_bits` bit0 clear on the second leg.
 
 ### WQ-072 Loop Counter Unwrap — Unwrap the u8 loop_seq over long frame intervals in the HIL loop-mean scoring
 
-- **Status:** queued · **Priority:** P1 · **Size:** S · **Track:** hil · **Env:** any
+- **Status:** claimed:round-20261130-5 · **Priority:** P1 · **Size:** S · **Track:** hil · **Env:** any
 - **Added:** 2026-12-01 by orchestration session (round-20261130-5; WQ-062 Fw39 HIL Campaign, SD-logging A/B result)
 - **Depends on:** — · **Blocks:** —
 
