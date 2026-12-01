@@ -910,6 +910,12 @@ ledgers under `HIL Results/hil_report_20261130_*` / `_20261201_*` and `HIL Resul
   regenerate `tools/pi_emulator/data/hil_profiles.json` with `export_hil_profiles.py` when a hold-5050 or share-step HIL
   leg changes (a test fails until you do). The emulator checks the flashed build through the WQ-078 `[BUILD]` line,
   printed first in the State-1 `?` reply.
+- **Laptop live EMS (WQ-077, agent half merged; D-148 proposed):** PiEmulator 1.1 runs the Pi's own node files
+  (`tools/pi_ros_nodes/`, byte copies of `references/EMS` with SHA-256 in `SOURCES.json`) under
+  `tools/pi_emulator/rosshim.py`, behind the WQ-076 sender and stop path; a silent bridge (0.3 s) or EMS stops the run
+  with SAFE; live runs write a rosbag2 MCAP into the run folder that `tools/rosbag_analysis` reads unchanged (unterminated
+  bags are repaired at startup); `charge_goal` is sent as 0 and the share is clamped to 0.16..0.84; the committed build is
+  `tools/pi_emulator/release/PiEmulator_1.1.0.zip` (numpy + scipy; recipe in `docs/LAPTOP_PI_EMULATOR.md` 7.5).
 - **fw v29 share-span fix validated on the board:** ems-ftp75-sdp 0 FC_BUS falls in [205, 295] s (campaign II 69,
   78 whole-run); the controller parks on DROOP_R_MIN (delivered FC share 0.1741). This closes the fw v29 "board
   validation = the next campaign's ems-ftp75-sdp" note and is thesis W7's FC cut count.
