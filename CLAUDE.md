@@ -886,13 +886,13 @@ The HIL Teensy runs fw v39 with WQ-068 Feedforward Measurement Logging (main `c2
 the vehicle Teensy still runs fw v37 rev 2. Hand-off with every cited number: `docs/HANDOFF_HIL_FW39_20261201.md`;
 ledgers under `HIL Results/hil_report_20261130_*` / `_20261201_*` and `HIL Results/fw39_campaign/`.
 
-- **Board defect (open): the FFL-18 look-ahead latch survives `hilWarmReset()`.** `driveFfLa_seen` /
-  `driveFfLa_laSeen` (set latched at .ino 8771/8780) are cleared only in `checkPiWatchdog()` (State 2/3); a 22-byte
-  leg after any look-ahead leg on the same boot runs FFL-18 with the FINDING A hold rule, so a ramp rails the motor at
-  12 A on each 20 ms frame edge (ems-y-b30-v3: I_fc 1.4609 A > LIMIT_I_FC_MAX, OC_FC). Until fixed, run every 22-byte
-  leg before any look-ahead leg after a reboot; `ff_path_clean` (WQ-070) fails a contaminated 22-byte leg. Folder
-  `hil_report_20261130_225210` is the defect record, not EMS evidence. Fix queued as WQ-071 HIL Warm Reset Look-Ahead (needs a flash approval); the vehicle
-  question is Q-31 Look-Ahead Fallback Latch.
+- **Board defect FIXED (WQ-071, flashed on the HIL Teensy 2026-12-01, merge `ee602a2`): the FFL-18 look-ahead latch
+  survived `hilWarmReset()`.** A 22-byte leg after a look-ahead leg on the same boot ran FFL-18 on the FINDING A hold
+  rule and railed the motor at each 20 ms frame edge (ems-y-b30-v3 OC_FC, `hil_report_20261130_225210`, the defect
+  record, not EMS evidence). `hilWarmReset()` now calls `clearPiLookAheadLink()` (shared with `checkPiWatchdog()`)
+  before `haltMotorOutput()`; the mixed-order board run (`hil_report_20261201_091154` then `_091303`) shows
+  `ff_path_clean` 0 frames on both 22-byte legs and ems-y-b30-v3 with no faults, so leg order no longer matters. The
+  vehicle fall-back is D-146 Look-Ahead Fallback Latch (answers Q-31), built by WQ-073 Look-Ahead Fallback Unlatch.
 - **fw v29 share-span fix validated on the board:** ems-ftp75-sdp 0 FC_BUS falls in [205, 295] s (campaign II 69,
   78 whole-run); the controller parks on DROOP_R_MIN (delivered FC share 0.1741). This closes the fw v29 "board
   validation = the next campaign's ems-ftp75-sdp" note and is thesis W7's FC cut count.
