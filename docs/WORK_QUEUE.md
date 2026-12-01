@@ -29,7 +29,7 @@ How to use it:
   owner. Rules in `work-queue-add`, "Field rules".
 
 ```yaml
-next_id: WQ-079
+next_id: WQ-080
 updated: 2026-12-01
 ```
 
@@ -43,6 +43,7 @@ updated: 2026-12-01
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-076 | Laptop Pi Emulator | Let the bench laptop stand in for the Pi with fixed profiles, one launcher and the exact Pi wire behaviour | P1 | L | blocked:owner-machine | — | tooling |
 | WQ-077 | Laptop Live EMS | Run the Pi's EMS and ROS 2 nodes live on the bench laptop | P1 | L | blocked:owner-machine | WQ-076 | tooling |
+| WQ-079 | Bench Test Plans | Run a whole bench test plan from the laptop emulator, one step after another | P1 | M | queued | — | tooling |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
@@ -1171,6 +1172,111 @@ and `driveFf_phErr`).
 hold; the ripple and ramp criteria of section 6.6 are recorded against the FF-off build.
 
 **Verification.** The `benchlog-agent-analysis` skill on the BLG v10 logs; cite the log names.
+
+---
+
+### WQ-079 Bench Test Plans — Run a whole bench test plan from the laptop emulator, one step after another
+
+- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** tooling · **Env:** any
+- **Added:** 2026-12-01 by orchestration session (Ricky: "include in my laptop Pi emulator interface a way to run an entire test plan sequentially, collecting rosbags and SD cards for each component of the plan. Determine what the set of tests should be, and then add it as queue-able from my laptop interface")
+- **Depends on:** — (WQ-076 and WQ-077 agent halves are merged) · **Blocks:** —
+
+**Context.** The laptop Pi emulator (`tools/pi_emulator/`, WQ-076 Laptop Pi Emulator, WQ-077 Laptop Live EMS, D-148
+Laptop Live EMS Route) runs one profile or one live EMS run at a time from its menu (`app.py` `menu()`,
+`live_menu()`); each run writes one run folder (`runner.py` `RunFolder`: `commands.csv`, `telemetry.csv`, `usb.log`,
+`sidecar.json`; a live run adds its rosbag folder), arms one Run log with the State-1 `L` key (`RunSession._arm_run_log()`,
+`RLnnnn.BLG` on the Teensy card), can send the WQ-074 `#` rate key every N s (`rate_every_s`), and appends one row to
+`runs/index.csv`. `correlate.py` joins run folders to the card's BLG files by name and header `start_millis`. Ricky is
+about to run the fw v39 bench session that the open owner items need (WQ-076 / WQ-077 owner halves, WQ-049 Loop Period
+Measurement, WQ-064 Feedforward Bench Verification) and wants to queue the whole session once and let it run step by
+step, with each step's rosbag and Run log kept with that step.
+
+**Scope.**
+- **Plan definitions** in a new data file `tools/pi_emulator/data/test_plans.json` (bundled into the exe like
+  `hil_profiles.json`; `build_exe.ps1` and the PyInstaller spec must include it). A plan has an id, a title, the
+  required build (`[BUILD]` fields, for example `use_drive_feedforward`), a rest gap between steps, and ordered steps.
+  A step has an id, a purpose line naming the queue item it serves, a kind (`profile`, `live`, `idle-rates`) and the
+  options of that kind (look-ahead, share spec, variant faults, Run log on/off, `rate_every`; for live: EMS, cycle,
+  EMS params, duration; for idle-rates: dwell seconds, Run log on/off). Validate the file at load with clear errors
+  naming the plan and step; a step that names an unknown profile or cycle is refused at load, not mid-plan.
+- **Ship two plans** (the set Ricky asked for; order is shortest-risk first, live EMS last):
+  - `fw39-bench` (requires fw 39, `USE_DRIVE_FEEDFORWARD=1`, `BENCH_TEST=1`), steps:
+    1. `idle-rates-nolog`: Idle 30 s, no Run log, `#` at start and end (WQ-049, logging off in Idle).
+    2. `idle-rates-log`: Idle 30 s with the Run log armed (`L`), `#` at start and end, then close (WQ-049, logging
+       on in Idle).
+    3. `exact-tick-log`: `hil:exact-tick`, look-ahead on, Run log on, `#` every 5 s (WQ-076 shakedown with FFL-18
+       ff_bits bit0, FF 7.3.3 packet rate, WQ-049 Run rates with logging on).
+    4. `exact-tick-nolog`: the same with the Run log off (WQ-049 Run rates with logging off).
+    5. `ripple-ff`: `hil:drive-ripple-meas-ff`, look-ahead on, `#` every 5 s (WQ-064 ripple and ramp, FFL-18).
+    6. `ripple-fb`: the same with look-ahead off (the fw v38 law on the same build: in-build A/B).
+    7. `ftp75-ff`: `cycle:FTP75_smoothed_50Hz_3.5mps`, look-ahead on (WQ-064 phase criterion D-623, ticks at hold).
+    8. `ftp75-drop10`: the same with `drop_every` 10 (WQ-064, FF 6.6 steps 24-27).
+    9. `step-22`: `step:2p0-1p2` (WQ-064 step 29, the 22-byte fallback law).
+    10. `la-fallback`: `hil:lookahead-fallback` (FFL-18 fall-back under drop / late / 22-byte faults).
+    11. `live-simple-ftp75`: `live simple` on `FTP75_smoothed_50Hz_3.5mps`, rosbag on (WQ-077).
+    12. `live-sweep`: `live sweep`, staircase, `period_s` 20.0, `v_hold` 1.0, 120 s, rosbag on (WQ-077).
+    13. `live-sdp-ftp75`: `live sdp` on `FTP75_smoothed_50Hz_3.5mps`, rosbag on (WQ-077; needs SOC above 0.30).
+  - `fw39-ffoff` (requires `USE_DRIVE_FEEDFORWARD=0`, fw 1039; run after flashing the FF-off build): `ripple-ffoff`
+    (`hil:drive-ripple-meas-ff`, look-ahead on), `ftp75-ffoff` (FTP-75 smoothed, look-ahead on), `step-22-ffoff`
+    (WQ-064: "the ripple and ramp criteria of section 6.6 are recorded against the FF-off build").
+  - Every plan step uses the existing profiles, live entries and safety path unchanged; nothing new reaches the wire.
+- **Plan runner** (new module, for example `tools/pi_emulator/plan.py`): runs the selected steps in order through the
+  existing `do_run()` / `start_live()` path (or their session classes) so every step keeps the preflight, the Idle
+  check, the SAFE stop path, S-11 / S-02 / V_batt stops, the share clamp and `charge_goal` 0. Before the first step it
+  checks the `[BUILD]` line against the plan's required build and refuses a mismatch (with `--force` as the only
+  override, as for preflight).
+  - **Plan folder** `runs\plan_<plan id>_<stamp>\` holds one run folder per step, named with the step number and id
+    (for example `03_exact-tick-log_<stamp>`), and `plan.json`: plan id, steps selected, and per step its status
+    (`pending`, `done`, `stopped`, `refused`, `skipped`), end reason, run folder, `RLnnnn.BLG` name and Teensy ms at
+    log open, rosbag path, packet-rate verdict, and the `#` rate lines. Write `plan.json` atomically after every step
+    (temp + `os.replace`), so a crash or a closed window keeps the plan's record.
+  - **Between steps:** wait for the board to report Idle, then the rest gap with a countdown on the live line; the
+    space bar or Esc during the gap pauses the plan.
+  - **When a step does not complete** (any end reason other than `complete`: an operator stop, S-11 fault, telemetry
+    loss, V_batt stop, refusal): stop advancing and ask `[R] retry  [S] skip  [A] abort plan`. Say when the board is
+    in State 99 that it needs a reboot and the State-98 `G` bring-up before a retry. A retry runs the preflight again.
+  - **Resume:** a plan that stopped (abort, crash, closed window) can be resumed from its first step that is not
+    `done` or `skipped`, from the menu (offer the newest incomplete plan) and from the command line.
+  - **Idle-rates step:** in Idle, optionally arm the Run log, send `#`, dwell N s while showing the live line, send `#`,
+    close the Run log, record the rate lines in the run folder and `plan.json`. It sends the Pi's Idle frames on the
+    50 Hz grid as the rest of the emulator does, and it never requests Run.
+- **Collect** (`PiEmulator.exe plan-collect --card <card folder> [--plan <plan folder>]`, default the newest plan):
+  match each step's Run log on the card with `correlate.py`'s matching (name plus `start_millis` window), copy the
+  matched `RLnnnn.BLG` into that step's run folder (never move or delete card files), and write `summary.txt` and
+  `summary.csv` in the plan folder: step, purpose, end reason, BLG name (or "no Run log" / "not found on card"),
+  rosbag folder, packet-rate verdict, and the first and last `#` rate line. Print BLG files on the card that match no
+  step.
+- **Launcher and command line:** a `[T] test plans` key in the menu prompt: list the plans with their steps, purposes
+  and estimated duration (sum of step durations plus gaps); let the operator toggle steps on or off by number and set
+  the first step; show the plan summary; start with S. Command line: `PiEmulator.exe plan list`,
+  `PiEmulator.exe plan run <id> [--steps 1,3-5] [--yes]`, `PiEmulator.exe plan resume [<plan folder>]`.
+- Bump `tools/pi_emulator/__init__.py` `__version__` to `1.2.0`. Extend `selftest.py` with a short loopback plan
+  against `fake_teensy.py` (extend the fake for anything the idle-rates step needs, modelling fw v39 behaviour only).
+- **Docs:** add a section "Test plans" to `docs/LAPTOP_PI_EMULATOR.md` (STE procedure style, as sections 3 and 7):
+  the plans and their steps, the before-plan steps (battery charged, SOC above 0.30 for the SDP step), the operator
+  actions on a failed step, the resume, and the card collection. Update its section 6 reference rows if needed.
+- Out of scope: firmware and `test/` (no `.ino` change); `tools/pi_command.py` behaviour; `references/EMS/` (D-102)
+  and the node copies in `tools/pi_ros_nodes/`; any change to how a single run behaves; the release zip (the
+  orchestrator builds and commits it); the analysis of the logs (WQ-049, WQ-064 agent halves).
+
+**Acceptance.**
+- `PiEmulator.exe plan list` (script form) lists `fw39-bench` (13 steps) and `fw39-ffoff` (3 steps) with estimated
+  durations; a malformed `test_plans.json` fails at load naming the plan and step.
+- A loopback plan run against `fake_teensy.py` in the tests completes every step, writes one run folder per step and
+  a `plan.json` whose statuses, BLG names and rate lines match the run folders' sidecars.
+- A step that ends `stopped` (fault injected in the fake) pauses the plan; retry, skip and abort each produce the
+  `plan.json` states they promise; resume starts at the first step not `done` or `skipped`.
+- A `[BUILD]` mismatch (FF-off fake against `fw39-bench`) refuses the plan before the first frame.
+- `plan-collect` against a temporary card folder with synthetic BLG headers copies each matched BLG into its step
+  folder, leaves the card unchanged, and writes `summary.txt` / `summary.csv`; an unmatched card file is reported.
+- Single-run behaviour is unchanged: the existing emulator and live tests pass unchanged.
+- `self-test` passes, including the loopback plan.
+- *Owner-verifiable:* on the bench laptop, `fw39-bench` runs from the `[T]` menu, and `plan-collect` puts each
+  `RLnnnn.BLG` next to its step's run folder (and rosbag for live steps).
+
+**Verification.** Run `tools/test_pi_emulator.py` and `tools/test_pi_live.py` with `.venv_hil` and with miniforge
+(counts verbatim), the new plan tests, and `python -m tools.pi_emulator self-test`. Record the counts, the plan list
+output, and the loopback `plan.json` in the completion entry.
 
 ---
 
