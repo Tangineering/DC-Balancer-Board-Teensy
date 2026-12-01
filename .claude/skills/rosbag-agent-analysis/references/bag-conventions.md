@@ -47,7 +47,10 @@ uncalibrated).
   OV_RGN, 0x0400 OV_CHG, 0x0800 I2C_CHARGER, 0x1000 CHARGER_STAT, 0x2000 INIT_FAIL,
   0x4000 MOT_HOTPLUG, 0x8000 ERROR (latched, State 99). Several bits are TRANSIENT
   indications (UV_FC on an H-20 purge dip sets 0x0040 without latching) - a bit seen
-  once is not a fault; `error_code` != 0 is.
+  once is not a fault; `error_code` != 0 is. That holds for bags recorded on firmware
+  before fw v39. From fw v39 (WQ-059 Latched Fault Telemetry, D-142) the telemetry word is
+  latched-only: 0 until a fault latches, then the latching cause bit | 0x8000; transient
+  bits appear only in the Teensy's BLG log and the HIL observation frame.
 - `error_code`: 1 OC_FC, 2 UV_BATT, 3 OV_BUS, 4 SWITCH_CONFLICT, 5 PI_TIMEOUT, 6 OV_BATT,
   7 UV_FC, 8 OC_BT, 9 UV_BUS, 10 OV_RGN, 11 OV_CHG, 13 CHARGER_STAT, 14 INIT_FAIL, 15
   MOT_HOTPLUG. `error_source_state` = the main state at the fault (0 Init, 1 Idle, 2 Run,
