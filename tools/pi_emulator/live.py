@@ -27,9 +27,28 @@ overlay still owns every stop:
     margin, the operator stop, the end of the run and an internal error send
     SAFE until the board reports Idle (runner.RunSession);
   * a node thread that dies (its main() returns or raises without a stop
-    request) stops the run the same way.
-The bridge never owns a real socket: nothing in this module can send to
-192.168.1.50 except the run session's Link.
+    request) stops the run the same way;
+  * a HUNG bridge (no datagram for BRIDGE_SILENT_S = 0.3 s; a healthy one
+    sends at least every 100 ms from its watchdog) makes the held command
+    SAFE on the next frame and stops the run ("Pi bridge silent").  On the Pi
+    a stalled bridge sends nothing and the board's 500 ms watchdog ends Run;
+    the laptop must not keep re-sending the last command (review S1);
+  * an EMS that stops commanding Run (its /ems_command count stops rising for
+    EMS_SILENT_S, or the bridge's command falls back to SAFE after a Run
+    request) stops the run with that reason instead of running out the
+    clock (review S3).
+So every exit, a hung bridge included, ends with SAFE until the board
+reports Idle.  The bridge never owns a real socket: nothing in this module
+can send to 192.168.1.50 except the run session's Link.
+
+The rosbag.  As fchev_run.sh does, recording starts GAP_BRIDGE + GAP_EMS after
+the bridge (the bag pane starts after the EMS) and stops BEFORE the shutdown
+SAFE: `--stop` interrupts the bag pane first (fchev_run_2026-10-26A.sh L376,
+panes 3 2 1 0), so the laptop closes the bag at the moment the run stops.
+The node modules (scipy for the SDP included) are loaded before the first
+frame, so a slow cold import cannot shorten the drive cycle (review P3).
+A bag left unterminated by a crash is repaired at the next startup
+(rosbag_mcap.repair_tree).
 
 Differences from the Pi, each a TODO(verify: Pi bridge):
   * cadence: the deployed bridge sends at the EMS rate (control_hz 20, about
@@ -42,7 +61,12 @@ Differences from the Pi, each a TODO(verify: Pi bridge):
   * the 22-byte packet only: the deployed bridge has no look-ahead, so on
     fw v39 the board runs the fw v38 drive law (WQ-064).
   * the bridge sees telemetry up to one main-loop pass (about 10 ms) later
-    than the run session receives it.
+    than the run session receives it, and in BURSTS: the run session drains
+    the socket once per pass and hands every packet to the bridge at once.
+    The bridge's EKF and H2 integrators take dt from time.monotonic() between
+    packets, so a burst gives one packet the whole gap and the others about
+    0 s: the integrated time (coulombs, grams) is preserved, the per-sample
+    dt is not (review F4).
 
 Stdlib only (the SDP node needs numpy and scipy); Python 3.8 compatible.
 """
@@ -82,6 +106,10 @@ DRIVE_CYCLE_START_DELAY_S = 3.0      # drive_cycle_node_newbuild.py start_delay 
 TAIL_S = 3.0                         # standstill after the cycle before the stop
 LIVE_V_MAX = P.CYCLE_PEAK_MAX_MPS    # 4.0 m/s, the WQ-076 drive-cycle ceiling
 NODE_STOP_GAP_S = 0.3                # between node stops (fchev_run.sh --stop uses 1 s)
+BRIDGE_SILENT_S = 0.3                # no bridge datagram for this long = a hung bridge
+BRIDGE_FIRST_S = 2.0                 # the bridge's first datagram is due by then
+EMS_SILENT_S = 0.6                   # /ems_command count flat this long = a hung EMS
+EMS_GRACE_S = 1.5                    # after the EMS starts, before EMS_SILENT_S applies
 
 # The node files, as fchev_run.sh starts them (`ros2 run fchev_ems <exe>`).
 NODE_FILES = collections.OrderedDict([
@@ -379,6 +407,14 @@ class BridgeLink(object):
         with self._lock:
             return None if self.latest is None else dict(self.latest)
 
+    def command_and_age(self, now=None):
+        """(fields of the last valid datagram or None, its age [s] or None)."""
+        with self._lock:
+            if self.latest is None:
+                return None, None
+            now = time.perf_counter() if now is None else now
+            return dict(self.latest), now - self.latest_t
+
     def socket_module(self):
         return _FakeSocketModule(self)
 
@@ -410,13 +446,25 @@ class LiveCommandStream(P.CommandStream):
         self.charge_zeroed = 0
         self.mode_rejected = 0
         self.frames_from_bridge = 0
+        self.bridge_silent_t = None     # run time the bridge went silent (review S1)
+        self.bridge_silent_age = None
         self._policy = self._live_policy
         self.commander.policy = self._live_policy
         self.commander.policy_name = spec.key
 
     def _live_policy(self, t, fb):
-        f = self.bridge.command()
+        if self.bridge_silent_t is not None:
+            return dict(wire.SAFE_FIELDS)          # latched until the stop
+        f, age = self.bridge.command_and_age()
         if f is None:
+            return dict(wire.SAFE_FIELDS)
+        if age > BRIDGE_SILENT_S:
+            # Review S1: a hung bridge sends nothing on the Pi, and the board's
+            # 500 ms watchdog then ends Run.  Never re-send a stale command:
+            # SAFE now, and the run session stops the run on the main thread.
+            if self.bridge_silent_t is None:
+                self.bridge_silent_t = t
+                self.bridge_silent_age = age
             return dict(wire.SAFE_FIELDS)
         self.frames_from_bridge += 1
         out = {}
@@ -473,6 +521,63 @@ class LiveCommandStream(P.CommandStream):
 
 
 # ── the run session ──────────────────────────────────────────────────────────
+class _LineWriter(object):
+    """ros_nodes.log on its own writer thread (review S1: a node's log call
+    never waits on the disk)."""
+
+    def __init__(self, path):
+        self._fh = io.open(path, "w", encoding="utf-8")
+        self._q = queue.Queue(maxsize=20000)
+        self.dropped = 0
+        self.closed = False
+        self._lock = threading.Lock()
+        self._th = threading.Thread(target=self._run, name="ros-log-writer")
+        self._th.daemon = True
+        self._th.start()
+
+    def put(self, line):
+        with self._lock:
+            if self.closed:
+                return
+            try:
+                self._q.put_nowait(line)
+            except queue.Full:
+                self.dropped += 1
+
+    def _run(self):
+        last = time.monotonic()
+        while True:
+            try:
+                line = self._q.get(timeout=0.5)
+            except queue.Empty:
+                line = None
+            if line is _LINE_STOP:
+                break
+            try:
+                if line is not None:
+                    self._fh.write(line + "\n")
+                if time.monotonic() - last >= 1.0:
+                    last = time.monotonic()
+                    self._fh.flush()
+            except (OSError, ValueError):
+                pass
+
+    def close(self):
+        with self._lock:
+            if self.closed:
+                return
+            self.closed = True
+        self._q.put(_LINE_STOP)
+        self._th.join(5.0)
+        try:
+            self._fh.close()
+        except (OSError, ValueError):
+            pass
+
+
+_LINE_STOP = object()
+
+
 class LiveRunSession(RunSession):
     """A RunSession that also runs the Pi's nodes for the length of the run."""
 
@@ -482,23 +587,23 @@ class LiveRunSession(RunSession):
         self.bridge = stream.bridge
         self.graph = None
         self.bag = None
+        self.bag_started_t = None
+        self.bag_stopped_t = None
         self.node_lines = queue.Queue()
         self.launched = []
         self.load_errors = []
         self._closing = threading.Event()
         self._launcher = None
-        self._log_lock = threading.Lock()
-        self._log_fh = io.open(os.path.join(self.folder.path, "ros_nodes.log"), "w",
-                               encoding="utf-8")
+        self._launch_t = None
+        self._log = _LineWriter(os.path.join(self.folder.path, "ros_nodes.log"))
         self._node_files = {}
+        self._mains = None
+        self._ems_count_seen = (None, None)    # (count, perf time it last rose)
+        self._run_requested = False
 
     # -- node logs --------------------------------------------------------------
     def _log_sink(self, level, name, text):
-        with self._log_lock:
-            try:
-                self._log_fh.write(text + "\n")
-            except (OSError, ValueError):
-                pass
+        self._log.put(text)
         if level in ("ERROR", "FATAL"):
             self.node_lines.put(text)
 
@@ -513,10 +618,10 @@ class LiveRunSession(RunSession):
             n += 1
 
     # -- the graph --------------------------------------------------------------
-    def _start_graph(self):
-        if self.spec.record:
-            self.bag = rosbag_mcap.BagWriter(self.folder.path, self.spec.bag_label())
-        self.graph = rosshim.Graph(recorder=self.bag, log_sink=self._log_sink).activate()
+    def _load_modules(self):
+        """Review P3: load every node module (numpy/scipy for the SDP) before
+        the first frame, so a cold import cannot eat into the run."""
+        rosshim.install_modules()
         mains = {}
         for _delay, key, _args in self.spec.launch_plan():
             try:
@@ -528,60 +633,104 @@ class LiveRunSession(RunSession):
                 self._node_files[key] = {"file": NODE_FILES[key], "sha256": file_sha256(path)}
             except Exception as exc:
                 self.load_errors.append("%s: %r" % (key, exc))
-                self.graph._note_error(key, repr(exc))
-        self._launcher = threading.Thread(target=self._launch, args=(mains,),
+        self._mains = mains
+
+    def run(self):
+        self._load_modules()
+        return RunSession.run(self)
+
+    def _start_graph(self):
+        if self._mains is None:
+            self._load_modules()
+        self.graph = rosshim.Graph(recorder=None, log_sink=self._log_sink).activate()
+        for e in self.load_errors:
+            self.graph._note_error(e.split(":", 1)[0], e)
+        self._launch_t = time.perf_counter()
+        self._launcher = threading.Thread(target=self._launch, args=(self._mains,),
                                           name="pi-live-launcher")
         self._launcher.daemon = True
         self._launcher.start()
 
     def _launch(self, mains):
-        t_start = time.perf_counter()
-        for delay, key, args in self.spec.launch_plan():
+        """fchev_run.sh order.  Review F2: the bag starts GAP_BRIDGE + GAP_EMS
+        after the bridge, where fchev_run.sh starts its recorder pane."""
+        t_start = self._launch_t
+        events = [(d, "node", k, a) for d, k, a in self.spec.launch_plan()]
+        if self.spec.record:
+            events.append((self.spec.gaps_s[0] + self.spec.gaps_s[1], "bag", None, None))
+        events.sort(key=lambda e: (e[0], e[1] != "node"))
+        for delay, kind, key, args in events:
             wait = t_start + delay - time.perf_counter()
             if wait > 0 and self._closing.wait(wait):
                 return
             if self._closing.is_set():
                 return
+            if kind == "bag":
+                try:
+                    self.bag = rosbag_mcap.BagWriter(self.folder.path, self.spec.bag_label())
+                    self.graph.recorder = self.bag
+                    self.bag_started_t = round(time.perf_counter() - t_start, 3)
+                except OSError as exc:
+                    self.graph._note_error("rosbag", repr(exc))
+                continue
             if key not in mains:
                 continue
             self.graph.start_node(key, mains[key], args)
             self.launched.append((round(time.perf_counter() - t_start, 3), key, list(args)))
 
-    def _stop_graph(self, fast=False):
-        """Stop the nodes.  `fast` (the console window is closing: Windows ends
-        the process about 5 s after the close) asks every node to stop at once
-        and waits at most 0.2 s for each, so the provisional sidecar is still
-        written in time."""
-        self._closing.set()
-        if self._launcher is not None:
-            self._launcher.join(0.2 if fast else 1.0)
+    def _close_bag(self):
+        """Review F2: fchev_run.sh --stop interrupts the bag pane first, so the
+        Pi bag ends before the nodes' shutdown SAFE."""
         if self.graph is not None:
-            # fchev_run.sh --stop order: drive cycle, EMS, bridge.
-            # The telemetry keeps flowing to the bridge meanwhile (_wait_console
-            # polls the link), so it does not report the board stale.
-            order = ["drive_cycle", self.spec.ems, "bridge"]
-            if fast:
-                for th in list(self.graph.threads.values()):
-                    th.request_stop()
-            for key in order:
-                if key in self.graph.threads:
-                    self.graph.stop_node(key, 0.2 if fast else 2.0)
-                    if not fast:
-                        self._wait_console(lambda: False, NODE_STOP_GAP_S)
-            self.graph.shutting_down = True
-            self.graph.deactivate()
-        if self.bag is not None:
+            self.graph.recorder = None
+        if self.bag is not None and not self.bag.closed:
             self.bag.close()
-        with self._log_lock:
-            try:
-                self._log_fh.close()
-            except (OSError, ValueError):
-                pass
+            if self.t0 is not None:
+                self.bag_stopped_t = round(self.clock() - self.t0, 3)
+
+    def _stop_graph(self, fast=False):
+        """Stop the nodes in fchev_run.sh --stop order.  `fast` (the console
+        window is closing: Windows ends the process about 5 s after the close)
+        asks every node to stop at once and waits at most 0.2 s for each.
+        Review P1/P2: the close request is re-checked between nodes, and the
+        bag and the log are closed in `finally`, so a second Ctrl+C cannot
+        leave the bag unterminated."""
+        self._closing.set()
+        try:
+            self._close_bag()
+            if self._launcher is not None:
+                self._launcher.join(0.2 if fast else 1.0)
+            if self.graph is not None:
+                # The telemetry keeps flowing to the bridge meanwhile (_wait_console
+                # polls the link), so it does not report the board stale.
+                order = ["drive_cycle", self.spec.ems, "bridge"]
+                for key in order:
+                    fast = fast or self.close_requested
+                    if fast:
+                        for _k, th in self.graph.thread_items():
+                            th.request_stop()
+                    if key in dict(self.graph.thread_items()):
+                        try:
+                            self.graph.stop_node(key, 0.2 if fast else 2.0)
+                            if not fast:
+                                self._wait_console(lambda: False, NODE_STOP_GAP_S)
+                        except KeyboardInterrupt:
+                            fast = True
+                            for _k, th in self.graph.thread_items():
+                                th.request_stop()
+        finally:
+            if self.graph is not None:
+                self.graph.shutting_down = True
+                self.graph.deactivate()
+            self._close_bag()
+            self._log.close()
 
     # -- RunSession hooks ----------------------------------------------------------
     def _poll_link(self, now):
         if self.t0 is not None and self.graph is None and not self._closing.is_set():
             self._start_graph()
+        if self.stream.stopped and self.bag is not None and not self.bag.closed:
+            self._close_bag()                       # review F2: before the shutdown SAFE
         for data, addr in self.link.recv_all():
             tel = self.tm.feed(data, addr, now)
             if tel is not None:
@@ -600,6 +749,48 @@ class LiveRunSession(RunSession):
         dead = self.graph.dead_nodes()
         if dead:
             self.stream.stop(t, "Pi node stopped: " + "; ".join("%s (%s)" % d for d in dead))
+            return
+        # Review S3 bookkeeping: when did /ems_command last rise?
+        ems_on = (self.spec.ems != "none"
+                  and dict(self.graph.thread_items()).get(self.spec.ems) is not None)
+        with self.graph._lock:
+            n = self.graph.counts.get("/ems_command", 0)
+        cnt, since_rise = self._ems_count_seen
+        if cnt is None or n != cnt:
+            self._ems_count_seen = (n, now)
+            since_rise = now
+        ems_flat = now - since_rise
+        # Review S1: no bridge datagram for BRIDGE_SILENT_S.  A silent EMS
+        # silences a healthy bridge too (its own watchdog speaks only after
+        # 500 ms), so the reason names the EMS when its output stopped first.
+        # On the Pi that silence reaches the board, whose 500 ms watchdog
+        # latches PI_TIMEOUT; the laptop sends SAFE after 300 ms instead.
+        if self.stream.bridge_silent_t is not None:
+            if ems_on and n > 0 and ems_flat >= self.stream.bridge_silent_age - 0.05:
+                self.stream.stop(t, "Pi EMS silent (/ems_command count flat at %d for %.0f ms; "
+                                    "the bridge has nothing to send)" % (n, 1000.0 * ems_flat))
+            else:
+                self.stream.stop(t, "Pi bridge silent (no datagram for %.0f ms)"
+                                 % (1000.0 * self.stream.bridge_silent_age))
+            return
+        since = now - self._launch_t if self._launch_t is not None else 0.0
+        f, _age = self.bridge.command_and_age(now)
+        if f is None and since > BRIDGE_FIRST_S:
+            self.stream.stop(t, "Pi bridge silent (no datagram %.1f s after its start)" % since)
+            return
+        # Review S3: an EMS that stops commanding Run.
+        if not ems_on:
+            return
+        if (now - self._launch_t > self.spec.gaps_s[0] + EMS_GRACE_S
+                and ems_flat > EMS_SILENT_S):
+            self.stream.stop(t, "Pi EMS silent (/ems_command count flat at %d for %.0f ms)"
+                             % (n, 1000.0 * ems_flat))
+            return
+        if f is not None and int(f["mode_cmd"]) <= 3:
+            self._run_requested = True
+        elif f is not None and self._run_requested and int(f["mode_cmd"]) == 4:
+            self.stream.stop(t, "Pi EMS stopped commanding Run (the bridge sends SAFE; "
+                                "/ems_command count %d)" % n)
 
     def live_text(self, now, t):
         self._print_node_lines()
@@ -607,9 +798,12 @@ class LiveRunSession(RunSession):
 
     def sidecar(self, results=None):
         d = RunSession.sidecar(self, results)
-        live = {"spec": self.spec.describe(), "route": "D-148 (rosshim, no ROS 2)",
+        live = {"spec": self.spec.describe(),
+                "route": "D-148 (rosshim, no ROS 2)",
                 "launched": self.launched, "load_errors": self.load_errors,
-                "node_files": self._node_files, "bridge": self.bridge.summary()}
+                "node_files": self._node_files, "bridge": self.bridge.summary(),
+                "bridge_silent_t_s": self.stream.bridge_silent_t,
+                "log_lines_dropped": self._log.dropped}
         try:
             src = sources()
             for k, v in self._node_files.items():
@@ -620,17 +814,27 @@ class LiveRunSession(RunSession):
             live["sources_error"] = repr(exc)
         if self.graph is not None:
             live["parameters"] = {k: dict(v) for k, v in self.graph.params.items()}
-            live["topic_counts"] = dict(self.graph.counts)
-            live["node_errors"] = list(self.graph.errors)
+            with self.graph._lock:
+                live["topic_counts"] = dict(self.graph.counts)
+                live["node_errors"] = list(self.graph.errors)
             live["qos_mismatch"] = sorted("%s %s->%s" % (c, a, b)
                                           for a, b, c in self.graph.qos_mismatch)
         if self.bag is not None:
             live["rosbag"] = {"folder": os.path.relpath(self.bag.dir, self.folder.path),
-                              "messages": self.bag.messages, "closed": self.bag.closed}
+                              "messages": self.bag.messages, "closed": self.bag.closed,
+                              "dropped": self.bag.dropped, "write_error": self.bag.write_error,
+                              "started_after_launch_s": self.bag_started_t,
+                              "stopped_run_t_s": self.bag_stopped_t}
         d["live"] = live
         return d
 
     def _finish(self):
+        # Review P2: the provisional sidecar first (a window close gives the
+        # process about 5 s), then the nodes.
+        try:
+            self.folder.write_sidecar(self.sidecar(self._results()))
+        except Exception:
+            pass
         self._stop_graph(fast=self.close_requested)
         self._print_node_lines()
         res = RunSession._finish(self)
@@ -641,10 +845,7 @@ class LiveRunSession(RunSession):
 
     def _refuse(self, why):
         self._closing.set()
-        try:
-            self._log_fh.close()
-        except (OSError, ValueError):
-            pass
+        self._log.close()
         return RunSession._refuse(self, why)
 
 

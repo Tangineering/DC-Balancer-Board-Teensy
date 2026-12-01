@@ -15,8 +15,14 @@ The file follows the MCAP specification (https://mcap.dev/spec) with the
   Message records in write order with non-decreasing log times, DataEnd,
   Footer (no summary section) and the closing magic.
 The records are not chunked (the Pi's bags hold zstd chunks); MCAP readers
-read both.  A file whose run ends without close() lacks the footer; the
-records before the break are still readable record by record.
+read both.  A file whose run ends without close() (a crash, a killed
+process) lacks DataEnd, Footer and the closing magic, and mcap_ros2 reads NO
+message of it.  repair() terminates such a file after its last complete
+record and writes metadata.yaml; the emulator runs repair_tree() over the
+runs folder at startup and in `correlate` (review P1).
+
+Writes happen on one writer thread fed by a queue, so a publishing node
+never waits on the disk (review S1).
 
 Message payloads are CDR (little-endian, encapsulation 00 01 00 00):
   std_msgs/msg/Float64MultiArray  layout.dim (sequence, written empty),
@@ -35,6 +41,11 @@ import os
 import struct
 import threading
 import time
+
+try:
+    import queue
+except ImportError:                     # pragma: no cover
+    import Queue as queue               # noqa: N813
 
 MAGIC = b"\x89MCAP0\r\n"
 OP_HEADER, OP_FOOTER, OP_SCHEMA, OP_CHANNEL, OP_MESSAGE, OP_DATA_END = 0x01, 0x02, 0x03, 0x04, 0x05, 0x0F
@@ -233,7 +244,11 @@ def _record(op, content):
 class BagWriter(object):
     """One rosbag2 folder: <parent>/<name>/<name>_0.mcap + metadata.yaml.
 
-    record() / rosout() take the rosshim Graph's calls; thread-safe."""
+    record() / rosout() take the rosshim Graph's calls from any thread: they
+    serialize the message and put it on a queue, and one writer thread does
+    every file write and the 1 s flush (review S1: a slow disk never stalls a
+    node's publish).  close() drains the queue, then writes DataEnd, Footer,
+    the closing magic and metadata.yaml."""
 
     def __init__(self, parent, name, library="pi_emulator rosbag_mcap (WQ-077)"):
         self.name = name
@@ -244,15 +259,40 @@ class BagWriter(object):
         self._fh = io.open(self.path, "wb")
         self._lock = threading.Lock()
         self._schemas = {}
-        self._channels = {}         # topic -> (id, type)
+        self._channels = {}         # topic -> (id, type, reliable)
         self._counts = {}
         self._last_t = 0
         self._first_t = None
         self._last_flush = time.monotonic()
         self.messages = 0
+        self.dropped = 0
         self.closed = False
+        self.write_error = None
         self._fh.write(MAGIC)
         self._fh.write(_record(OP_HEADER, _str("ros2") + _str(library)))
+        self._q = queue.Queue(maxsize=20000)
+        self._thread = threading.Thread(target=self._writer, name="rosbag-writer")
+        self._thread.daemon = True
+        self._thread.start()
+
+    # -- writer thread -----------------------------------------------------------
+    def _writer(self):
+        while True:
+            try:
+                item = self._q.get(timeout=0.5)
+            except queue.Empty:
+                item = None
+            if item is _STOP:
+                break
+            try:
+                if item is not None:
+                    self._write_now(*item)
+                now = time.monotonic()
+                if now - self._last_flush >= 1.0:
+                    self._last_flush = now
+                    self._fh.flush()
+            except (OSError, ValueError) as exc:
+                self.write_error = repr(exc)
 
     def _schema_id(self, type_name):
         sid = self._schemas.get(type_name)
@@ -277,22 +317,25 @@ class BagWriter(object):
             self._channels[topic] = ch
         return ch[0]
 
-    def _write(self, topic, type_name, payload, t_ns, reliable=True):
+    def _write_now(self, topic, type_name, payload, t_ns, reliable):
+        cid = self._channel_id(topic, type_name, reliable)
+        t = max(int(t_ns), self._last_t)           # non-decreasing in file order
+        self._last_t = t
+        if self._first_t is None:
+            self._first_t = t
+        self._fh.write(_record(OP_MESSAGE, struct.pack("<HIQQ", cid, 0, t, t) + payload))
+        self._counts[topic] = self._counts.get(topic, 0) + 1
+        self.messages += 1
+
+    # -- producers (any thread) ------------------------------------------------------
+    def _put(self, item):
         with self._lock:
             if self.closed:
                 return
-            cid = self._channel_id(topic, type_name, reliable)
-            t = max(int(t_ns), self._last_t)       # non-decreasing in file order
-            self._last_t = t
-            if self._first_t is None:
-                self._first_t = t
-            self._fh.write(_record(OP_MESSAGE, struct.pack("<HIQQ", cid, 0, t, t) + payload))
-            self._counts[topic] = self._counts.get(topic, 0) + 1
-            self.messages += 1
-            now = time.monotonic()
-            if now - self._last_flush >= 1.0:
-                self._last_flush = now
-                self._fh.flush()
+            try:
+                self._q.put_nowait(item)
+            except queue.Full:
+                self.dropped += 1
 
     def record(self, topic, type_name, msg, t_ns, qos=None):
         if type_name != F64MA:
@@ -300,45 +343,140 @@ class BagWriter(object):
         reliable = True
         if qos is not None:
             reliable = getattr(qos, "reliability", 1) != 2     # 2 = BEST_EFFORT
-        self._write(topic, F64MA, cdr_float64_multiarray(msg.data), t_ns, reliable)
+        self._put((topic, F64MA, cdr_float64_multiarray(msg.data), t_ns, reliable))
 
     def rosout(self, t_ns, level, name, msg, file="", function="", line=0):
-        self._write("/rosout", LOG, cdr_log(t_ns, level, name, msg, file or "",
-                                            function or "", int(line or 0)), t_ns)
+        self._put(("/rosout", LOG, cdr_log(t_ns, level, name, msg, file or "",
+                                           function or "", int(line or 0)), t_ns, True))
 
     def close(self):
         with self._lock:
             if self.closed:
                 return
             self.closed = True
+        self._q.put(_STOP)
+        self._thread.join(10.0)
+        try:
             self._fh.write(_record(OP_DATA_END, struct.pack("<I", 0)))
             self._fh.write(_record(OP_FOOTER, struct.pack("<QQI", 0, 0, 0)))
             self._fh.write(MAGIC)
+        finally:
             self._fh.close()
-        self._write_metadata()
+        write_metadata(self.dir, self.file_name, self._channels, self._counts,
+                       self._first_t, self._last_t, self.messages)
 
-    def _write_metadata(self):
-        start = self._first_t or 0
-        dur = (self._last_t - start) if self._first_t is not None else 0
-        lines = ["rosbag2_bagfile_information:", "  version: 9", "  storage_identifier: mcap",
-                 "  duration:", "    nanoseconds: %d" % dur, "  starting_time:",
-                 "    nanoseconds_since_epoch: %d" % start,
-                 "  message_count: %d" % self.messages, "  topics_with_message_count:"]
-        for topic, (cid, type_name, reliable) in sorted(self._channels.items(), key=lambda kv: kv[1][0]):
-            qos = qos_yaml(reliable, topic == "/rosout").replace("\n", "\n          ")
-            lines += ["    - topic_metadata:", "        name: %s" % topic,
-                      "        type: %s" % type_name, "        serialization_format: cdr",
-                      "        offered_qos_profiles:", "          " + qos,
-                      "        type_description_hash: %s" % TYPE_HASH[type_name],
-                      "      message_count: %d" % self._counts.get(topic, 0)]
-        lines += ["  compression_format: \"\"", "  compression_mode: \"\"",
-                  "  relative_file_paths:", "    - %s" % self.file_name, "  files:",
-                  "    - path: %s" % self.file_name, "      starting_time:",
-                  "        nanoseconds_since_epoch: %d" % start, "      duration:",
-                  "        nanoseconds: %d" % dur, "      message_count: %d" % self.messages,
-                  "  custom_data: ~", "  ros_distro: none (pi_emulator rosshim, WQ-077)", ""]
-        with io.open(os.path.join(self.dir, "metadata.yaml"), "w", encoding="utf-8", newline="\n") as fh:
-            fh.write("\n".join(lines))
+
+_STOP = object()
+
+
+def write_metadata(bag_dir, file_name, channels, counts, first_t, last_t, messages):
+    """metadata.yaml in the rosbag2 version-9 layout.  `channels` maps a
+    topic to (id, type, reliable)."""
+    start = first_t or 0
+    dur = (last_t - start) if first_t is not None else 0
+    lines = ["rosbag2_bagfile_information:", "  version: 9", "  storage_identifier: mcap",
+             "  duration:", "    nanoseconds: %d" % dur, "  starting_time:",
+             "    nanoseconds_since_epoch: %d" % start,
+             "  message_count: %d" % messages, "  topics_with_message_count:"]
+    for topic, (cid, type_name, reliable) in sorted(channels.items(), key=lambda kv: kv[1][0]):
+        qos = qos_yaml(reliable, topic == "/rosout").replace("\n", "\n          ")
+        lines += ["    - topic_metadata:", "        name: %s" % topic,
+                  "        type: %s" % type_name, "        serialization_format: cdr",
+                  "        offered_qos_profiles:", "          " + qos,
+                  "        type_description_hash: %s" % TYPE_HASH.get(type_name, ""),
+                  "      message_count: %d" % counts.get(topic, 0)]
+    lines += ["  compression_format: \"\"", "  compression_mode: \"\"",
+              "  relative_file_paths:", "    - %s" % file_name, "  files:",
+              "    - path: %s" % file_name, "      starting_time:",
+              "        nanoseconds_since_epoch: %d" % start, "      duration:",
+              "        nanoseconds: %d" % dur, "      message_count: %d" % messages,
+              "  custom_data: ~", "  ros_distro: none (pi_emulator rosshim, WQ-077)", ""]
+    with io.open(os.path.join(bag_dir, "metadata.yaml"), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("\n".join(lines))
+
+
+# ── repair of an unterminated bag (review P1) ─────────────────────────────────
+def is_terminated(path):
+    with io.open(path, "rb") as fh:
+        fh.seek(0, 2)
+        n = fh.tell()
+        if n < 2 * len(MAGIC):
+            return False
+        fh.seek(n - len(MAGIC))
+        return fh.read() == MAGIC
+
+
+def repair(path):
+    """Terminate a bag whose run ended without close() (a crash, a killed
+    process): cut it after the last complete record, append DataEnd, Footer
+    and the closing magic, and write metadata.yaml.  mcap_ros2 reads no
+    message of an unterminated file.  Returns the number of messages kept, or
+    None when the file was already terminated (or is not an MCAP file)."""
+    with io.open(path, "rb") as fh:
+        raw = fh.read()
+    if raw[:8] != MAGIC or (len(raw) >= 16 and raw.endswith(MAGIC)):
+        return None
+    pos, end = 8, 8
+    schemas, channels, counts = {}, {}, {}
+    first_t = last_t = None
+    messages = 0
+    while pos + 9 <= len(raw):
+        op, ln = struct.unpack_from("<BQ", raw, pos)
+        if pos + 9 + ln > len(raw):
+            break                                   # a record cut by the crash
+        c = raw[pos + 9:pos + 9 + ln]
+        if op in (OP_DATA_END, OP_FOOTER):
+            break
+        if op == OP_SCHEMA:
+            sid = struct.unpack_from("<H", c, 0)[0]
+            n = struct.unpack_from("<I", c, 2)[0]
+            schemas[sid] = c[6:6 + n].decode("utf-8")
+        elif op == OP_CHANNEL:
+            cid, sid = struct.unpack_from("<HH", c, 0)
+            n = struct.unpack_from("<I", c, 4)[0]
+            topic = c[8:8 + n].decode("utf-8")
+            reliable = b"best_effort" not in c
+            channels[topic] = (cid, schemas.get(sid, ""), reliable)
+        elif op == OP_MESSAGE:
+            cid, _s, lt, _p = struct.unpack_from("<HIQQ", c, 0)
+            for topic, ch in channels.items():
+                if ch[0] == cid:
+                    counts[topic] = counts.get(topic, 0) + 1
+            first_t = lt if first_t is None else first_t
+            last_t = lt
+            messages += 1
+        pos += 9 + ln
+        end = pos
+    with io.open(path, "r+b") as fh:
+        fh.truncate(end)
+        fh.seek(end)
+        fh.write(_record(OP_DATA_END, struct.pack("<I", 0)))
+        fh.write(_record(OP_FOOTER, struct.pack("<QQI", 0, 0, 0)))
+        fh.write(MAGIC)
+    write_metadata(os.path.dirname(path), os.path.basename(path), channels, counts,
+                   first_t, last_t or 0, messages)
+    return messages
+
+
+def repair_tree(root):
+    """repair() every unterminated rosbag_*/*.mcap under `root`;
+    [(path, messages kept)]."""
+    out = []
+    if not root or not os.path.isdir(root):
+        return out
+    for dirpath, _dirs, files in os.walk(root):
+        if not os.path.basename(dirpath).startswith("rosbag_"):
+            continue
+        for f in files:
+            if f.endswith(".mcap"):
+                p = os.path.join(dirpath, f)
+                try:
+                    n = repair(p)
+                except (OSError, ValueError, struct.error):
+                    continue
+                if n is not None:
+                    out.append((p, n))
+    return out
 
 
 # ── a minimal reader (tests; no mcap package needed) ─────────────────────────

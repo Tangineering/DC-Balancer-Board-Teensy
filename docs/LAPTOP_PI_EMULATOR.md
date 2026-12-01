@@ -112,9 +112,9 @@ run records a rosbag folder that `tools/rosbag_analysis/` reads unchanged.
 
 The live EMS needs no setup in addition to section 1. The executable contains the node files and their Python.
 
-NOTE: `live:sdp` needs numpy and scipy. An executable built with an interpreter that has them contains them; the menu
-then shows `live:sdp` without `[unavailable]`. Otherwise run the fallback script (section 5) on a Python that has numpy
-and scipy (`py -3 -m pip install numpy scipy`).
+NOTE: `live:sdp` needs numpy and scipy. The release executable contains them (section 7.5). The fallback script
+(section 5) needs them installed (`py -3 -m pip install numpy scipy`); without them the menu shows `live:sdp` as
+`[unavailable]`.
 
 ### 7.2 Each run
 
@@ -134,7 +134,12 @@ ends 3 s after the cycle ends.
 
 NOTE: The commands go through the same sender and stop path as a fixed profile: 22-byte packets on the 20 ms grid,
 the share inside 0.16 to 0.84 (unless `--share-override`), `v_setpoint` inside 0 to 4.0 m/s, `charge_goal` 0, and
-SAFE until Idle on every stop. A Pi node that stops by itself also stops the run.
+SAFE until Idle on every stop. These Pi-side failures also stop the run, with their reason on the end line:
+a node that stops by itself, a bridge that sends nothing for 0.3 s ("Pi bridge silent"), and an EMS that stops
+publishing or falls back to SAFE after the Run request ("Pi EMS silent", "Pi EMS stopped commanding Run").
+
+NOTE: On the Pi, a hung bridge or EMS sends nothing, and the board's 500 ms watchdog latches PI_TIMEOUT. The laptop
+sends SAFE after 0.3 s instead, so the board goes to Idle without a fault.
 
 The command line does the same without the menu, for example:
 
@@ -153,6 +158,11 @@ value stops the node at startup, as on the Pi, and the run stops.
 4. To analyse the bag, run a `tools/rosbag_analysis/` script on the rosbag folder, for example
    `python fchev_plot.py <run folder>\rosbag_simple_<date>_<time>`.
 
+NOTE: As on the Pi, the bag starts 5 s after the bridge (when `fchev_run.sh` starts its recorder pane) and ends when
+the run stops, before the SAFE frames (`fchev_run.sh --stop` ends the bag pane first). When a run ends without
+closing its bag (a crash or a killed window), the next start of the emulator, a `live` command and `correlate`
+repair it and print "Rosbag repaired".
+
 NOTE: `sidecar.json` of a live run has a `live` block: the node files and their SHA-256, the parameters of each node,
 the topic counts, the bridge datagram count and the frames where the share, the speed or `charge_goal` was limited.
 
@@ -166,3 +176,24 @@ the topic counts, the bridge datagram count and the frames where the share, the 
 | Share | as the EMS commands (0 to 1) | 0.16 to 0.84 unless `--share-override` |
 | Rosbag | `ros2 bag record -a`, chunked MCAP | every node topic and `/rosout`, unchunked MCAP |
 | Topics not recorded | none | `/parameter_events`, `/events/write_split` |
+| Hung bridge or EMS | board watchdog latches PI_TIMEOUT after 500 ms | SAFE after 0.3 s, run stops, no fault |
+| Telemetry into the bridge | one packet about every 21 ms | in bursts, once per emulator loop (about 10 ms) |
+
+NOTE: The bridge's SoC EKF and H2 integrators take dt from `time.monotonic()` between packets. In a burst one packet
+gets the whole gap and the others about 0 s, so the integrated coulombs and grams are kept, but the dt of one sample
+is not.
+
+### 7.5 Build with numpy and scipy
+
+The release executable is built with an interpreter that has PyInstaller, numpy and scipy, so `live:sdp` works with
+no installation on the laptop. These commands make that interpreter with `uv` and build the release. Run them from the
+repository root in PowerShell.
+
+    uv venv --python 3.12 C:\build\venv_pi_emulator
+    uv pip install --python C:\build\venv_pi_emulator\Scripts\python.exe pyinstaller numpy scipy
+    powershell -ExecutionPolicy Bypass -File tools\pi_emulator\build_exe.ps1 -Python C:\build\venv_pi_emulator\Scripts\python.exe
+
+NOTE: The build prints "numpy and scipy found: live:sdp is included". With an interpreter without them (for example
+`.venv_benchlog`) it prints "live:sdp is unavailable in the exe" and the build continues. The 1.1.0 release was built
+with Python 3.12, PyInstaller, numpy and scipy 1.18.1 (versions in `release/BUILD_INFO.txt`); its zip is
+`tools/pi_emulator/release/PiEmulator_1.1.0.zip`.

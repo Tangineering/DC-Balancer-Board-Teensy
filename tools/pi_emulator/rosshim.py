@@ -41,6 +41,15 @@ import threading
 import time
 import types
 
+def anchored_clock():
+    """Wall-clock nanoseconds from ONE epoch anchor plus perf_counter_ns
+    deltas (review P5): monotonic, sub-microsecond, and not stepped by a
+    Windows clock adjustment during a run."""
+    epoch = time.time_ns()
+    p0 = time.perf_counter_ns()
+    return lambda: epoch + (time.perf_counter_ns() - p0)
+
+
 # ── module-level graph ────────────────────────────────────────────────────────
 _CURRENT = {"graph": None}
 _LOCAL = threading.local()
@@ -406,9 +415,10 @@ class Graph(object):
     `recorder` (optional) has record(topic, type_name, msg, log_time_ns) and
     log(...).  `log_sink(line)` receives every formatted log line."""
 
-    def __init__(self, recorder=None, log_sink=None, clock=time.time_ns
-                 if hasattr(time, "time_ns") else (lambda: int(time.time() * 1e9))):
+    def __init__(self, recorder=None, log_sink=None, clock=None):
         self.recorder = recorder
+        if clock is None:
+            clock = anchored_clock()
         self.log_sink = log_sink
         self.clock = clock
         self._lock = threading.RLock()
@@ -501,12 +511,18 @@ class Graph(object):
     # -- node threads --------------------------------------------------------------
     def start_node(self, name, main, args):
         th = NodeThread(self, name, main, args)
-        self.threads[name] = th
+        with self._lock:                        # review S2
+            self.threads[name] = th
         th.start()
         return th
 
+    def thread_items(self):
+        with self._lock:
+            return list(self.threads.items())
+
     def stop_node(self, name, timeout=2.0):
-        th = self.threads.get(name)
+        with self._lock:
+            th = self.threads.get(name)
         if th is None:
             return True
         th.request_stop()
@@ -516,7 +532,7 @@ class Graph(object):
     def dead_nodes(self):
         """Node threads that ended without a stop request: [(name, reason)]."""
         out = []
-        for name, th in self.threads.items():
+        for name, th in self.thread_items():       # review S2: a snapshot
             if th.finished and not th.stop_requested:
                 out.append((name, th.error or "main() returned"))
         return out

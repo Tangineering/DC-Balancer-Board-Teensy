@@ -259,6 +259,20 @@ def do_run(args, stream, link, console, out=print, banner=None, session_cls=RunS
 
 
 # ── live EMS (WQ-077) ───────────────────────────────────────────────────────
+def repair_bags(runs_dir, out=print):
+    """Review P1: terminate the rosbags a crashed or killed run left open
+    (mcap_ros2 reads no message of an unterminated file)."""
+    from . import rosbag_mcap
+    try:
+        fixed = rosbag_mcap.repair_tree(runs_dir)
+    except Exception as exc:
+        out("Rosbag repair skipped: %r" % (exc,))
+        return []
+    for path, n in fixed:
+        out("Rosbag repaired (the run did not close it): %s, %d messages kept" % (path, n))
+    return fixed
+
+
 def ask_num(prompt, default, lo=None, hi=None, cast=float):
     while True:
         s = ask("%s [%s]: " % (prompt, default), str(default))
@@ -391,6 +405,7 @@ def interactive(args):
         __version__, sys.version.split()[0],
         "executable" if getattr(sys, "frozen", False) else "script"))
     out("Keep this window focused during a run: the space bar and Esc stop it only here.")
+    repair_bags(args.runs_dir or default_runs_dir(), out)
     install_console_handler()
     console = open_console(args)
     link = None
@@ -606,11 +621,14 @@ def _main(args):
         return 0
     if args.cmd == "correlate":
         from . import correlate as C
+        repair_bags(args.runs_dir or default_runs_dir())
         a, b = C.correlate(args.card, args.runs_dir or default_runs_dir())
         C.print_report(a, b)
         return 0
     if args.cmd is None:
         return interactive(args)
+    if args.cmd == "live":
+        repair_bags(args.runs_dir or default_runs_dir())
     install_console_handler()
     console = open_console(args)
     try:

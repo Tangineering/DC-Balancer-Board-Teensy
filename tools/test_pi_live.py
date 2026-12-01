@@ -386,6 +386,155 @@ def test_live_window_close_stops_the_nodes_fast():
         assert all(not th.is_alive() for th in sess.graph.threads.values())
 
 
+# ── review fixes (S1, S3, P1, P2, P3, P5, F2) ──────────────────────────────────
+class HookAt(object):
+    """A key source that runs `fn(sess)` once, `at_s` after the first poll."""
+
+    def __init__(self, at_s, fn, box):
+        self.at_s, self.fn, self.box = at_s, fn, box
+        self.t0 = None
+        self.done = False
+
+    def poll(self):
+        if self.t0 is None:
+            self.t0 = time.perf_counter()
+        if not self.done and time.perf_counter() - self.t0 >= self.at_s:
+            self.done = True
+            self.box["hang_t"] = time.perf_counter()
+            self.fn(self.box["sess"])
+        return None
+
+
+def _hang_node(name, release):
+    """Block a node's executor thread (its timers and callbacks) until
+    `release` is set: a hung process on the Pi."""
+    def fn(sess):
+        for n in list(sess.graph.nodes):
+            if n.get_name() == name:
+                n.create_timer(0.001, lambda: release.wait(10.0))
+    return fn
+
+
+def test_stale_bridge_command_is_never_resent():
+    """S1, the reviewer's probe: one datagram, then nothing.  Before the fix
+    the stream re-sent it at 50 Hz forever."""
+    spec = L.LiveSpec(ems="none", duration_s=60.0, record=False)
+    br = L.BridgeLink()
+    st = L.LiveCommandStream(spec, br)
+    br.on_send(_pkt(2.0, 0.5, 0.0, 0), ("192.168.1.50", 5001))
+    f = P.packet_fields(st.step(0.0)[0])
+    assert f["mode_cmd"] == 0 and f["v_setpoint"] == 2.0
+    br.latest_t -= L.BRIDGE_SILENT_S + 0.05            # the bridge went quiet
+    f = P.packet_fields(st.step(0.02)[0])
+    assert f["mode_cmd"] == 4 and f["v_setpoint"] == 0.0
+    assert st.bridge_silent_t == 0.02
+    br.on_send(_pkt(2.0, 0.5, 0.0, 0), ("192.168.1.50", 5001))  # back: still SAFE (latched)
+    f = P.packet_fields(st.step(0.04)[0])
+    assert f["mode_cmd"] == 4
+
+
+def test_a_hung_bridge_sends_safe_within_350_ms_and_stops_the_run():
+    release = threading.Event()
+    box = {}
+    try:
+        with _Tmp() as d:
+            res, fake, sess = live_loopback_run(
+                d, keys=HookAt(1.5, _hang_node("teensy_bridge_node", release), box),
+                before_run=lambda s, f: box.__setitem__("sess", s))
+            release.set()
+            assert res["stop_reason"].startswith("Pi bridge silent"), res["stop_reason"]
+            assert fake.state == 1
+            after = [(p, P.packet_fields(x)) for p, x in fake.packets if p >= box["hang_t"] + 0.35]
+            assert after and all(f["mode_cmd"] == 4 and f["v_setpoint"] == 0.0 for _p, f in after)
+            before = [f for p, f in ((p, P.packet_fields(x)) for p, x in fake.packets)
+                      if p < box["hang_t"]]
+            assert any(f["mode_cmd"] != 4 for f in before)          # it was in Run first
+    finally:
+        release.set()
+
+
+def test_a_hung_ems_stops_the_run_with_its_reason():
+    release = threading.Event()
+    box = {}
+    try:
+        with _Tmp() as d:
+            res, fake, sess = live_loopback_run(
+                d, keys=HookAt(1.5, _hang_node("simple_ems_node", release), box),
+                before_run=lambda s, f: box.__setitem__("sess", s))
+            release.set()
+            assert res["stop_reason"].startswith("Pi EMS"), res["stop_reason"]
+            assert res["stop_reason"] != "complete" and fake.state == 1
+    finally:
+        release.set()
+
+
+def test_unterminated_bag_is_repaired():
+    with _Tmp() as d:
+        b = rosbag_mcap.BagWriter(d, "rosbag_crash_x")
+        for i in range(50):
+            b.record("/vehicle_state", rosbag_mcap.F64MA, rosshim.Float64MultiArray([float(i)]),
+                     10 ** 18 + i * 20000000, None)
+        # a crash: the writer drains, nothing terminates the file
+        b._q.put(rosbag_mcap._STOP)
+        b._thread.join(5.0)
+        b._fh.close()
+        with io.open(b.path, "ab") as fh:
+            fh.write(b"\x05\xff\x00")                       # half a record
+        assert not rosbag_mcap.is_terminated(b.path)
+        fixed = rosbag_mcap.repair_tree(d)
+        assert fixed == [(b.path, 50)]
+        assert rosbag_mcap.is_terminated(b.path)
+        assert len(rosbag_mcap.read_messages(b.path)) == 50
+        meta = io.open(os.path.join(b.dir, "metadata.yaml"), encoding="utf-8").read()
+        assert "message_count: 50" in meta
+        assert rosbag_mcap.repair_tree(d) == []            # idempotent
+        assert app.repair_bags(d, out=lambda s: None) == []
+        try:
+            from mcap_ros2.reader import read_ros2_messages
+        except Exception:
+            return
+        assert sum(1 for _ in read_ros2_messages(b.path)) == 50
+
+
+def test_anchored_clock_is_monotonic_wall_time():
+    c = rosshim.anchored_clock()
+    a = c()
+    assert abs(a - time.time_ns()) < 50000000
+    vals = [c() for _ in range(1000)]
+    assert vals == sorted(vals)
+
+
+def test_bag_window_and_preload():
+    """F2: the bag starts GAP_BRIDGE + GAP_EMS after the bridge and closes when
+    the run stops (before the SAFE hold); P3: the modules load before t0."""
+    with _Tmp() as d:
+        res, fake, sess = live_loopback_run(d)
+        assert sess._mains is not None and "simple" in sess._mains
+        assert sess.launched[0][0] < 0.1                     # bridge at once
+        assert abs(sess.bag_started_t - 0.5) < 0.1           # gaps 0.3 + 0.2
+        assert abs(sess.bag_stopped_t - sess.stream.stop_t) < 0.1
+        bag, mc, msgs = _bag_topics(res)
+        ems = [rosbag_mcap.decode_float64_multiarray(m[3]) for m in msgs if m[0] == "/ems_command"]
+        assert ems and all(e[3] != 4 for e in ems)          # no shutdown SAFE in the bag
+
+
+def test_provisional_sidecar_is_written_before_the_nodes_stop():
+    seen = {}
+
+    def before(sess, fake):
+        orig = sess._stop_graph
+
+        def spy(fast=False):
+            sc = json.load(io.open(os.path.join(sess.folder.path, "sidecar.json"),
+                                   encoding="utf-8"))
+            seen["results"] = sc.get("results")
+            return orig(fast)
+        sess._stop_graph = spy
+    with _Tmp() as d:
+        live_loopback_run(d, before_run=before)
+    assert seen["results"] is not None and seen["results"]["stop_reason"] == "complete"
+
+
 def test_live_latched_fault_stops_the_run():
     with _Tmp() as d:
         res, fake, sess = live_loopback_run(d, fault_at=1.2)
