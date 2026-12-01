@@ -6,7 +6,13 @@ profiles, receives telemetry v4, applies the Pi's safety reactions, and logs
 each run so that it correlates with the board's RLnnnn.BLG.  The command
 encoder is tools/pi_command.py, shared with tools/hil_plant_sim.py.
 
-Operator procedure: docs/LAPTOP_PI_EMULATOR.md.  Stdlib only; Python 3.8+.
+Version 1.1 (WQ-077 Laptop Live EMS, D-148) adds the live EMS entries: the
+Pi's own ROS 2 nodes (tools/pi_ros_nodes/) run under an in-process rclpy
+stand-in (rosshim.py) behind the same sender and stop path, and each live run
+records a rosbag2-layout MCAP (rosbag_mcap.py).
+
+Operator procedure: docs/LAPTOP_PI_EMULATOR.md.  Stdlib only; Python 3.8+
+(the SDP node also needs numpy and scipy).
 """
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
