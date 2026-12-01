@@ -1,0 +1,14 @@
+{
+ "about": "Working copies of the Pi ROS 2 package for the laptop live EMS (WQ-077, D-148). Each file is a byte copy of the named source under references/EMS/ (read-only, D-102). sha256 is of the file as git stores it: LF line endings for .py (a Windows checkout writes CRLF), raw bytes for .mat. tools/test_pi_live.py checks every copy against this list and against its source. Copied at main 42ca803 (references/EMS last changed in 22592265).",
+ "files": {
+  "teensy_bridge_node_2026-11-03A.py": {"source": "references/EMS/Pi_2026-11-05/teensy_bridge_node_2026-11-03A.py", "sha256": "8215f9ef174f700874362902d6607f92143a97a783b6eef57a45ac5f3e9149fc", "hash_of": "LF text"},
+  "simple_ems_node_2026-10-20A.py": {"source": "references/EMS/Pi_2026-11-03/EMS/ROS2/simple_ems_node_2026-10-20A.py", "sha256": "94b5d637ec7ce33e272f3d97269698554cfeec70faa376266cdf4c4692e5d4bd", "hash_of": "LF text"},
+  "sweep_ems_node.py": {"source": "references/EMS/Pi_2026-11-03/EMS/ROS2/sweep_ems_node.py", "sha256": "423da8a94ef260d67a21e31ce30d6b1ace19c145154d60c3606b43ba65a1f4f3", "hash_of": "LF text"},
+  "sdp_ems_node_newbuild.py": {"source": "references/EMS/Pi_2026-11-03/EMS/ROS2/sdp_ems_node_newbuild.py", "sha256": "a79a4a2575821ca28e5f981eb98b9c413ef26ef7420600378ee4f4e3cf551a62", "hash_of": "LF text"},
+  "drive_cycle_node_newbuild.py": {"source": "references/EMS/Pi_2026-11-03/EMS/ROS2/drive_cycle_node_newbuild.py", "sha256": "3cfce89e27625c143f54791f5eb279fbf0b597111a4f497e289fff40f4d821ca", "hash_of": "LF text"},
+  "CostToGo_J_scaled_2026-10-26A.mat": {"source": "references/EMS/Pi_2026-11-03/EMS/ROS2/CostToGo_J_scaled_2026-10-26A.mat", "sha256": "4d1ace82d32c0622c33cdc91d52e0612f541603d00d7fe4748883e8169a03fd3", "hash_of": "raw"},
+  "CostToGo_J_hybrid_2026-10-27B.mat": {"source": "references/EMS/Pi_2026-11-03/EMS/ROS2/CostToGo_J_hybrid_2026-10-27B.mat", "sha256": "47a9e90e65cc2a0080e33756c22b8c341249808f0cc7842349f784164a7f9c1b", "hash_of": "raw"},
+  "CostToGo_J_nocharge_2026-10-28A.mat": {"source": "references/EMS/Pi_2026-11-03/EMS/ROS2/CostToGo_J_nocharge_2026-10-28A.mat", "sha256": "a597f3861478500a48994879cacf57fee19e5a62f8aac53453459b66c425af1b", "hash_of": "raw"},
+  "CostToGo_J_charge_2026-10-28B.mat": {"source": "references/EMS/Pi_2026-11-03/EMS/ROS2/CostToGo_J_charge_2026-10-28B.mat", "sha256": "0cc06d35b491acd7a9226c122d8753d4c8ff65b9a2a02f0d425306eeeb4229cd", "hash_of": "raw"}
+ }
+}

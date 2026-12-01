@@ -47,6 +47,7 @@ $Release = Join-Path $OutDir "PiEmulator"
 $WorkPath = Join-Path $OutDir "build"
 $Cycles = Join-Path $RepoRoot "references\drive_cycles"
 $Entry = Join-Path $PkgDir "__main__.py"
+$NodesDir = Join-Path $ToolsDir "pi_ros_nodes"
 
 Write-Host "Version:     $Version"
 Write-Host "Out dir:     $OutDir"
@@ -75,10 +76,32 @@ $pyinstallerArgs = @(
     "--hidden-import", "pi_emulator.correlate",
     "--hidden-import", "pi_emulator.usb",
     "--hidden-import", "pi_emulator.fake_teensy",
+    # WQ-077 Laptop Live EMS: the live modules, and the stdlib modules the Pi
+    # node files import (they are loaded from data files, so PyInstaller does
+    # not see their imports).
+    "--hidden-import", "pi_emulator.live",
+    "--hidden-import", "pi_emulator.rosshim",
+    "--hidden-import", "pi_emulator.rosbag_mcap",
+    "--hidden-import", "pathlib",
+    "--hidden-import", "importlib.util",
     "--add-data", ((Join-Path $PkgDir "data\hil_profiles.json") + ";pi_emulator\data"),
     "--add-data", ((Join-Path $Cycles "*.csv") + ";pi_emulator\drive_cycles"),
-    $Entry
+    "--add-data", ((Join-Path $NodesDir "*") + ";pi_ros_nodes")
 )
+# WQ-077: the SDP node needs numpy and scipy.  They are bundled only when the
+# build interpreter has them; otherwise the menu marks live:sdp unavailable.
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"   # a native stderr line must not stop the build (PS 5.1)
+& $VenvPython -c "import numpy, scipy.io" 2>$null
+$hasScipy = ($LASTEXITCODE -eq 0)
+$ErrorActionPreference = $prevEap
+if ($hasScipy) {
+    Write-Host "numpy and scipy found: live:sdp is included"
+    $pyinstallerArgs += @("--hidden-import", "numpy", "--hidden-import", "scipy.io")
+} else {
+    Write-Host "numpy/scipy not in the build interpreter: live:sdp is unavailable in the exe"
+}
+$pyinstallerArgs += @($Entry)
 & $VenvPython @pyinstallerArgs
 if ($LASTEXITCODE -ne 0) {
     Write-Host "ERROR: PyInstaller failed with exit code $LASTEXITCODE"
@@ -99,6 +122,10 @@ Copy-Item (Join-Path $ToolsDir "pi_command.py") $Fb
 Get-ChildItem (Join-Path $PkgDir "*.py") | Where-Object { $_.Name -ne "export_hil_profiles.py" } | ForEach-Object { Copy-Item $_.FullName $FbPkg }
 Copy-Item (Join-Path $PkgDir "data\hil_profiles.json") (Join-Path $FbPkg "data")
 Copy-Item (Join-Path $Cycles "*.csv") (Join-Path $FbPkg "drive_cycles")
+# WQ-077: the Pi node copies, next to pi_emulator\ (live.nodes_dir()).
+$FbNodes = Join-Path $Fb "pi_ros_nodes"
+New-Item -ItemType Directory -Force -Path $FbNodes | Out-Null
+Get-ChildItem $NodesDir -File | ForEach-Object { Copy-Item $_.FullName $FbNodes }
 
 # --- 3. Zip -------------------------------------------------------------------
 $Zip = Join-Path $OutDir ("PiEmulator_" + $Version + ".zip")

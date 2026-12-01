@@ -14,6 +14,10 @@ PASS/FAIL line per check and returns 0 only when all pass.
   stop      the same with an operator stop at 0.8 s: SAFE frames (mode 4,
             v_sp 0, look-ahead slots 0) and the board back in Idle.
   timing    the measured send spacing (informational on a loaded host).
+  nodes     WQ-077: the Pi node copies match tools/pi_ros_nodes/SOURCES.json.
+  live      WQ-077: the Pi's bridge, simple EMS and drive-cycle nodes on a 2 s
+            cycle: Idle -> Run -> Finish -> Idle, 22-byte frames only, the
+            rosbag written with /vehicle_state, /ems_command, /drive_cycle.
 """
 
 import hashlib
@@ -126,6 +130,60 @@ def loopback_run(runs_dir, profile=None, stop_at=None, fault_at=None, mute_at=No
         link.close()
 
 
+LIVE_TEST_CYCLE = "time_s,v_mps\n0.0,0.0\n0.5,0.8\n1.5,0.8\n2.0,0.0\n"
+
+
+def live_loopback_run(runs_dir, ems="simple", cycle_text=LIVE_TEST_CYCLE,
+                      gaps=(0.3, 0.2, 0.1), start_delay=0.3, ems_params=None,
+                      duration_s=None, stop_at=None, fault_at=None, v_batt=8.0,
+                      quiet=True, keys=None, share_override=False, record=True, tail_s=0.8,
+                      fake_kw=None, before_run=None):
+    """WQ-077: one live-EMS run (the Pi's nodes under rosshim) against a fresh
+    fake Teensy, with short startup gaps; (result, fake, session)."""
+    from . import live as L
+    cyc = None
+    if cycle_text is not None:
+        cyc = os.path.join(runs_dir, "live_test_cycle.csv")
+        with open(cyc, "w") as fh:
+            fh.write(cycle_text)
+    spec = L.LiveSpec(ems=ems, cycle=cyc, ems_params=ems_params,
+                      cycle_params={"start_delay": float(start_delay)} if cyc else None,
+                      duration_s=duration_s, gaps_s=gaps, record=record, tail_s=tail_s)
+    link = Link(teensy_ip="127.0.0.1", bind_ip="127.0.0.1", telemetry_port=0,
+                command_port=0)
+    fake = FakeTeensy(("127.0.0.1", link.bind[1]), v_batt=v_batt, **(fake_kw or {}))
+    link.teensy = ("127.0.0.1", fake.addr[1])
+    fake.start()
+    console = UsbConsole(fake.console, "FAKE")
+    try:
+        time.sleep(0.15)
+        bridge = L.BridgeLink()
+        stream = L.LiveCommandStream(spec, bridge, share_override=share_override)
+        sess = L.LiveRunSession(stream, link, runs_dir, console=console,
+                                keys=keys if keys is not None else KeyAt(stop_at),
+                                out=(lambda s: None) if quiet else print,
+                                out_live=(lambda s: None) if quiet else None,
+                                banner=console.banner, expect_ip="127.0.0.1")
+        if before_run is not None:
+            before_run(sess, fake)
+        if fault_at is not None:
+            import threading
+
+            def later():
+                time.sleep(0.3 + fault_at)
+                fake.inject_fault()
+            th = threading.Thread(target=later)
+            th.daemon = True
+            th.start()
+        res = sess.run()
+        time.sleep(0.1)
+        return res, fake, sess
+    finally:
+        console.close()
+        fake.close()
+        link.close()
+
+
 def run_selftest(out=print):
     results = []
 
@@ -179,6 +237,32 @@ def run_selftest(out=print):
                 % (res["stop_reason"], safe, fake.state))
         except Exception as exc:
             rec("stop", False, "error: %r" % (exc,))
+        try:
+            # WQ-077: the Pi's bridge + simple EMS + drive-cycle nodes under
+            # rosshim, a short cycle, the rosbag written and readable.
+            from . import live as L
+            from . import rosbag_mcap
+            copies = L.verify_copies()
+            rec("nodes", all(ok for _n, _s, ok in copies),
+                "%d node files match SOURCES.json: %s" % (
+                    sum(ok for _n, _s, ok in copies),
+                    "yes" if all(ok for _n, _s, ok in copies) else
+                    "NO (%s)" % ", ".join(n for n, _s, ok in copies if not ok)))
+            res, fake, sess = live_loopback_run(tmp)
+            states = [s for _, s in fake.states]
+            bag = res["live"]["rosbag"]
+            topics = set()
+            if bag:
+                mc = os.path.join(bag, os.path.basename(bag) + "_0.mcap")
+                topics = set(m[0] for m in rosbag_mcap.read_messages(mc))
+            lens = set(len(d) for _, d in fake.packets)
+            ok = (res["end_reason"] == "complete" and states[:4] == [1, 2, 3, 1]
+                  and not res["live"]["node_errors"] and lens == {22}
+                  and {"/vehicle_state", "/ems_command", "/drive_cycle"} <= topics)
+            rec("live", ok, "simple EMS: end %s, board states %s, packet lengths %s, bag topics %d"
+                % (res["end_reason"], states, sorted(lens), len(topics)))
+        except Exception as exc:
+            rec("live", False, "error: %r" % (exc,))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     ok = all(results)

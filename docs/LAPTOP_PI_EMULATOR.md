@@ -2,8 +2,8 @@
 
 The laptop Pi emulator lets the bench laptop replace the Raspberry Pi on the Teensy Ethernet link. It sends the
 Pi command packets (22 bytes, or 33 bytes with look-ahead) at 50 Hz from fixed profiles, receives telemetry v4, and
-applies the Pi safety reactions. Each run writes one folder that correlates with the board's `RLnnnn.BLG`. Live EMS
-and ROS 2 are outside the scope of this tool (WQ-077 Laptop Live EMS).
+applies the Pi safety reactions. Each run writes one folder that correlates with the board's `RLnnnn.BLG`. Section 7
+describes the live EMS entries, which run the Pi's own EMS nodes (WQ-077 Laptop Live EMS).
 
 ## 1 One-time setup
 
@@ -99,3 +99,70 @@ the encoder and a loopback run on 127.0.0.1 and needs no board.
 | Firmware build line | `[BUILD] fw=.. BENCH_TEST=.. HIL_SIM=.. USE_ETHERNET=.. USE_DRIVE_FEEDFORWARD=.. FC_CHARGE_ALLOWED=..` | WQ-078 |
 | Signal table | `references/FCHEV_Signal_Table_2026-11-30B.xlsx` | D-140 |
 | Build | `tools/pi_emulator/build_exe.ps1` | WQ-076 |
+
+## 7 Live EMS (WQ-077)
+
+The live EMS entries run the Pi's own ROS 2 node files on the laptop: the bridge
+(`teensy_bridge_node_2026-11-03A.py`, EKF SoC and H2 usage), one EMS node and the drive-cycle node. The files are
+unmodified copies in `tools/pi_ros_nodes/` (sources and SHA-256 in `SOURCES.json`). ROS 2 is not installed: a small
+in-process stand-in for `rclpy` runs the `main()` of each node on its own thread (D-148 Laptop Live EMS Route). Each
+run records a rosbag folder that `tools/rosbag_analysis/` reads unchanged.
+
+### 7.1 Setup
+
+The live EMS needs no setup in addition to section 1. The executable contains the node files and their Python.
+
+NOTE: `live:sdp` needs numpy and scipy. An executable built with an interpreter that has them contains them; the menu
+then shows `live:sdp` without `[unavailable]`. Otherwise run the fallback script (section 5) on a Python that has numpy
+and scipy (`py -3 -m pip install numpy scipy`).
+
+### 7.2 Each run
+
+1. Do steps 1 to 9 of section 2.
+2. Press Enter for the menu.
+3. Type the number of a `live:` entry (after the fixed profiles).
+4. Select the drive cycle, or "none".
+5. Answer the EMS questions. They are the questions of `fchev_run.sh`.
+6. When there is no drive cycle, type the run length in seconds.
+7. Select the rosbag recording (default yes).
+8. Read the start plan: the bridge at 0 s, the EMS at 3 s, the drive cycle at 6 s, and the cycle 3 s after that.
+9. Press S to start.
+10. To stop the run at any time, push the space bar or Esc.
+
+NOTE: The board enters Run when the EMS starts (about 3 s), then waits at 0 m/s until the drive cycle plays. The run
+ends 3 s after the cycle ends.
+
+NOTE: The commands go through the same sender and stop path as a fixed profile: 22-byte packets on the 20 ms grid,
+the share inside 0.16 to 0.84 (unless `--share-override`), `v_setpoint` inside 0 to 4.0 m/s, `charge_goal` 0, and
+SAFE until Idle on every stop. A Pi node that stops by itself also stops the run.
+
+The command line does the same without the menu, for example:
+
+    PiEmulator.exe live simple --cycle FTP75_smoothed_50Hz_3.5mps
+    PiEmulator.exe live sweep --duration 120 --ems-param waveform:=staircase --ems-param period_s:=20.0 --ems-param v_hold:=1.0
+    PiEmulator.exe live sdp --cycle UDDS_trimmed_3.5mps
+
+CAUTION: Type a decimal point in a ROS parameter of type double (`period_s:=20.0`, not `period_s:=20`). An integer
+value stops the node at startup, as on the Pi, and the run stops.
+
+### 7.3 After the run
+
+1. Do steps 1 to 4 of section 4.
+2. Find the rosbag in the run folder: `rosbag_<ems>_<date>_<time>\`, with one `.mcap` and `metadata.yaml`.
+3. Find the node log in `ros_nodes.log` of the run folder.
+4. To analyse the bag, run a `tools/rosbag_analysis/` script on the rosbag folder, for example
+   `python fchev_plot.py <run folder>\rosbag_simple_<date>_<time>`.
+
+NOTE: `sidecar.json` of a live run has a `live` block: the node files and their SHA-256, the parameters of each node,
+the topic counts, the bridge datagram count and the frames where the share, the speed or `charge_goal` was limited.
+
+### 7.4 Differences from the Pi
+
+| Item | Pi | Laptop |
+|---|---|---|
+| ROS 2 | Jazzy, one process per node, DDS | in-process stand-in, one thread per node |
+| Command cadence | one datagram per `/ems_command` (20 Hz) and from the bridge watchdog | the last bridge command on the 50 Hz grid |
+| `charge_goal` | as the EMS commands | 0 (no charge path on this bench) |
+| Share | as the EMS commands (0 to 1) | 0.16 to 0.84 unless `--share-override` |
+| Rosbag | `ros2 bag record -a`, chunked MCAP | every node topic and `/rosout`, unchunked MCAP |
+| Topics not recorded | none | `/parameter_events`, `/events/write_split` |
