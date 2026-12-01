@@ -395,6 +395,9 @@ def test_without_dash_behavior_unchanged_csv_header_and_scenario_list(tmp_path, 
     # h2_gfc_cum_g appended after sel_fc by the 2026-09-08 H-20 hydrogen-map
     # round (the retained, unscored Gfc integral; simulated schema only, which
     # this run is), so the tail is now five.
+    # WQ-068 re-pin: old header[-5:] ended at h2_gfc_cum_g; new: the 20-column WQ-068 tail follows it.
+    assert header[-20:] == list(hil.OBS_EXT_FIELDS) + ["host_la_sent_33"]
+    header = header[:-20]
     assert header[-5:] == ["fc_ceil", "bt_ceil",        # fw v26 aux bits 4/5
                            "sel_armed", "sel_fc",       # fw v28 aux bits 6/7
                            "h2_gfc_cum_g"]              # 2026-09-08 H-20 round

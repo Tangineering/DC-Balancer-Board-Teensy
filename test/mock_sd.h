@@ -41,6 +41,13 @@ struct SdioConfig {
     SdioConfig(int = 0) {}
 };
 
+// WQ-068 test hooks: a plain function pointer run on every FILE open (not the "/" directory open)
+// and on every truncate() (the first blocking call of a close). A test points them at a function
+// that advances g_mock_millis, which scripts a card stall of a chosen length without touching
+// mock_arduino.h. nullptr = no stall. Cleared by MockSdState::reset().
+inline void (*g_sd_hook_open)()  = nullptr;
+inline void (*g_sd_hook_close)() = nullptr;
+
 struct MockSdState {
     // ── Card / init ──────────────────────────────────────────────────────────
     bool card_present = true;    // false → begin() fails (the "no card" warn-once path)
@@ -81,6 +88,8 @@ struct MockSdState {
         last_prealloc   = 0;
         truncate_calls  = 0;
         close_calls     = 0;
+        g_sd_hook_open  = nullptr;
+        g_sd_hook_close = nullptr;
     }
 };
 
@@ -112,6 +121,7 @@ public:
     // the call — the byte capture is already "truncated".
     bool truncate() {
         g_sd_state.truncate_calls++;
+        if (g_sd_hook_close) g_sd_hook_close();   // WQ-068 hook: scripted close stall
         return true;
     }
 
@@ -194,6 +204,7 @@ public:
         // O_EXCL: exclusive create — fail (closed handle) if the name already exists. This is what
         // makes a wrong index from a failed/partial scan a refusal instead of a silent truncate.
         if ((flags & O_EXCL) && g_sd_state.files.count(n)) return f;
+        if (g_sd_hook_open) g_sd_hook_open();     // WQ-068 hook: scripted open stall (file opens only)
         if (flags & O_TRUNC) g_sd_state.files[n].clear();
         else if (!g_sd_state.files.count(n)) g_sd_state.files[n] = "";
         g_sd_state.last_opened = n;

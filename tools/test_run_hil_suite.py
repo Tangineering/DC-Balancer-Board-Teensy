@@ -78,9 +78,10 @@ def test_build_plan_full_count_40_runs():
     # purge-dip) -> 57 scenarios, 84 slots.
     # WQ-067 (2026-11-30): +ems-ftp75-smooth / -smooth-ff -> 59 scenarios,
     # 86 slots.
-    assert len(plan) == len(SCENARIOS) + len(REPLAY_SUITE) == 86
+    # WQ-068 re-pin: +sd-log-ab-meas-ff -> 60 scenarios, 87 slots (old 59 / 86).
+    assert len(plan) == len(SCENARIOS) + len(REPLAY_SUITE) == 87
     kinds = [p["kind"] for p in plan]
-    assert kinds.count("scenario") == 59
+    assert kinds.count("scenario") == 60
     assert kinds.count("replay") == 27
 
 
@@ -92,7 +93,8 @@ def test_build_plan_replay_only():
 
 def test_build_plan_scenarios_only():
     plan = rhs.build_plan(_args(scenarios_only=True))
-    assert len(plan) == 59      # WQ-067: +the two ems-ftp75-smooth* legs;
+    assert len(plan) == 60      # WQ-068: +sd-log-ab-meas-ff (old 59);
+                                # WQ-067: +the two ems-ftp75-smooth* legs;
                                 # WQ-061: +7 fw v39 legs;
                                 # 2026-11-04: +the two drive-ripple-* legs;
                                 # 2026-09-03: +fw26-clamp-joint;
@@ -5627,6 +5629,8 @@ PI_LIVE_SKIP_SCENARIOS = {
     # WQ-067: the smoothed FTP-75 legs join via "ems" (hold-5050); they are in
     # FTP75_SCENARIOS as well and the --pi-live gate is ordered first.
     "ems-ftp75-smooth", "ems-ftp75-smooth-ff",
+    # WQ-068 re-pin (old: absent): the SD-logging A/B leg joins via "ems" (hold-5050).
+    "sd-log-ab-meas-ff",
 }
 
 
@@ -5690,7 +5694,8 @@ def test_build_plan_pi_live_total_count_still_40():
     is unchanged under --pi-live, only their kind (executed vs skipped)
     differs."""
     plan = rhs.build_plan(_args(pi_live=True))
-    assert len(plan) == 86      # WQ-067: +the two ems-ftp75-smooth* legs;
+    assert len(plan) == 87      # WQ-068: +sd-log-ab-meas-ff (old 86);
+                                # WQ-067: +the two ems-ftp75-smooth* legs;
                                 # WQ-061: +7 fw v39 legs;
                                 # 2026-11-04: +the two drive-ripple-* legs;
                                 # 2026-09-03: +fw26-clamp-joint;
