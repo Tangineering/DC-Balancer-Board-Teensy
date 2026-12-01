@@ -916,6 +916,12 @@ ledgers under `HIL Results/hil_report_20261130_*` / `_20261201_*` and `HIL Resul
   with SAFE; live runs write a rosbag2 MCAP into the run folder that `tools/rosbag_analysis` reads unchanged (unterminated
   bags are repaired at startup); `charge_goal` is sent as 0 and the share is clamped to 0.16..0.84; the committed build is
   `tools/pi_emulator/release/PiEmulator_1.1.0.zip` (numpy + scipy; recipe in `docs/LAPTOP_PI_EMULATOR.md` 7.5).
+- **Bench test plans (WQ-079, agent half merged):** PiEmulator 1.2 runs a whole plan from the `[T]` menu or
+  `PiEmulator.exe plan run <id>`: `tools/pi_emulator/data/test_plans.json` holds `fw39-bench` (13 steps: WQ-049 Idle
+  and Run rates with and without the Run log, WQ-064 ripple / FTP-75 / drop_every 10 / 22-byte step / fall-back,
+  WQ-077 live simple / sweep / sdp) and `fw39-ffoff` (3 steps on the fw 1039 build); each step is one run folder
+  inside `runs\plan_<id>_<stamp>\` with `plan.json`; `plan-collect --card` copies each step's RLnnnn.BLG into
+  its folder (plan runs are not seen by `correlate`). Release `tools/pi_emulator/release/PiEmulator_1.2.0.zip`.
 - **fw v29 share-span fix validated on the board:** ems-ftp75-sdp 0 FC_BUS falls in [205, 295] s (campaign II 69,
   78 whole-run); the controller parks on DROOP_R_MIN (delivered FC share 0.1741). This closes the fw v29 "board
   validation = the next campaign's ems-ftp75-sdp" note and is thesis W7's FC cut count.

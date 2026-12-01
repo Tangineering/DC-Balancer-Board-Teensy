@@ -43,7 +43,7 @@ updated: 2026-12-01
 | WQ-046 | Idle Share Default | Default Idle to a 50/50 split with both sources on the bus | P1 | M | queued | — | firmware |
 | WQ-076 | Laptop Pi Emulator | Let the bench laptop stand in for the Pi with fixed profiles, one launcher and the exact Pi wire behaviour | P1 | L | blocked:owner-machine | — | tooling |
 | WQ-077 | Laptop Live EMS | Run the Pi's EMS and ROS 2 nodes live on the bench laptop | P1 | L | blocked:owner-machine | WQ-076 | tooling |
-| WQ-079 | Bench Test Plans | Run a whole bench test plan from the laptop emulator, one step after another | P1 | M | claimed:round-20261201-2 | — | tooling |
+| WQ-079 | Bench Test Plans | Run a whole bench test plan from the laptop emulator, one step after another | P1 | M | blocked:owner-machine | — | tooling |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
@@ -1177,8 +1177,8 @@ hold; the ripple and ramp criteria of section 6.6 are recorded against the FF-of
 
 ### WQ-079 Bench Test Plans — Run a whole bench test plan from the laptop emulator, one step after another
 
-- **Status:** claimed:round-20261201-2 · **Priority:** P1 · **Size:** M · **Track:** tooling · **Env:** any
-- **Added:** 2026-12-01 by orchestration session (Ricky: "include in my laptop Pi emulator interface a way to run an entire test plan sequentially, collecting rosbags and SD cards for each component of the plan. Determine what the set of tests should be, and then add it as queue-able from my laptop interface")
+- **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** tooling · **Env:** any
+- **Added:** 2026-12-01 by orchestration session (Ricky: "include in my laptop Pi emulator interface a way to run an entire test plan sequentially, collecting rosbags and SD cards for each component of the plan. Determine what the set of tests should be, and then add it as queue-able from my laptop interface") · **Updated:** 2026-12-01 by orchestration session (agent-verifiable half landed: d8bb749, review fixes 0e8fde1, merged in ff1aab2; independent Opus review, no HIGH, M1/M2 and L1-L8 fixed (a step refuses without the USB console; `--force` overrides only the build check; a step whose Run log did not open or an Idle-rates step without two `#` lines ends stopped); tests miniforge 91 passed + 2 skipped, .venv_hil 70 + 5 skipped and plan 18, Python 3.8 plan 18 and self-test PASS; release `tools/pi_emulator/release/PiEmulator_1.2.0.zip` (52.4 MB, live:sdp and the plans bundled), exe self-test PASS. Owner still runs: `fw39-bench` from the `[T]` menu on the bench laptop, then `PiEmulator.exe plan-collect --card <card>`, and confirms each RLnnnn.BLG lands in its step folder (next to the rosbag for steps 11-13))
 - **Depends on:** — (WQ-076 and WQ-077 agent halves are merged) · **Blocks:** —
 
 **Context.** The laptop Pi emulator (`tools/pi_emulator/`, WQ-076 Laptop Pi Emulator, WQ-077 Laptop Live EMS, D-148
@@ -1285,6 +1285,7 @@ output, and the loopback `plan.json` in the completion entry.
 Ideas noted but not yet turned into items (an exploratory session may
 promote one with `work-queue-add`):
 
+- **Script-Form Skip Handling** (2026-12-01, from WQ-079): the plain-script runner of `tools/test_pi_emulator.py` stops at `pytest.Skipped` when pytest is installed (`.venv_hil`, pytest 9); catch pytest's Skipped too.
 - **Live Look-Ahead Option** (2026-12-01, from WQ-077): optional 33-byte look-ahead frames from the drive-cycle CSV in laptop live-EMS runs, so FFL-18 runs under a live EMS (the deployed bridge sends 22-byte packets only).
 - **Rosbag Analysis README Note** (2026-12-01, from WQ-077): add a line to `tools/rosbag_analysis/README.md` that laptop live-EMS bags live in the emulator run folders.
 - **Walk F1 Intent** (2026-12-01, from WQ-075): `tools/ems_walk.py:881` passes `charge_intent=charge_now` (charge-mask gated), but the firmware disarms on charge_goal > 0 outside regen and backoff, so the walk keeps ems-ftp75c-mpc arms the board drops (stock walk 0.6264 vs 0.1945 on a firmware-intent walk).
