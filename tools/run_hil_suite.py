@@ -8358,27 +8358,42 @@ FW39_DRIVE_TICK_TOL = 0.02        # +/- 2 % (40 us) on the mean
 FW39_LA_RATE_HZ = 50.0            # PiCommander.PI_CMD_HZ, thesis D-545 t_sp 20 ms
 FW39_LA_RATE_TOL = 0.01
 
-# The two checks that need firmware fields no HIL frame carries today.
+# The three checks that need firmware fields no HIL frame carries today.
+#
+# WQ-065 Fw39 Pending Check Wiring (route finding): a BLG v10 log CANNOT score
+# these on a fw v39 leg. teensy_controller.ino calls logSampleTick() only from
+# doState98() (one call site; no record is sampled in State 1 or State 2), a
+# State-98 exit requests the log close (LOG_CLOSE_Q), and 'K 1' is reachable
+# only from State 98. The FFL-18 gate itself requires mainState != 98
+# (driveFfPathSelected()), so a State-98 'D'/'Y' log runs the fw v38 law
+# and has no D-623 phase error to score. The suite also has no path that
+# fetches a file from the HIL Teensy's SD card. The checks therefore stay
+# PENDING until a HIL-visible channel (an observation-frame extension, or a
+# State-2 log path under HIL_SIM plus a card fetch) carries the fields: a
+# firmware/HIL-frame change raised as its own queue item.
+_FW39_PENDING_ROUTE = (
+    " [WQ-065 finding: BLG v10 is no route on a Run leg; the firmware samples "
+    "the SD log only in State 98 (logSampleTick() inside doState98()) and "
+    "FFL-18 is off in State 98; a firmware or HIL-frame change is needed]")
 _FW39_PENDING_WQ055 = {
     "name": "fw39_drive_tick_wq055",
     "needs": ("the WQ-055 loop-timing fields (driveTickOnExecute() mean "
               "interval) on a HIL-visible channel: the 18-byte observation "
-              "frame does not carry them; WQ-005 BLG Version 10 logs them to "
-              "the SD card and WQ-011 Telemetry Protocol V5 to the Pi. "
-              "Until one of them is merged and read here, `drive_tick` above "
-              "is the HIL proxy")}
+              "frame does not carry them, and WQ-011 Telemetry Protocol V5 "
+              "carries them to the Pi only. Until a HIL channel carries them, "
+              "`drive_tick` above is the HIL proxy" + _FW39_PENDING_ROUTE)}
 _FW39_PENDING_PHASE = {
     "name": "fw39_ff_phase_error",
     "needs": ("driveFf_phErr at every new frame (thesis D-623: within "
-              "+/- 0.5 frame) and driveFf_x below DRIVE_FF_X_HOLD: WQ-005 BLG "
-              "Version 10 logs them; the 18-byte observation frame does not "
+              "+/- 0.5 frame) and driveFf_x below DRIVE_FF_X_HOLD on a "
+              "HIL-visible channel; the 18-byte observation frame does not "
               "carry them. Offline, drive_ripple.simulate_profile() gives the "
-              "model value for the leg's own frame stream")}
+              "model value for the leg's own frame stream" + _FW39_PENDING_ROUTE)}
 _FW39_PENDING_LA_RX = {
     "name": "fw39_lookahead_rx_rate",
-    "needs": ("the board-side look-ahead receive count (driveFfLa_* , "
-              "WQ-005 BLG Version 10); `lookahead_rate` scores the host send "
-              "side only")}
+    "needs": ("the board-side look-ahead receive count (driveFfLa_*) on a "
+              "HIL-visible channel; `lookahead_rate` scores the host send "
+              "side only" + _FW39_PENDING_ROUTE)}
 
 
 def _fw39_la_spec(faulted=False):

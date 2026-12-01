@@ -2203,3 +2203,14 @@ The leg cruises at 1.2 m/s in hybrid Run and holds the SENSED V_fc at 1.0 V for 
 ### 12.7 The `fw39` expectation key
 
 An entry-level key, like `drive_ripple`: `scan_fw39()` reads the CSV and the run sidecar, and `judge_fw39()` scores the output. Its parts are `drive_tick`, `lookahead_rate` (host send rate 50 Hz +/- 1 %, from `results.pi_lookahead_counts`; every frame 33-byte on a leg without faults), `no_step`, and `pending`. A pending check renders as a PASS whose detail starts "PENDING" and names the missing input. Three are pending: `fw39_drive_tick_wq055` (WQ-055 fields), `fw39_ff_phase_error` (thesis D-623, `driveFf_phErr` within +/- 0.5 frame at every new frame) and `fw39_lookahead_rx_rate` (the board-side receive count). All three need fields that only WQ-005 BLG Version 10 (SD card) or WQ-011 Telemetry Protocol V5 carry; the 18-byte observation frame carries none of them.
+
+### 12.8 The pending checks have no BLG route (WQ-065 Fw39 Pending Check Wiring)
+
+The three PENDING records of Section 12.7 (`fw39_drive_tick_wq055`, `fw39_ff_phase_error`, `fw39_lookahead_rx_rate`) cannot be scored from a BLG v10 log on the committed fw v39 firmware. The BLG v10 records carry the required fields (`drive_tick_last_us`, `drive_tick_seq`, `ff_ph_err`, `ff_la_frame`, `ff_la_micros`). However, the firmware never samples a record during a Run leg, for the following reasons:
+
+- `logSampleTick()` has one call site, inside `doState98()`; `loop()` calls only `logDrainTick()`, and `doState1()` and `doState2()` do not sample.
+- A manual log (`K 1`) is reachable only from State 98, and the State-98 exit (`Q`) requests the close with `LOG_CLOSE_Q`.
+- The FFL-18 path requires `mainState != 98` (`driveFfPathSelected()`), so a State-98 `D` or `Y` log runs the fw v38 law and holds no D-623 phase error.
+- `run_hil_suite.py` has no path that fetches a file from the SD card of the HIL Teensy.
+
+The three records therefore stay PENDING, and each `needs` text now carries the finding. The scored route needs a firmware or HIL-frame change: either an extension of the observation frame with the drive-tick mean, the phase-error extremum at new frames and the look-ahead receive count, or a State-2 log path under `HIL_SIM` together with a card fetch. That change is outside the scope of WQ-065 and is carried by its own queue item. Three tests in `tools/test_hil_fw39.py` pin the firmware facts above, so a firmware change that opens a State-2 log path fails them and directs the reader to these records.

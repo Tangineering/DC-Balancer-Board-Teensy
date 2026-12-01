@@ -2106,3 +2106,7 @@ To run one leg with the look-ahead on:
 To run the suite with the look-ahead forced on or off, add `--lookahead on` or `--lookahead off` to `tools\run_hil_suite.py`. The default `--lookahead scenario` passes no flag, so each leg uses its own `pi_lookahead` key (absent means off). The replay half is never passed the flag.
 
 `--lookahead on` is refused with `--pi-live`, because the real Pi owns the command link. In `--replay` mode it needs `--replay-commands`.
+
+### WQ-065 Fw39 Pending Check Wiring: the PENDING checks
+
+A `--plan fw39` run reports `fw39_drive_tick_wq055`, `fw39_ff_phase_error` and `fw39_lookahead_rx_rate` as PASS with a detail that starts "PENDING (not scored)". No operator action scores them: the fw v39 firmware writes the SD bench log only in State 98, so a BLG v10 log of a Run leg does not exist. The `drive_tick` and `lookahead_rate` checks remain the HIL proxies. `docs/HIL_SCENARIOS.md` section 12.8 records the finding.
