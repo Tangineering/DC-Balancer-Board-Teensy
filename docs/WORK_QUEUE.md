@@ -29,7 +29,7 @@ How to use it:
   owner. Rules in `work-queue-add`, "Field rules".
 
 ```yaml
-next_id: WQ-085
+next_id: WQ-086
 updated: 2026-12-02
 ```
 
@@ -46,6 +46,7 @@ updated: 2026-12-02
 | WQ-079 | Bench Test Plans | Run a whole bench test plan from the laptop emulator, one step after another | P1 | M | blocked:owner-machine | — | tooling |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
+| WQ-085 | Ag105 Poll Stall | Stop pollAg105() from stalling the loop 51 ms on an I2C timeout | P1 | M | queued | — | firmware |
 | WQ-080 | Run Log Preallocation | Stop Run-log file growth from stalling the loop past the 32 MiB preallocation | P1 | M | blocked:owner-machine | — | firmware |
 | WQ-073 | Look-Ahead Fallback Unlatch | Clear the FFL-18 look-ahead latch after a sustained 22-byte fall-back | P1 | M | blocked:owner-machine | — | firmware |
 | WQ-081 | Emulator Node Clock | Give the live-EMS nodes a fine clock and record emulator process stalls | P1 | S | queued | — | tooling |
@@ -1011,7 +1012,7 @@ outputs are committed; the cause is stated with the commit that introduced it.
 ### WQ-073 Look-Ahead Fallback Unlatch — Clear the FFL-18 look-ahead latch after a sustained 22-byte fall-back
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
-- **Added:** 2026-12-01 by orchestration session (D-146 Look-Ahead Fallback Latch, answering Q-31) · **Updated:** 2026-12-01 by fw39-bench plan analysis session (P2 -> P1: the latch is not a rare mid-run case on the bench; it survives Idle, so every 22-byte step after a 33-byte step of the same boot ran the hold rule; bench evidence and an Idle test case added) · **Updated:** 2026-12-01 by orchestration session, round-20261201-2 (agent-verifiable half landed, PENDING FLASH, fw v39 revision, `FW_VERSION` stays 39: b6dc484 + review fixes 09e3404, merged in 8ba4666; tool comments 51bf76c. Opus implementer; Opus safety lens and Sonnet correctness lens, no HIGH; accepted: three deferral-term tests, two comment corrections, the residuals written into D-149 Fallback A_ref Hold and `docs/drive_ff_prototype.md` section 12; rejected: a leaky count (changes the D-146 rule) and a new `ff_bits` bit (BLG bit semantics, deferred). Combined main after both round items: run_tests 6490 / run_tests_bench 932 / run_tests_hil 6773 / encoder 51, 0 failed, 0 warnings; Teensy 4.1 0 warnings, HIL flags code 338792 B, bench flags code 322344 B. Owner still runs: (1) flash the HIL Teensy and run WQ-083 Lookahead Fallback Ramp Leg (the mid-ramp HIL leg of this item's Acceptance; tooling first); (2) on the bench Teensy, a `fw39-bench` plan with a 22-byte step after a 33-byte step on one boot: the 22-byte step logs `ff_bits` without bit0 (`tools/pi_emulator_analysis/scout_plan.py`) · **Updated:** 2026-12-02 by orchestration session, round-20261202-1 (HIL half verified: the HIL Teensy was flashed with main acebc17 under Ricky's approval; WQ-083's `lookahead-fallback-ramp` PASSed, bit3 clear at 5.041 s = the third 22-byte packet, largest current step after the clear 0.0377 A, no fault; in campaign `hil_report_20261202_072837_fw39r2` `ff_path_clean` PASSed on all 27 Run legs with a 22-byte stream. Still open: the bench `fw39-bench` check (`ff_bits` without bit0 on a 22-byte step after a 33-byte step)
+- **Added:** 2026-12-01 by orchestration session (D-146 Look-Ahead Fallback Latch, answering Q-31) · **Updated:** 2026-12-01 by fw39-bench plan analysis session (P2 -> P1: the latch is not a rare mid-run case on the bench; it survives Idle, so every 22-byte step after a 33-byte step of the same boot ran the hold rule; bench evidence and an Idle test case added) · **Updated:** 2026-12-01 by orchestration session, round-20261201-2 (agent-verifiable half landed, PENDING FLASH, fw v39 revision, `FW_VERSION` stays 39: b6dc484 + review fixes 09e3404, merged in 8ba4666; tool comments 51bf76c. Opus implementer; Opus safety lens and Sonnet correctness lens, no HIGH; accepted: three deferral-term tests, two comment corrections, the residuals written into D-149 Fallback A_ref Hold and `docs/drive_ff_prototype.md` section 12; rejected: a leaky count (changes the D-146 rule) and a new `ff_bits` bit (BLG bit semantics, deferred). Combined main after both round items: run_tests 6490 / run_tests_bench 932 / run_tests_hil 6773 / encoder 51, 0 failed, 0 warnings; Teensy 4.1 0 warnings, HIL flags code 338792 B, bench flags code 322344 B. Owner still runs: (1) flash the HIL Teensy and run WQ-083 Lookahead Fallback Ramp Leg (the mid-ramp HIL leg of this item's Acceptance; tooling first); (2) on the bench Teensy, a `fw39-bench` plan with a 22-byte step after a 33-byte step on one boot: the 22-byte step logs `ff_bits` without bit0 (`tools/pi_emulator_analysis/scout_plan.py`) · **Updated:** 2026-12-02 by orchestration session, round-20261202-1 (HIL half verified: the HIL Teensy was flashed with main acebc17 under Ricky's approval; WQ-083's `lookahead-fallback-ramp` PASSed, bit3 clear at 5.041 s = the third 22-byte packet, largest current step after the clear 0.0377 A, no fault; in campaign `hil_report_20261202_072837_fw39r2` `ff_path_clean` PASSed on all 27 Run legs with a 22-byte stream. Still open: the bench `fw39-bench` check (`ff_bits` without bit0 on a 22-byte step after a 33-byte step) · **Updated:** 2026-12-02 by orchestration session (bench half: the fw39-bench plan of 2026-12-02 meets the owner line; every 22-byte step after a 33-byte step read ff_bits 31 > 23 > 22, the clear at the third packet in Idle and bit0 off from Run entry; step 10 clear +40.7 ms, a_ref 0 to the zero cutoff; FF-off image 12 > 4. `logs/plan_fw39-bench_20261202_134354/PLAN_FINDINGS.md`. The D-149 hold on a running ramp is covered by HIL WQ-083 only. Ready to archive once D-149 is ratified)
 - **Depends on:** — (WQ-071 archived) · **Blocks:** —
 
 **Context.** In fw v39 a Pi link that has sent one valid 33-byte look-ahead packet keeps FFL-18 selected
@@ -1306,7 +1307,7 @@ output, and the loopback `plan.json` in the completion entry.
 ### WQ-080 Run Log Preallocation — Stop Run-log file growth from stalling the loop past the 32 MiB preallocation
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any (build and tests), bench (verification)
-- **Added:** 2026-12-01 by fw39-bench plan analysis session · **Updated:** 2026-12-01 by orchestration session, round-20261201-2 (agent-verifiable half landed, PENDING FLASH, fw v39 revision: 7531155 + review fixes b883f33, merged in 77d3856; decoder close reason 9 f7c8ed5; HIL error name in the round close commit. Opus implementer; Opus safety lens and Sonnet correctness lens, no HIGH; accepted fixes: 64 MiB for Run and 'K 1' logs only, 32 MiB kept for the State-98 profile logs (the 'R' start opens with a live motor command); busy-gated finish after Run exit; 'L' acknowledges a cap instead of arming a stray log; a fault replaces close reason 9; `rlog_err` 5 RUNLOG_ERR_FULL plus a 'K' note and a Run-entry warning when the cap came in Idle. D-150 Log Preallocation End (Claude (proposed)). A failed preAllocate() now refuses the log: use a freshly formatted card. Test counts as in WQ-073's Updated line. Owner still runs: after the bench flash, a logged FTP-75 replay (about 345 s, `fw39-bench` step `ftp75-ff`): `loop_period_max_us` below 1 ms after the first second of Run and a mean drive tick of 2000 us +- 0.05 us; read the 64 MiB open time from the 'K' `openMs` (still `TODO(measure)`) · **Updated:** 2026-12-02 by orchestration session, round-20261202-1 (HIL evidence: campaign `hil_report_20261202_072837_fw39r2` with `--sd-log on` opened 41 HL logs, 64 MiB reservation open 53-99 ms, longest 345417 records on `ems-ftp75-sdp` below the 390166 cap, `rlog_err` 0, 0 dropped. Still open: the bench `ftp75-ff` step's loop_period_max_us and drive tick at 854 records/s, and the bench card's openMs)
+- **Added:** 2026-12-01 by fw39-bench plan analysis session · **Updated:** 2026-12-01 by orchestration session, round-20261201-2 (agent-verifiable half landed, PENDING FLASH, fw v39 revision: 7531155 + review fixes b883f33, merged in 77d3856; decoder close reason 9 f7c8ed5; HIL error name in the round close commit. Opus implementer; Opus safety lens and Sonnet correctness lens, no HIGH; accepted fixes: 64 MiB for Run and 'K 1' logs only, 32 MiB kept for the State-98 profile logs (the 'R' start opens with a live motor command); busy-gated finish after Run exit; 'L' acknowledges a cap instead of arming a stray log; a fault replaces close reason 9; `rlog_err` 5 RUNLOG_ERR_FULL plus a 'K' note and a Run-entry warning when the cap came in Idle. D-150 Log Preallocation End (Claude (proposed)). A failed preAllocate() now refuses the log: use a freshly formatted card. Test counts as in WQ-073's Updated line. Owner still runs: after the bench flash, a logged FTP-75 replay (about 345 s, `fw39-bench` step `ftp75-ff`): `loop_period_max_us` below 1 ms after the first second of Run and a mean drive tick of 2000 us +- 0.05 us; read the 64 MiB open time from the 'K' `openMs` (still `TODO(measure)`) · **Updated:** 2026-12-02 by orchestration session, round-20261202-1 (HIL evidence: campaign `hil_report_20261202_072837_fw39r2` with `--sd-log on` opened 41 HL logs, 64 MiB reservation open 53-99 ms, longest 345417 records on `ems-ftp75-sdp` below the 390166 cap, `rlog_err` 0, 0 dropped. Still open: the bench `ftp75-ff` step's loop_period_max_us and drive tick at 854 records/s, and the bench card's openMs) · **Updated:** 2026-12-02 by orchestration session (bench half: RL0247 / RL0258 / RL0260 / RL0262, about 345 s each, max pass 817-862 us after 228 s and mean tick 1999.997-1999.998 us, so the owner line PASSes there; RL0246 fails it only through the pollAg105 I2C stall, now WQ-085 Ag105 Poll Stall; Idle log open 81 -> 111 ms mean; prealloc_full untested on the bench (needs a Run over 457 s))
 - **Depends on:** — · **Blocks:** —
 
 **Context.** On the fw39-bench plan of 2026-12-01 (`logs/plan_fw39-bench_20261201_203437/PLAN_FINDINGS.md` sections
@@ -1348,10 +1349,58 @@ mean (`tools/benchlog_analysis/scout_batch.py`, then the `pi-emulator-plan-analy
 
 ---
 
+### WQ-085 Ag105 Poll Stall — Stop pollAg105() from stalling the loop 51 ms on an I2C timeout
+
+- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any (build, tests), owner-machine (bench check)
+- **Added:** 2026-12-02 by orchestration session, from the fw39-bench plan analysis of 2026-12-02 (commit ab7875d)
+- **Depends on:** — · **Blocks:** —
+
+**Context.** The fw39-bench and fw39-ffoff plans of 2026-12-02 (`logs/plan_fw39-bench_20261202_134354/PLAN_FINDINGS.md`
+sections 1.1-1.6, `PLAN_SUMMARY.md`) found single loop passes of 51.02-51.06 ms. Each starts 21.6 ms after the
+previous telemetry stamp, and the telemetry interval around it is 72 ms with `pkt_counter` +1. There were 12 events in
+2190 s of Run logs (RL0246 11, RL0244 1, none elsewhere). Each event blocks `detectFaults()` for 51 ms and loses about
+25 drive ticks; on FFL-18 it resets the phase clock (|e| 2.2-2.5 frame) and gives a one-tick I_cmd doublet of up to
++6.15 A. No fault latched. It is also the only reason RL0246 fails the WQ-080 owner line (mean drive tick 2003.31 us).
+Two analysis agents derived the mechanism independently (confidence medium-high): `loop()` calls `pollAg105()` on every
+telemetry-gate pass (`teensy_controller/teensy_controller.ino:8322-8323`), and `pollAg105()` (`:18333`) issues the
+0x06 read (`:18436-18439`, `Wire.endTransmission(false)` then `Wire.requestFrom(AG105_ADDR, 2)`) whether or not
+`chargerHasPower()` is true. On this board revision the charger is unpowered in every bench state (REGEN is held LOW by
+`AG105_VBATN_ISOLATED` 0 and `FC_CHARGE_ALLOWED` is 0), so the read normally NACKs in microseconds; occasionally it runs
+into the Teensy 4 Wire timeout (about 50 ms) instead. What holds the bus is UNVERIFIED. The firmware never calls a
+Wire timeout setter (`Wire.begin()` at `:18561` only). `telemAvgOnSend()` is stamped after the poll (`:8326`), so the
+WQ-055 telemetry tracking hides these stalls; only `loop_period_max_us` shows them.
+
+**Scope.**
+- Skip the I2C transaction in `pollAg105()` while `chargerHasPower()` is false. Keep the unpowered block's clears
+  (`ag105Configured`, `ag105DataValid`, `I_charge`, `ag105MeasUnavailable`, `ag105MpptResetSession()`) unchanged.
+- Bound the worst-case duration of every Ag105 Wire transaction on the polled path (`pollAg105()` and the lazy config
+  writes it calls, `:17842`, `:17868`, `:17900`), either with the Teensy 4 Wire library's timeout control if it has
+  one (cite the library source) or by a documented alternative. State the bound in a comment.
+- Add a counter of Ag105 transactions that ended in a timeout or non-zero `endTransmission()` return, and the longest
+  `pollAg105()` duration in us since boot; print both in the State-98 `S` dump. Do not change the telemetry or BLG
+  layout (that would be a protocol or log-format bump; flag it in the report if it seems needed).
+- The State-98 `J` path and the HIL_SIM branch at the top of `pollAg105()` keep their behaviour; say in the report if a
+  change there is needed.
+- Tests in `test/`: an unpowered charger issues no Wire transaction from `pollAg105()`; a powered, settled charger still
+  polls 0x06 and still faults per the existing rules; the counter increments on a scripted NACK.
+- Out of scope: the `J` bench tool, telemetry v5 (WQ-011 Telemetry Protocol V5), BLG v11 (WQ-043), the Ag105 hardware
+  question of what holds the bus.
+
+**Acceptance.**
+- Agent-verifiable: all four firmware test targets pass with the new tests; Teensy 4.1 compiles with 0 warnings in the
+  bench and HIL configurations; a `self-review` of the diff is recorded.
+- Owner-verifiable: a bench `fw39-bench` plan run on the new image shows no loop pass above 1 ms in Run after the first
+  second (none of the 51 ms class), and the State-98 `S` dump's timeout counter.
+
+**Verification.** Test counts and compile sizes in the completion entry; the bench plan analysed with the
+`pi-emulator-plan-analysis` skill, reporting `loop_period_max_us` per step and the counter value.
+
+---
+
 ### WQ-081 Emulator Node Clock — Give the live-EMS nodes a fine clock and record emulator process stalls
 
 - **Status:** queued · **Priority:** P1 · **Size:** S · **Track:** tooling · **Env:** any (build), owner-machine (laptop check)
-- **Added:** 2026-12-01 by fw39-bench plan analysis session
+- **Added:** 2026-12-01 by fw39-bench plan analysis session · **Updated:** 2026-12-02 by orchestration session (the 2026-12-02 plan analysis found the drive_cycle crash deterministic: 3.0 s = 192 x 15.625 ms, 8 of 8 attempts; the "roughly 30 %" in Context is superseded. Steps 11 and 13 ran a laptop-patched node, SHA 4cb5d8aa..., not in the repo; pi_emulator 1.2.1 (bd96b15) is not yet built into the exe)
 - **Depends on:** — · **Blocks:** —
 
 **Context.** In the fw39-bench plan (`logs/plan_fw39-bench_20261201_203437/PLAN_FINDINGS.md` section 1.5) the first
