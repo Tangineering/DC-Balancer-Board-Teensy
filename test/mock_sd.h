@@ -75,6 +75,17 @@ struct MockSdState {
     int      truncate_calls  = 0;
     int      close_calls     = 0;
 
+    // ── WQ-080 preallocation model (observation only; no existing behaviour changes) ─────────
+    // prealloc_of: name -> the size the last successful preAllocate() on that file reserved.
+    // writes_past_prealloc counts every write() whose END offset passes that size, i.e. a write
+    // that would make real SdFat call addCluster() (extend the file); a file never preallocated
+    // counts as size 0, so any write to it counts. fail_next_prealloc: one-shot, preAllocate()
+    // returns false and reserves nothing (no contiguous space on the card).
+    std::map<std::string, uint64_t> prealloc_of;
+    int  writes_past_prealloc = 0;
+    int  prealloc_calls       = 0;
+    bool fail_next_prealloc   = false;
+
     void reset() {
         card_present    = true;
         begin_called    = false;
@@ -88,6 +99,10 @@ struct MockSdState {
         last_prealloc   = 0;
         truncate_calls  = 0;
         close_calls     = 0;
+        prealloc_of.clear();
+        writes_past_prealloc = 0;
+        prealloc_calls       = 0;
+        fail_next_prealloc   = false;
         g_sd_hook_open  = nullptr;
         g_sd_hook_close = nullptr;
     }
@@ -108,11 +123,21 @@ public:
         }
         const char* p = (const char*)buf;
         g_sd_state.files[_name].append(p, n);
+        // WQ-080: a write whose end passes the reservation would extend the file on real SdFat.
+        auto pa = g_sd_state.prealloc_of.find(_name);
+        uint64_t reserved = (pa == g_sd_state.prealloc_of.end()) ? 0u : pa->second;
+        if ((uint64_t)g_sd_state.files[_name].size() > reserved) g_sd_state.writes_past_prealloc++;
         return n;
     }
 
     bool preAllocate(uint64_t sz) {
+        g_sd_state.prealloc_calls++;
+        if (g_sd_state.fail_next_prealloc) {          // WQ-080: one-shot, nothing reserved
+            g_sd_state.fail_next_prealloc = false;
+            return false;
+        }
         g_sd_state.last_prealloc = sz;
+        g_sd_state.prealloc_of[_name] = sz;
         return true;
     }
 

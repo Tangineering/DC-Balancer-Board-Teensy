@@ -153,3 +153,50 @@ the mean tick to 2000.27 to 2000.61 us.
   code path.
 - A no-log Run longer than 228 s has not been recorded, so the absence of the stalls without
   logging is not measured.
+
+## 6. WQ-080 Run Log Preallocation (firmware change, 2026-12-01)
+
+This section records the firmware change that removes the stalls of section 3.4. The change is
+a fw v39 revision (`docs/firmware-versions.md` row 39, WQ-080 block; decision D-150 Log
+Preallocation End). It is not measured on hardware yet.
+
+### 6.1 Mechanism of the stalls
+
+The SdFat source of the Teensy 1.62 core shows where a write past the preallocation blocks.
+`FatFile::write()` and `ExFatFile::write()` call `addCluster()` when a write starts a cluster
+beyond the last allocated one. On exFAT, the first such call also converts the contiguous file
+to a FAT chain, one FAT entry per earlier cluster (`ExFatFile::addCluster()`). On FAT32 with
+32 KiB clusters, one 512 B FAT sector maps 128 clusters, that is 4 MiB of file, so a new FAT
+sector is flushed and read every 4 MiB. This last reading matches the 4 MiB period of section
+3.4, but the card format is not recorded, so it is an inference.
+
+### 6.2 Change
+
+- `LOG_PREALLOC_BYTES` is 64 MiB. `LOG_PREALLOC_MAX_RECORDS` = (67108864 - 32 - 172) / 172 =
+  390166 records, which is 456.9 s at 854 records/s (vehicle) and 390.2 s at 1000 records/s
+  (HIL). The sizing target is a 350 s FTP-75 Run log with lead-in and finish.
+- `logSampleTick()` stores no record past the cap. It requests the close with trailer reason 9
+  (`LOG_CLOSE_PREALLOC_FULL`), and the existing finish rules apply: a Run log finishes at the
+  first pass outside States 2 and 3. No write therefore extends the file in any state.
+- A failed `preAllocate()` refuses the log instead of logging into a file that grows cluster by
+  cluster.
+- The firmware comments now give the measured record rate of section 3.2 (one record every
+  second pass, about 854 records/s).
+
+### 6.3 Open-time cost
+
+The larger reservation can lengthen the Run-log open in Idle and the `truncate()` at close.
+On FAT32, `FatPartition::allocContiguous()` writes one FAT entry per cluster, which is twice
+the 32 MiB work. On exFAT, `ExFatFile::preAllocate()` sets one bitmap bit per cluster. The
+free-space scan of both depends on how the card is filled and cannot be bounded from source.
+The open stays in Idle and the finish of a Run log stays outside Run, so the added time does not
+reach a Run. The open time with 64 MiB is `TODO(measure)`: read `openMs` from the `K` status
+line or `rlog_open_ms` from the HIL frame on the first Run log after the flash.
+
+### 6.4 Owner verification
+
+A bench Run log of an FTP-75 replay (about 345 s) must show `loop_period_max_us` below 1 ms
+after the first second of Run and a mean drive tick of 2000 us +- 0.05 us
+(`tools/benchlog_analysis/scout_batch.py`, then the `pi-emulator-plan-analysis` skill). The
+decoder must know close reason 9 before a capped log is decoded (`tools/decode_benchlog.py`
+`CLOSE_REASONS`).

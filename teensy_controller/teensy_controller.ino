@@ -133,6 +133,19 @@
  *   '?' / 'H' reply and after the header of the State-98 'S' dump. The boot banner is unchanged.
  *   Observation only: no control, fault, sequencing, telemetry, command, BLG or HIL-frame change.
  *   Record: docs/firmware-versions.md row 39 (WQ-078 block).
+ * fw v39 REV (WQ-080 Run Log Preallocation, 2026-12-01, PENDING FLASH; FW_VERSION stays 39,
+ *   D-131, D-150) - NO SD WRITE EXTENDS A LOG FILE. On the fw39-bench plan every Run log longer
+ *   than 228 s stalled the loop 4-43 ms at the 32 MiB preallocation end and every 4 MiB after
+ *   (SdFat addCluster() inside a drain write). (1) LOG_PREALLOC_BYTES 32 -> 64 MiB: 390166 records
+ *   (LOG_PREALLOC_MAX_RECORDS) = 456.9 s at the measured ~854 records/s (vehicle; the sampler fires
+ *   every second 565-600 us pass) and 390.2 s at the HIL's 1000/s, against the 350 s FTP-75 Run
+ *   log. (2) PREALLOCATION END: logSampleTick() stores no record past LOG_PREALLOC_MAX_RECORDS; it
+ *   requests the close (flag only) with the new trailer reason LOG_CLOSE_PREALLOC_FULL 9, and the
+ *   existing finish rules apply (a Run log finishes after Run exit). (3) A failed preAllocate() now
+ *   refuses the log (close + remove) instead of logging into an unreserved, growing file. Same rule
+ *   for the State-98 profile and 'K 1' logs (one open path). Record-rate comments corrected. No
+ *   record, header or packet layout change; LOG_FORMAT_VERSION stays 10. Record:
+ *   docs/firmware-versions.md row 39 (WQ-080 block).
  *
  * DRIVE REFERENCE FEEDFORWARD PROTOTYPE (2026-11-23, branch claude/drive-ff on fw v38; NOT A
  *   VERSION, default OFF). USE_DRIVE_FEEDFORWARD 1 adds a reference shaper (rate limit 2.0 m/s^2,
@@ -4175,13 +4188,17 @@ void telemAvgOnSend(uint32_t now_us) {
 // question for WQ-049 Loop Period Measurement: how often do the main loop, the share loop and the
 // drive law actually execute, with and without SD logging. powerBalanceGated()'s rateLimitDue()
 // sets last = now on a fire, so the realized share period is POWER_BAL_PERIOD_US rounded UP to the
-// next loop pass (about 880 Hz at the vehicle's ~1136 us pass, not 1 kHz).
+// next loop pass. WQ-080 correction (measured, docs/loop_period_measurement.md sections 3.2-3.3):
+// the vehicle loop pass is 565-600 us, so the gate fires every SECOND pass and the share loop runs
+// at 845-850 Hz in Run, not 1 kHz; the Run log's sampler uses the same gate (~854 records/s). The
+// ~1136 us once quoted here as the loop pass is that two-pass spacing.
 //   loopPassCount   +1 per loop() start (loopStatsOnLoopStart()).
 //   shareExecCount  +1 per powerBalance() run THROUGH powerBalanceGated() (a fire, not a call).
 //   driveTickSeq    (WQ-050, already u32) +1 per drive-law execution; read here, never written.
 // All three are u32 and wrap; every consumer differences them with unsigned subtraction, so a
 // delta is exact while the window holds fewer than 2^32 events (about 3.6 h of loop passes at the
-// HIL's ~3 us pass, about 56 days at the vehicle's ~1136 us pass).
+// HIL's ~3 us pass, about 29 days at the vehicle's measured ~585 us pass; WQ-080 correction of the
+// "56 days at ~1136 us" figure).
 // (loopPassCount and shareExecCount are declared with the WQ-055 loop fields above, because
 // loopStatsOnLoopStart() advances loopPassCount.)
 
@@ -6447,8 +6464,9 @@ extern bool     driveFfPathLast;
 //     register load each on the Teensy 4.1).
 //   - All card I/O happens in logDrainTick(), called from loop(): it bails immediately when the
 //     card is busy and writes at most ONE LOG_CHUNK_MAX (516 B = 3 records, format v10) chunk per
-//     loop tick against a one-record-per-loop fill: a ~3.0x drain/fill ratio (LOG_CHUNK_MAX),
-//     and each drain write programs at most one card sector. This is the SD analogue of
+//     loop tick against a fill of at most one record per loop: a ~3.0x drain/fill ratio
+//     (LOG_CHUNK_MAX), ~6x at the measured one record per two passes (WQ-080: vehicle pass
+//     565-600 us, ~854 records/s, docs/loop_period_measurement.md section 3.2), and each drain write programs at most one card sector. This is the SD analogue of
 //     plotTick()'s Serial.availableForWrite() backpressure guard.
 //   - Overflow policy is DROP-NEWEST + COUNT. The logger never waits for the card and never
 //     overwrites unwritten data; a stalled card costs samples, not loop time — note this bounds
@@ -6471,10 +6489,15 @@ extern bool     driveFfPathLast;
 #define LOG_RING_RECORDS    1024u               // 1024 records; the STALL rationale is in RECORDS
                                                 // and is therefore unchanged by the record growing.
                                                 // The sampler gate is 1000 us but fires at most
-                                                // once per loop, so at the measured ~1136 us loop
-                                                // (fw v38/v39, ~880 Hz) one record is stored per
-                                                // loop and the ring covers 1024 x 1136 us = 1.16 s
-                                                // of card stall (1.02 s at a 1000 us loop). Bytes:
+                                                // once per loop. WQ-080 correction (measured,
+                                                // docs/loop_period_measurement.md section 3.2):
+                                                // the vehicle loop pass is 565-600 us, so the gate
+                                                // fires every SECOND pass and the records are
+                                                // 1130-1200 us apart (~854 records/s; the ~1136 us
+                                                // once read as the loop period is this record
+                                                // spacing). The ring covers 1024 x ~1171 us =
+                                                // ~1.2 s of card stall (1.02 s at the HIL's
+                                                // 1000 records/s). Bytes:
                                                 // 172 KB of the Teensy's 1 MB — 176128 B, up from
                                                 // 118784 B at format v9; still DMAMEM/RAM2, which
                                                 // has room. 176128 is a whole multiple of the 512 B
@@ -6505,24 +6528,49 @@ extern bool     driveFfPathLast;
                                                 // then writes one record fewer (344 B). The mean
                                                 // catch-up drain is 2.98 records per non-busy loop
                                                 // (2.98x; 2.3 % of chunks reduced). Catch-up from a
-                                                // full ring: ~1.98 records net per non-busy loop,
-                                                // so ~518 loops = ~0.59 s at 1136 us (2.0x would be
-                                                // 1024 loops = ~1.16 s; v9 was ~0.39 s). The cap
-                                                // binds only while the ring catches up; in steady
-                                                // state the drain writes the ONE pending record per
-                                                // loop. TODO(measure): the drain-tick duration with
+                                                // full ring: WQ-080 correction, at the measured
+                                                // one record per TWO passes (565-600 us each) the
+                                                // net catch-up is ~2.48 records per non-busy pass
+                                                // (2.98 drained - 0.5 filled), ~413 passes = ~0.24 s
+                                                // (the earlier "~518 loops = ~0.59 s at 1136 us"
+                                                // assumed one record per pass). The cap binds only
+                                                // while the ring catches up; in steady state the
+                                                // drain writes the ONE pending record on the pass
+                                                // after the sampler stores it. TODO(measure): the drain-tick duration with
                                                 // a 516 B write against v9's 464 B is unmeasured;
                                                 // read it from the first bench log (WQ-049). The
                                                 // RING stays block-aligned
-#define LOG_PREALLOC_BYTES  (32u * 1024u * 1024u)  // ~3.7 min at one 172 B record per 1136 us loop
-                                                // (151 KB/s: 33554432 / 151408 = 222 s; 195 s =
-                                                // ~3.25 min at a 1000 us loop, 172 KB/s; v9 was
-                                                // ~4.8 min at 116 KB/s). Left at 32 MB: the
-                                                // allocation is a contiguity reservation, and no
-                                                // profile approaches 3 minutes (the longest is the
-                                                // 40 s 'Y'). A 'K 1' manual log longer than ~3.7 min
-                                                // writes past the reservation, as a log longer than
-                                                // ~4.8 min did at v9. truncate()d at close.
+#define LOG_PREALLOC_BYTES  (64u * 1024u * 1024u)  // WQ-080: 64 MiB (was 32 MiB through fw v39
+                                                // WQ-068). truncate()d at close.
+                                                // MEASURED RECORD RATE (docs/loop_period_measurement.md
+                                                // section 3.2): the vehicle loop pass is 565-600 us
+                                                // and logSampleTick()'s 1000 us rateLimitDue() gate
+                                                // fires on every SECOND pass, so the records are
+                                                // 1130-1200 us apart, ~854 records/s = ~147 KB/s at
+                                                // 172 B. (The earlier "one record per 1136 us loop"
+                                                // reading took the record spacing for the loop
+                                                // period.) The HIL loop pass is ~3 us, so an HL log
+                                                // samples at the 1000 us gate: 1000 records/s.
+                                                // COVERAGE: LOG_PREALLOC_MAX_RECORDS (below) =
+                                                // 390166 records = 456.9 s at 854/s (vehicle) and
+                                                // 390.2 s at 1000/s (HIL). The sizing target is the
+                                                // longest planned Run log, an FTP-75 replay with its
+                                                // lead-in and finish, taken as 350 s (bench RL0234 /
+                                                // RL0239 ran 343-346 s = ~51 MB; the HIL FTP-75 legs
+                                                // are FTP75_DURATION_S = 350 s): 30 % margin on the
+                                                // bench, 40 s on the HIL. The old 32 MiB lasted
+                                                // 228 s at 854/s, and every write past it extended
+                                                // the file inside SdFat (FatFile::addCluster() /
+                                                // ExFatFile::addCluster(), Teensy 1.62 SdFat), which
+                                                // stalled the loop 4-43 ms at 32 MiB and every 4 MiB
+                                                // after (WQ-080). A log therefore NEVER writes past
+                                                // the reservation now: the sampler stops at
+                                                // LOG_PREALLOC_MAX_RECORDS and the file closes with
+                                                // LOG_CLOSE_PREALLOC_FULL (D-150).
+// WQ-080: the largest record count whose header + records + trailer fit the preallocation. The
+// sampler (logSampleTick()) stores no record past it, so no drain or trailer write extends the file.
+#define LOG_PREALLOC_MAX_RECORDS \
+    ((LOG_PREALLOC_BYTES - LOG_HEADER_BYTES - LOG_REC_SIZE) / LOG_REC_SIZE)
 #define LOG_HEADER_BYTES    32u                 // the self-describing file header (logOpenForProfile())
 #define LOG_SD_SECTOR_BYTES 512u                // card sector size (SdFat bytesPerSector())
                                                 // Contiguous allocation keeps per-chunk latency in
@@ -6554,6 +6602,9 @@ extern bool     driveFfPathLast;
 #define LOG_CLOSE_IO_ERROR 6   // mid-run write failure (card full / I/O error)
 #define LOG_CLOSE_DISARM   7   // WQ-068: Run log closed by its arming route ('L' / HIL close)
 #define LOG_CLOSE_TEST_ENTRY 8 // WQ-068: Run log closed because State 98 was entered ('T')
+#define LOG_CLOSE_PREALLOC_FULL 9 // WQ-080: the log reached LOG_PREALLOC_MAX_RECORDS; sampling
+                                  // stopped so no write extends the file past the preallocation
+                                  // (D-150). tools/decode_benchlog.py CLOSE_REASONS must know 9.
 
 // One sample. Packed + fixed size so the ring is trivially indexable and the decoder can
 // struct.unpack() it directly. Little-endian native (Teensy 4.1 and the host tests are both LE).
@@ -6888,6 +6939,16 @@ static_assert(LOG_CHUNK_MAX >= 2u * LOG_REC_SIZE, "the drain must out-run the on
 // worst sector offset (511) a chunk of LOG_CHUNK_MAX - LOG_REC_SIZE bytes stays below two sectors.
 static_assert((LOG_SD_SECTOR_BYTES - 1u) + (LOG_CHUNK_MAX - LOG_REC_SIZE) < 2u * LOG_SD_SECTOR_BYTES,
               "a reduced drain chunk must program at most one card sector");
+// WQ-080: the largest file the logger can write (header + LOG_PREALLOC_MAX_RECORDS records +
+// trailer) fits the preallocation, so no write extends the file; the next record would not fit.
+// FsFile::preAllocate() on a FAT16/FAT32 volume needs a length below 2^32 (FsFile.h, SdFat 1.62).
+static_assert((uint64_t)LOG_HEADER_BYTES + (uint64_t)LOG_PREALLOC_MAX_RECORDS * LOG_REC_SIZE +
+                  LOG_REC_SIZE <= (uint64_t)LOG_PREALLOC_BYTES,
+              "header + capped records + trailer must fit the preallocation");
+static_assert((uint64_t)LOG_HEADER_BYTES + ((uint64_t)LOG_PREALLOC_MAX_RECORDS + 1u) * LOG_REC_SIZE +
+                  LOG_REC_SIZE > (uint64_t)LOG_PREALLOC_BYTES,
+              "LOG_PREALLOC_MAX_RECORDS must be the largest count that fits");
+static_assert((uint64_t)LOG_PREALLOC_BYTES < (1ULL << 32), "preAllocate() on FAT32 needs < 4 GiB");
 
 #define LOG_PHASE_NONE 0xFFu   // "this profile was not running for this sample"
 
@@ -7171,6 +7232,12 @@ static void logFinishFile(bool ok) {
             Serial.print(", ");          Serial.print(abandoned);
             Serial.print(" abandoned (card did not drain)");
         }
+        // WQ-080: say why a long log ended (the trailer carries the same reason, 9).
+        if (logCloseReason == LOG_CLOSE_PREALLOC_FULL) {
+            Serial.print(" (preallocation full: logging stopped at ");
+            Serial.print((uint32_t)LOG_PREALLOC_MAX_RECORDS);
+            Serial.print(" records)");
+        }
         Serial.println();
     } else {
         // Nothing latches here: logging simply ends for THIS run, and the next profile start
@@ -7241,7 +7308,7 @@ void logOpenForProfile(uint8_t typeMask) {
     }
     if (logActive || logCloseRequested || logFile.isOpen()) {
         // Whether the NEW run can also be logged turns on the card being idle. Opening a file is
-        // not free — logNextFileName() walks the directory and preAllocate() claims 32 MB — and
+        // not free — logNextFileName() walks the directory and preAllocate() claims 64 MiB — and
         // doing that on a card that is still stalled would be a second, unbounded stall at a
         // profile-start KEYPRESS with the power stage live, i.e. exactly the delay to
         // detectFaults() this module may never introduce. Idle card: finish the old file and take
@@ -7284,11 +7351,35 @@ void logOpenForProfile(uint8_t typeMask) {
         Serial.println(") — this run is NOT logged");
         return;
     }
-    // TODO(measure): bench-measure open-path latency (name scan + preAllocate(32 MB) + header) on
-    // the card in use. preAllocate must find contiguous space — est. up to ~1 s on a fragmented
-    // FAT32 card, and 'R' is the one start with a live motor command. If measured > ~100 ms, move
+    // TODO(measure): bench-measure open-path latency (name scan + preAllocate(64 MiB) + header) on
+    // the card in use. Measured with 32 MiB (fw v39 WQ-068): Run-log open 32-79 ms in Idle (bench
+    // fw39-bench plan) and 32-35 ms (HIL card). WQ-080 doubled the size. From the SdFat source
+    // (Teensy 1.62): on FAT16/FAT32, FatFile::preAllocate() -> FatPartition::allocContiguous()
+    // scans the FAT for a free run and then writes one FAT entry per cluster, so the write part
+    // grows LINEARLY with the size (64 MiB at 32 KiB clusters = 2048 entries = 16 FAT sectors per
+    // FAT copy, against 8 at 32 MiB); on exFAT, ExFatFile::preAllocate() scans the allocation
+    // bitmap (ExFatPartition::bitmapFind()) and sets `need` bits (2048 bits = 256 B, one or two
+    // bitmap sectors), so only the scan, which depends on how the card is filled, can grow. The
+    // scan cost cannot be bounded from source. The truncate() at close frees the unused tail the
+    // same way (one FAT entry per cluster on FAT32). Every Run-log open runs in Idle and every
+    // Run-log finish outside States 2/3 (logFinishHeldOff()), so the extra time never lands in
+    // Run. 'R' is the one State-98 start with a live motor command. If measured > ~100 ms, move
     // the preflight (scan + preAllocate) to State-98 entry.
-    logFile.preAllocate(LOG_PREALLOC_BYTES);
+    //
+    // WQ-080 (D-150): a FAILED preAllocate() (no contiguous 64 MiB free, or the card full) refuses
+    // the log. Before WQ-080 the result was ignored and the file grew cluster by cluster, so every
+    // cluster boundary of the run called addCluster() inside a drain write, which is exactly the
+    // loop stall this item removes. The empty file is closed and removed (no clusters were
+    // claimed: both preAllocate() implementations fail before they allocate, or remove() frees
+    // what a failed sync() left), so its name does not feed the index scan.
+    if (!logFile.preAllocate(LOG_PREALLOC_BYTES)) {
+        Serial.print("[SD] preAllocate(64 MiB) failed (");
+        Serial.print(name);
+        Serial.println(") — no contiguous space; this run is NOT logged");
+        logFile.close();
+        sd.remove(name);
+        return;
+    }
 
     // 32-byte self-describing header: magic, format version, record size, profile bitmask, and the
     // millis/micros timebase the records' t_us is relative to.
@@ -7368,7 +7459,7 @@ void logOpenForProfile(uint8_t typeMask) {
 
     logResetBuffers();
     if (logFile.write(hdr, sizeof(hdr)) != sizeof(hdr)) {
-        // Truncate + remove, do not just close: the preAllocate() above already claimed 32 MB, and
+        // Truncate + remove, do not just close: the preAllocate() above already claimed 64 MiB, and
         // a headerless junk file of that size would both waste the card and feed the name scan
         // above (its name counts toward maxIdx forever).
         Serial.println("[SD] header write failed — this run is NOT logged");
@@ -7415,6 +7506,20 @@ void logRequestClose(uint8_t reason) {
 void logSampleTick() {
     if (!logActive) return;
     if (!rateLimitDue(rl_log_last, POWER_BAL_PERIOD_US)) return;
+
+    // WQ-080 (D-150): PREALLOCATION END. The file holds header + logRecordCount records + trailer
+    // at most (a dropped sample never reaches the ring, a stored one is written or abandoned), so
+    // refusing the next record here keeps every drain and trailer write inside the 64 MiB
+    // reservation, and no write in any state extends the file. The log ENDS: logRequestClose() is
+    // flag-only (no card I/O, safe in the control path), sampling stops, the drain empties the ring
+    // and the existing finish rules apply: a Run log finishes at the first pass outside States 2/3
+    // (logFinishHeldOff()), a State-98 log as soon as the ring is empty, like an operator stop.
+    // The trailer carries LOG_CLOSE_PREALLOC_FULL. Checked before the ring-full drop so a full
+    // file is not counted as a card stall.
+    if (logRecordCount >= LOG_PREALLOC_MAX_RECORDS) {
+        logRequestClose(LOG_CLOSE_PREALLOC_FULL);
+        return;
+    }
 
     // Ring full (card stalled): DROP THE NEW SAMPLE and count it. Never block, never overwrite —
     // overwriting would corrupt data already committed for writing, and blocking would stall
@@ -12254,7 +12359,7 @@ void parseKLogLine(const char *line) {
 
     if (cmd == '1') {
         // Opening a file is not free: logNextFileName() walks the directory and preAllocate()
-        // claims 32 MB (see the TODO(measure) there). That stall may not land inside the staged
+        // claims 64 MiB (see the TODO(measure) there). That stall may not land inside the staged
         // bring-up, whose phases are millis()-deadline sequenced.
         if (bringupActive) {
             Serial.println("REFUSED: staged bring-up in progress — bring the bus up first");

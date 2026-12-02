@@ -21209,11 +21209,12 @@ static void test_fw28r5_blg_v9_sizing_and_chunk_packing() {
     check(drainPerTick > 2u * LOG_REC_SIZE,
           "BLG v10: the drain out-runs the fill by more than the 2.0x a 512 B cap would give");
 
-    // Preallocation: unchanged at 32 MB, which is now ~195 s of 1 kHz logging.
-    check(LOG_PREALLOC_BYTES == 32u * 1024u * 1024u,
-          "BLG v10: LOG_PREALLOC_BYTES is unchanged -- it is a contiguity reservation");
-    check(LOG_PREALLOC_BYTES / (LOG_REC_SIZE * 1000u) == 195u,
-          "BLG v10: 33554432 / 172000 = 195 s of coverage at 1 kHz (was 289 s at v9's 116 B)");
+    // Preallocation: WQ-080 re-pin (D-136; parameter change 32 -> 64 MiB, D-150). 64 MiB is
+    // ~390 s of 1 kHz logging (the HIL rate); test_wq080.h pins the record cap.
+    check(LOG_PREALLOC_BYTES == 64u * 1024u * 1024u,
+          "BLG v10: LOG_PREALLOC_BYTES is 64 MiB (WQ-080; was 32 MiB) -- a contiguity reservation");
+    check(LOG_PREALLOC_BYTES / (LOG_REC_SIZE * 1000u) == 390u,
+          "BLG v10: 67108864 / 172000 = 390 s of coverage at 1 kHz (was 195 s at 32 MiB)");
 }
 
 // The four appended fields, end to end: the firmware sources are copied verbatim (except the flip
@@ -31623,6 +31624,7 @@ static void test_wq59_second_cause_same_pass() {
 #include "test_wq068.h"   // WQ-068: Run log, HIL control frame, 65-byte observation frame
 #include "test_wq074.h"   // WQ-074: loop / share / drive execution counters and the # rate line
 #include "test_wq078.h"   // WQ-078: the [BUILD] line in the Idle '?' reply and the 'S' dump
+#include "test_wq080.h"   // WQ-080: Run-log preallocation end, 64 MiB, failed preAllocate()
 
 int main() {
     printf("teensy_controller.ino — unit tests\n");
@@ -32377,6 +32379,13 @@ int main() {
     test_wq078_build_line_format();
     test_wq078_idle_help_starts_with_build_line();
     test_wq078_state98_dump_contains_build_line();
+
+    // WQ-080 Run Log Preallocation (every build).
+    test_wq080_constants_and_probe();
+    test_wq080_run_log_cap_in_run();
+    test_wq080_manual_log_cap_in_state98();
+    test_wq080_prealloc_failure_refuses_log();
+    test_wq080_short_run_log_unchanged();
 
     printf("\n===================================\n");
     printf("Results: %d passed, %d failed\n", g_tests_passed, g_tests_failed);
