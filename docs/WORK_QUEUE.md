@@ -29,7 +29,7 @@ How to use it:
   owner. Rules in `work-queue-add`, "Field rules".
 
 ```yaml
-next_id: WQ-080
+next_id: WQ-083
 updated: 2026-12-01
 ```
 
@@ -46,6 +46,10 @@ updated: 2026-12-01
 | WQ-079 | Bench Test Plans | Run a whole bench test plan from the laptop emulator, one step after another | P1 | M | blocked:owner-machine | — | tooling |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
+| WQ-080 | Run Log Preallocation | Stop Run-log file growth from stalling the loop past the 32 MiB preallocation | P1 | M | queued | — | firmware |
+| WQ-073 | Look-Ahead Fallback Unlatch | Clear the FFL-18 look-ahead latch after a sustained 22-byte fall-back | P1 | M | queued | — | firmware |
+| WQ-081 | Emulator Node Clock | Give the live-EMS nodes a fine clock and record emulator process stalls | P1 | S | queued | — | tooling |
+| WQ-082 | Bench Plan Validity | Make bench plans run each step on the intended drive law and score timing correctly | P1 | M | queued | — | tooling |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
 | WQ-009 | Share Noise Bench Capture | Capture the 1 kHz share-noise BLG that settles the open noise questions | P2 | M | blocked:owner-machine | — | bench |
 | WQ-010 | Share Noise Firmware Actions | Implement the fw v37 noise-review firmware actions F1, F3, F4 and F7 | P2 | L | queued | WQ-009 | firmware |
@@ -55,7 +59,6 @@ updated: 2026-12-01
 | WQ-014 | Regen Node Diagnostics | Run the V_rgn node lab plan to locate the 0.85x sink | P2 | S | blocked:owner-machine | — | bench |
 | WQ-015 | Droop Block Measurement | Measure the AD5443/OPA197 droop block with a DMM | P2 | S | blocked:owner-machine | — | bench |
 | WQ-045 | HIL Purge Scenarios | Add HIL scenarios that cover purge behaviour combinations | P2 | M | queued | WQ-044 | hil |
-| WQ-073 | Look-Ahead Fallback Unlatch | Clear the FFL-18 look-ahead latch after a sustained 22-byte fall-back | P2 | M | queued | — | firmware |
 | WQ-016 | Survivor Blanking Onset | Measure RT1987 conduction onset against the 30 ms survivor blanking | P3 | S | blocked:owner-machine | — | bench |
 | WQ-017 | Share Cut Latency Bench | Measure the share-staircase FC cut latency from a bench log | P3 | S | blocked:owner-machine | — | bench |
 | WQ-018 | Asymmetry Share Sweep | Run the open-loop share sweep above 0.60 A and re-test the +8.1 % residual | P3 | M | blocked:owner-machine | — | bench |
@@ -245,7 +248,7 @@ PENDING FLASH.
 ### WQ-049 Loop Period Measurement — Measure the loop and drive-tick periods on fw v39 from BLG v10 logs
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** S · **Track:** bench · **Env:** bench, hil-rig
-- **Added:** 2026-11-25 by orchestration session (thesis hand-off intake, D-127 Feedforward Handoff Go-Ahead; thesis FW-0) · **Updated:** 2026-11-25 by orchestration session (D-129 Loop Measurement On Fw39: the measurement runs on fw v39 from the WQ-055 Loop Period Tracking BLG fields; the State-98 readout is dropped; title changed from "Measure the loop and drive-tick periods on bench and HIL builds") · **Updated:** 2026-11-25 by orchestration session (D-132 Exact Tick In Fw39: verifies the fw v39 tick; depends on WQ-050; Q-25 Tick Verification Build open) · **Updated:** 2026-11-30 by orchestration session (WQ-050 Exact Drive Tick archived: the drive tick is a deadline grid in the main loop (`deadlineDue()`, no timer interrupt); expect a mean drive-tick period of exactly 2000 us with individual intervals of one or two loop passes (1136 / 2272 us at the measured loop); this item carries WQ-050's owner-verifiable line) · **Updated:** 2026-12-01 by orchestration session (Ricky asked to measure whether the about 880 Hz share-loop rate changes with and without SD logging: add, per bench run, the share-loop rate (`powerBalance()` executions per second) with logging on (BLG record intervals) and with logging off (the WQ-074 Share Loop Rate Counter print); depends on WQ-074)
+- **Added:** 2026-11-25 by orchestration session (thesis hand-off intake, D-127 Feedforward Handoff Go-Ahead; thesis FW-0) · **Updated:** 2026-11-25 by orchestration session (D-129 Loop Measurement On Fw39: the measurement runs on fw v39 from the WQ-055 Loop Period Tracking BLG fields; the State-98 readout is dropped; title changed from "Measure the loop and drive-tick periods on bench and HIL builds") · **Updated:** 2026-11-25 by orchestration session (D-132 Exact Tick In Fw39: verifies the fw v39 tick; depends on WQ-050; Q-25 Tick Verification Build open) · **Updated:** 2026-11-30 by orchestration session (WQ-050 Exact Drive Tick archived: the drive tick is a deadline grid in the main loop (`deadlineDue()`, no timer interrupt); expect a mean drive-tick period of exactly 2000 us with individual intervals of one or two loop passes (1136 / 2272 us at the measured loop); this item carries WQ-050's owner-verifiable line) · **Updated:** 2026-12-01 by orchestration session (Ricky asked to measure whether the about 880 Hz share-loop rate changes with and without SD logging: add, per bench run, the share-loop rate (`powerBalance()` executions per second) with logging on (BLG record intervals) and with logging off (the WQ-074 Share Loop Rate Counter print); depends on WQ-074) · **Updated:** 2026-12-01 by fw39-bench plan analysis session (bench half measured on plan `logs/plan_fw39-bench_20261201_203437` (RL0230-RL0241, `#` lines of steps 01-06); agent half written: `docs/loop_period_measurement.md`. Mean drive tick 1999.93-1999.99 us = 2000 us as implemented; loop 565-600 us (not 1136 us: that is the Run-log record spacing, one record per two passes); intervals 3-4 passes (~1774 / ~2341 us); share loop 845-850 Hz in Run (every second pass, 0 Hz in Idle); SD logging -0.2 to -0.3 % on loop and share, drive unchanged; Run logs over 228 s stall the loop 4-43 ms (WQ-080 Run Log Preallocation); share-loop sample-time mismatch is Q-32 Share Loop Sample Time. The BLGs are committed in the plan folder. Still open: the HIL build measurement, and the stale "one or two passes" wording in this item and WQ-050's record)
 - **Depends on:** — (WQ-074 archived: press `#` in Idle and in Run for the logging-off rates) · **Blocks:** —
 
 **Context.** The thesis hand-off plan (`C:\Life Ops\School\Thesis\Thesis\modeling\docs\FIRMWARE_HANDOFF_PLAN.md`
@@ -467,7 +470,7 @@ cost-to-go `.mat` tables, but no `package.xml` or `setup.py` (checked 2026-11-23
 ### WQ-013 Pi Bridge And SDP — Request the Pi bridge battery-model, SAFE-fallback and SDP regen-demand changes
 
 - **Status:** blocked:owner-machine · **Priority:** P2 · **Size:** M · **Track:** pi · **Env:** pi
-- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0l-4 and 0k-4) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 1/1: D-126)
+- **Added:** 2026-11-23 by legacy-queue migration (from legacy WORK_QUEUE 0l-4 and 0k-4) · **Updated:** 2026-11-24 by orchestration session (owner-review intake, Review 1/1: D-126) · **Updated:** 2026-12-01 by fw39-bench plan analysis session (added the drive-cycle node early-return fix and the measured pack resistance)
 - **Depends on:** WQ-012 · **Blocks:** —
 
 **Context.** This item collects the Pi-side actions of two reviews. From `docs/reviews/noise_fw37_2026-11-05/README.md`
@@ -483,6 +486,13 @@ PhD student (D-102 Pi Files Reference-Only). The stale-link fault-word overwrite
 **Scope.**
 - Write a dated `.md` change request for the student against the deployed package committed by WQ-012 Deployed Pi
   Package, naming each parameter, the friction term and the fallback timer with file and symbol.
+- Include the drive-cycle node fix: `_get_current()` returns 2-tuples at `t <= 0` and `t >= times[-1]`
+  (`tools/pi_ros_nodes/drive_cycle_node_newbuild.py:146`, `:148`, byte copy of the Pi file) while `_publish()` unpacks
+  three values (`:225`). It raises `ValueError` whenever `elapsed` is exactly 0.0, which the loop-mode wrap sets
+  (`:215`) and a coarse clock hits on the first tick after the start delay (fw39-bench attempt 11a, 2026-12-01). Return
+  `0.0, 0.0, 0.0` in both branches.
+- State the measured pack sag beside the `pack_r_int_ohm` request: 0.081-0.083 ohm effective at 2.7-3.0 A on the
+  fw39-bench live steps (bus side, includes wiring and the boost; `logs/plan_fw39-bench_20261201_203437/PLAN_FINDINGS.md` section 1.6).
 - Include the stale-link fault-word fix of `docs/pi_bridge_change_request_20260901.md` section 3.4, re-stated against
   `teensy_bridge_node_2026-10-31A.py:624-630` (OR `FAULT_COMMS_STALE` into `fault_flags`; D-126 Pi Fault-Word Re-Issue).
 - Owner: hand the request to the student; after deployment, record a bag with a stopped telemetry stream.
@@ -1000,8 +1010,8 @@ outputs are committed; the cause is stated with the commit that introduced it.
 
 ### WQ-073 Look-Ahead Fallback Unlatch — Clear the FFL-18 look-ahead latch after a sustained 22-byte fall-back
 
-- **Status:** queued · **Priority:** P2 · **Size:** M · **Track:** firmware · **Env:** any
-- **Added:** 2026-12-01 by orchestration session (D-146 Look-Ahead Fallback Latch, answering Q-31)
+- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
+- **Added:** 2026-12-01 by orchestration session (D-146 Look-Ahead Fallback Latch, answering Q-31) · **Updated:** 2026-12-01 by fw39-bench plan analysis session (P2 -> P1: the latch is not a rare mid-run case on the bench; it survives Idle, so every 22-byte step after a 33-byte step of the same boot ran the hold rule; bench evidence and an Idle test case added)
 - **Depends on:** — (WQ-071 archived) · **Blocks:** —
 
 **Context.** In fw v39 a Pi link that has sent one valid 33-byte look-ahead packet keeps FFL-18 selected
@@ -1011,6 +1021,16 @@ rule (comment block near 14541): on a ramp a_ref alternates between about a_max 
 swing of up to about 9 A. On the HIL rig the same mechanism railed the motor at 12 A at each frame edge and latched OC_FC
 on `ems-y-b30-v3` (`HIL Results/hil_report_20261130_225210`; WQ-062 Fw39 HIL Campaign, WQ-071 HIL Warm Reset Look-Ahead).
 D-146 Look-Ahead Fallback Latch rules how the vehicle firmware leaves that state.
+
+Bench evidence (fw39-bench plan, 2026-12-01, `logs/plan_fw39-bench_20261201_203437/PLAN_FINDINGS.md` sections 1.2, 1.4, 1.5): the latch was set by the
+first 33-byte step (RL0231 `ff_bits` 22 -> 30 -> 31) and stayed set through every 20 s Idle rest, because
+`checkPiWatchdog()` returns early outside States 2/3 (`teensy_controller.ino:8785`). Every later 22-byte step logged
+`ff_bits` 31 and ran the hold rule: the in-build A/B control (RL0233), the 22-byte step (RL0236) and all three live EMS
+runs (RL0239-RL0241). On 0.5-0.7 m/s^2 ramps the motor command swung between +12 A and -7.1 A at 50 Hz and the speed
+fell by up to 0.31 m/s while the setpoint rose (RL0233, 2.2 -> 2.7 m/s ramp: 2.196 -> 1.881 m/s); the live FTP-75 runs
+show the same at 20 Hz (845 episodes at +12 A, acceleration RMS speed error 0.43 m/s against 0.017 m/s with
+look-ahead). The operator saw the vibration on these runs. D-146's 3-packet clear also clears the latch in Idle, because
+the bench sends 22-byte frames there.
 
 **Scope.**
 - Count consecutive 22-byte packets that each start a new setpoint frame (the frame rule of `processPiCommandPacket()`)
@@ -1025,7 +1045,9 @@ D-146 Look-Ahead Fallback Latch rules how the vehicle firmware leaves that state
 - Host tests: (1) a 33-byte ramp, then three frame-starting 22-byte packets, gives `driveFfLa_laSeen` false, a_ref 0 on
   every following drive tick, no command step above the fw v38 law's own response, and the fw v38 law after the next zero
   cutoff; (2) a D-551 mixed stream never clears the latch; (3) a 33-byte packet after the clear re-enables FFL-18 at the
-  next reset; (4) two frame-starting 22-byte packets followed by a 33-byte packet keep the latch.
+  next reset; (4) two frame-starting 22-byte packets followed by a 33-byte packet keep the latch; (5) a 33-byte run,
+  then Idle with a 22-byte stream, then a Run request on 22-byte packets, runs the fw v38 law from Run entry
+  (`ff_path_ffl18` 0).
 - Revision block in the ledger row of the build that carries it (`docs/firmware-versions.md`) and the `.ino` changelog;
   do not change `FW_VERSION` unless the orchestrator says so.
 - Out of scope: the HIL warm reset (WQ-071 HIL Warm Reset Look-Ahead); the Pi bridge; the telemetry and command
@@ -1033,7 +1055,8 @@ D-146 Look-Ahead Fallback Latch rules how the vehicle firmware leaves that state
 
 **Acceptance.** All four firmware targets pass with the new tests; Teensy 4.1 compiles with 0 warnings in both
 configurations; the 22-byte-only and 33-byte-only streams of the existing tests are bit-identical. Owner-verifiable: a HIL
-leg that drops to 22-byte packets mid-ramp (a new `lookahead-fallback` variant) shows no OC fault and no a_ref swing.
+leg that drops to 22-byte packets mid-ramp (a new `lookahead-fallback` variant) shows no OC fault and no a_ref swing; a
+bench plan with a 22-byte step after a 33-byte step on one boot logs `ff_bits` without bit0 on the 22-byte step.
 
 **Verification.** Test counts, compile sizes; the HIL leg's `ff_bits` and motor-current trace.
 
@@ -1115,7 +1138,7 @@ g++, and has Python of an unknown version.
 ### WQ-077 Laptop Live EMS — Run the Pi's EMS and ROS 2 nodes live on the bench laptop
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** L · **Track:** tooling · **Env:** any (build), owner-machine (laptop validation)
-- **Added:** 2026-12-01 by orchestration session (Ricky, side chat 2026-12-01: "We should set up capability to allow my laptop to emulate the Pi as exactly as possible ... take into account my workflow on the laptop, how I will set it up and trigger actions. Make it as easy as possible for me"; then "Let's build the fixed profiles first so I can start testing, and then once I have the executables start developing the live EMS and ROS 2 functionality immediately. The laptop has Python, but I'm not sure what version." B starts as soon as WQ-076's executable is archived, without a separate go-ahead.) · **Updated:** 2026-12-01 by orchestration session (agent-verifiable half landed: eb2be7f, review fixes 68c7b90, release 38377b9, merged in 9e01cf6; D-148 Laptop Live EMS Route (Claude proposed): the Pi's own node files run unmodified under tools/pi_emulator/rosshim.py behind the WQ-076 sender and stop path; independent Opus review, all findings fixed (hung bridge or EMS now stops the run with SAFE within 0.3-0.6 s); tests 75 (miniforge), 72 + 3 skipped (.venv_hil), Python 3.8 23 + 3 skipped, stdlib 2942; release `tools/pi_emulator/release/PiEmulator_1.1.0.zip` (49.9 MB, includes live:sdp), self-test PASS. Owner still runs: one bench Run under live:simple (or sweep / sdp), stopped cleanly, with its run folder (rosbag, ros_nodes.log, sidecar.json) and RLnnnn.BLG correlated by `PiEmulator.exe correlate --card <card>`)
+- **Added:** 2026-12-01 by orchestration session (Ricky, side chat 2026-12-01: "We should set up capability to allow my laptop to emulate the Pi as exactly as possible ... take into account my workflow on the laptop, how I will set it up and trigger actions. Make it as easy as possible for me"; then "Let's build the fixed profiles first so I can start testing, and then once I have the executables start developing the live EMS and ROS 2 functionality immediately. The laptop has Python, but I'm not sure what version." B starts as soon as WQ-076's executable is archived, without a separate go-ahead.) · **Updated:** 2026-12-01 by orchestration session (agent-verifiable half landed: eb2be7f, review fixes 68c7b90, release 38377b9, merged in 9e01cf6; D-148 Laptop Live EMS Route (Claude proposed): the Pi's own node files run unmodified under tools/pi_emulator/rosshim.py behind the WQ-076 sender and stop path; independent Opus review, all findings fixed (hung bridge or EMS now stops the run with SAFE within 0.3-0.6 s); tests 75 (miniforge), 72 + 3 skipped (.venv_hil), Python 3.8 23 + 3 skipped, stdlib 2942; release `tools/pi_emulator/release/PiEmulator_1.1.0.zip` (49.9 MB, includes live:sdp), self-test PASS. Owner still runs: one bench Run under live:simple (or sweep / sdp), stopped cleanly, with its run folder (rosbag, ros_nodes.log, sidecar.json) and RLnnnn.BLG correlated by `PiEmulator.exe correlate --card <card>`) · **Updated:** 2026-12-01 by fw39-bench plan analysis session (owner-verifiable run done in plan `fw39-bench` steps 11-13: live simple, sweep and SDP each ran, stopped cleanly 2->3->1 with no fault, BLG and bag correlated by `start_millis` (bench RL headers carry no run tag); `logs/plan_fw39-bench_20261201_203437/PLAN_FINDINGS.md` section 1.5. The first simple attempt died on the drive-cycle node's 2-tuple return (WQ-013, WQ-081 Emulator Node Clock). The live runs ran the FFL-18 hold rule, not the fw v38 law (WQ-073); at SoC ~0.78 the 0.16 share clamp made simple and SDP the same experiment)
 - **Depends on:** WQ-076 · **Blocks:** —
 
 **Context.** WQ-076 Laptop Pi Emulator replaces the Pi's wire behaviour with fixed profiles. The deployed Pi also runs ROS 2
@@ -1146,7 +1169,7 @@ so bench sessions exercise the real EMS loop without the Pi.
 ### WQ-064 Feedforward Bench Verification — Flash fw v39 and run the FF section 6.6 bench checks
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** bench · **Env:** bench
-- **Added:** 2026-11-30 by orchestration session (round-20261130-2, WQ-008 Drive Feedforward Firmware follow-up) · **Updated:** 2026-11-30 by orchestration session (depends on WQ-068 Feedforward Measurement Logging, D-145)
+- **Added:** 2026-11-30 by orchestration session (round-20261130-2, WQ-008 Drive Feedforward Firmware follow-up) · **Updated:** 2026-11-30 by orchestration session (depends on WQ-068 Feedforward Measurement Logging, D-145) · **Updated:** 2026-12-01 by fw39-bench plan analysis session (first bench run, plan `fw39-bench`, `logs/plan_fw39-bench_20261201_203437/PLAN_FINDINGS.md` sections 1.2-1.4. Passed: D-623 on the ripple, exact-tick and la-fallback steps (max 0.42 frame, 0 hold ticks); 8 hold ticks for 1365 lost frames on drop_every 10 (model 14 for 1364); launch pulses 28.0-28.8 mA (model 27.0 / 25.4). Failed or not testable: the D-623 phase bound on both FTP-75 replays only after Run-log loop stalls (max 1.04 frame; WQ-080 Run Log Preallocation, Q-33 Bench Phase Criterion Scope); the ramp error -6.8 mm/s (yardstick, Q-33); the step-29 fall-back law and the in-build A/B, because the look-ahead latch survived Idle and the 22-byte steps ran the hold rule (WQ-073, WQ-082 Bench Plan Validity); every FF-off comparison (plan `fw39-ffoff` not run). Still to run: `fw39-ffoff`; the 22-byte steps on a fresh boot or after WQ-073; the FTP-75 replays after WQ-080)
 - **Depends on:** — (WQ-068 archived) · **Blocks:** —
 
 **Context.** WQ-008 Drive Feedforward Firmware shipped FFL-18 as fw v39 (PENDING FLASH); its owner-verifiable half moves
@@ -1178,7 +1201,7 @@ hold; the ripple and ramp criteria of section 6.6 are recorded against the FF-of
 ### WQ-079 Bench Test Plans — Run a whole bench test plan from the laptop emulator, one step after another
 
 - **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** tooling · **Env:** any
-- **Added:** 2026-12-01 by orchestration session (Ricky: "include in my laptop Pi emulator interface a way to run an entire test plan sequentially, collecting rosbags and SD cards for each component of the plan. Determine what the set of tests should be, and then add it as queue-able from my laptop interface") · **Updated:** 2026-12-01 by orchestration session (agent-verifiable half landed: d8bb749, review fixes 0e8fde1, merged in ff1aab2; independent Opus review, no HIGH, M1/M2 and L1-L8 fixed (a step refuses without the USB console; `--force` overrides only the build check; a step whose Run log did not open or an Idle-rates step without two `#` lines ends stopped); tests miniforge 91 passed + 2 skipped, .venv_hil 70 + 5 skipped and plan 18, Python 3.8 plan 18 and self-test PASS; release `tools/pi_emulator/release/PiEmulator_1.2.0.zip` (52.4 MB, live:sdp and the plans bundled), exe self-test PASS. Owner still runs: `fw39-bench` from the `[T]` menu on the bench laptop, then `PiEmulator.exe plan-collect --card <card>`, and confirms each RLnnnn.BLG lands in its step folder (next to the rosbag for steps 11-13))
+- **Added:** 2026-12-01 by orchestration session (Ricky: "include in my laptop Pi emulator interface a way to run an entire test plan sequentially, collecting rosbags and SD cards for each component of the plan. Determine what the set of tests should be, and then add it as queue-able from my laptop interface") · **Updated:** 2026-12-01 by orchestration session (agent-verifiable half landed: d8bb749, review fixes 0e8fde1, merged in ff1aab2; independent Opus review, no HIGH, M1/M2 and L1-L8 fixed (a step refuses without the USB console; `--force` overrides only the build check; a step whose Run log did not open or an Idle-rates step without two `#` lines ends stopped); tests miniforge 91 passed + 2 skipped, .venv_hil 70 + 5 skipped and plan 18, Python 3.8 plan 18 and self-test PASS; release `tools/pi_emulator/release/PiEmulator_1.2.0.zip` (52.4 MB, live:sdp and the plans bundled), exe self-test PASS. Owner still runs: `fw39-bench` from the `[T]` menu on the bench laptop, then `PiEmulator.exe plan-collect --card <card>`, and confirms each RLnnnn.BLG lands in its step folder (next to the rosbag for steps 11-13)) · **Updated:** 2026-12-01 by fw39-bench plan analysis session (owner-verifiable run done: `logs/plan_fw39-bench_20261201_203437`, 13 steps complete, each RLnnnn.BLG in its step folder and next to its rosbag on steps 11-13, records and dropped counts match the USB close lines; the aborted first attempt's RL0238 stays on the card by design. Analysis skill `pi-emulator-plan-analysis`. Follow-ups: WQ-082 Bench Plan Validity, WQ-081 Emulator Node Clock)
 - **Depends on:** — (WQ-076 and WQ-077 agent halves are merged) · **Blocks:** —
 
 **Context.** The laptop Pi emulator (`tools/pi_emulator/`, WQ-076 Laptop Pi Emulator, WQ-077 Laptop Live EMS, D-148
@@ -1280,11 +1303,152 @@ output, and the loopback `plan.json` in the completion entry.
 
 ---
 
+### WQ-080 Run Log Preallocation — Stop Run-log file growth from stalling the loop past the 32 MiB preallocation
+
+- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any (build and tests), bench (verification)
+- **Added:** 2026-12-01 by fw39-bench plan analysis session
+- **Depends on:** — · **Blocks:** —
+
+**Context.** On the fw39-bench plan of 2026-12-01 (`logs/plan_fw39-bench_20261201_203437/PLAN_FINDINGS.md` sections
+1.1 and 1.3; `docs/loop_period_measurement.md` section 3.4) every Run log longer than 228 s shows single loop passes of
+4-43 ms: RL0234 at 228.48 s (4.4 ms), 257.13 s (21.4 ms), 285.99 s (12.0 ms), 314.86 s (9.1 ms), 343.38 s (15.8 ms);
+RL0239 up to 42.1 ms. They start at the file offset of `LOG_PREALLOC_BYTES` (32 MiB,
+`teensy_controller/teensy_controller.ino:6517`) and recur at every further 4 MiB, at the same offsets in RL0234 and
+RL0235. The Run log writes 172 B per record at ~854 records/s (one record every second loop pass), so the
+preallocation lasts 228 s; the comment at `:6517` assumes one record per 1136 us and gives ~3.7 min. Each stall blocks
+`detectFaults()`, drops ~10 drive ticks (the deadline grid re-anchors) and drives the FFL-18 phase error to 1.04 frame,
+which alone fails the D-623 bound on the FTP-75 replays (WQ-064). A logged FTP-75 run (343-346 s) needs about 51 MB.
+The open path already preallocates (`logFile.preAllocate(LOG_PREALLOC_BYTES)`, `:7291`) and truncates on close
+(`:7371`).
+
+**Scope.**
+- Size the preallocation so that the longest planned Run log (FTP-75 plus lead-in and finish, about 350 s; state the
+  figure used) never extends the file: for example 64 MiB (about 7.6 min at 172 B x 854/s). Measure or bound the
+  extra open time (the Idle open is 32-79 ms today with 32 MiB; `TODO(measure)` at `:7287`) and keep it in Idle.
+- Decide what happens when a Run log still reaches the end of its preallocation (a Run longer than the bound):
+  stop logging with a recorded close reason, or keep extending; choose the option that never stalls the loop in
+  State 2, and record the choice in a `Claude (proposed)` D- row (number from `scripts/wq.py next`).
+- Correct the record-rate comments (`:6517` and the block near `:4176`): the loop runs at 565-600 us per pass and the
+  Run log samples every second pass (`docs/loop_period_measurement.md` section 3.2).
+- Apply the same rule to the State-98 bench logs that share the open path, or state why they need none.
+- Host tests with the SD mock: a log that reaches the preallocation end takes the chosen path, and no write call in
+  State 2 extends the file.
+- Revision block in the ledger row of the build that carries it (`docs/firmware-versions.md`) and the `.ino`
+  changelog; do not change `FW_VERSION` unless the orchestrator says so.
+- Out of scope: the BLG layout (unchanged); the logging rate; WQ-073 Look-Ahead Fallback Unlatch.
+
+**Acceptance.**
+- Agent-verifiable: all four firmware targets pass with the new tests; Teensy 4.1 compiles with 0 warnings in the bench
+  and HIL configurations; the comments state the measured record rate.
+- Owner-verifiable: a bench Run log of an FTP-75 replay (about 345 s) shows `loop_period_max_us` below 1 ms after the
+  first second of Run and a mean drive tick of 2000 us +- 0.05 us.
+
+**Verification.** Test counts, compile sizes; the bench log's `loop_period_max_us` maximum in Run and its drive-tick
+mean (`tools/benchlog_analysis/scout_batch.py`, then the `pi-emulator-plan-analysis` skill).
+
+---
+
+### WQ-081 Emulator Node Clock — Give the live-EMS nodes a fine clock and record emulator process stalls
+
+- **Status:** queued · **Priority:** P1 · **Size:** S · **Track:** tooling · **Env:** any (build), owner-machine (laptop check)
+- **Added:** 2026-12-01 by fw39-bench plan analysis session
+- **Depends on:** — · **Blocks:** —
+
+**Context.** In the fw39-bench plan (`logs/plan_fw39-bench_20261201_203437/PLAN_FINDINGS.md` section 1.5) the first
+live-simple attempt stopped at cycle time 0: `drive_cycle_node_newbuild.py` raised "not enough values to unpack
+(expected 3, got 2)", because `_get_current()` returns 2-tuples at `t <= 0`
+(`tools/pi_ros_nodes/drive_cycle_node_newbuild.py:146`) and `_publish()` unpacks three (`:225`). `elapsed` is exactly
+0.0 only when `time.monotonic()` lands on `_start_t` (`:95`, `:198`). The 1.2.0 exe runs Python 3.12.13 (sidecar), and
+the CPython changelog gives Windows `time.monotonic()` a 15.625 ms resolution before 3.13 (not verified on the laptop),
+so a 50 ms node timer hits 0.0 on roughly 30 % of runs. The same clock gives 2.4-2.8 % of bridge samples dt = 0, which
+the SoC EKF skips (`teensy_bridge_node_2026-11-03A.py:307`). The node files are byte copies pinned by SHA-256 (D-148
+Laptop Live EMS Route; D-102 Pi Files Reference-Only), so the Pi-side fix is a change request (WQ-013 Pi Bridge And
+SDP) and the emulator must not edit them. Separately, the SDP step showed a whole-process stall (send gaps 86.5 then
+219.8 ms, telemetry receive gap 307 ms, every bag topic silent 211.7 ms), 80 ms short of the 300 ms SAFE, and the run
+folder holds nothing that attributes it.
+
+**Scope.**
+- First record `time.get_clock_info("monotonic")` (implementation, resolution) inside the release exe and in the build
+  interpreter, so the 15.6 ms claim is confirmed or refuted; record it in the completion entry.
+- If the resolution is coarser than 1 ms: give the node modules a `time` whose `monotonic()` returns
+  `time.perf_counter()` (in `tools/pi_emulator/rosshim.py`, which already loads the nodes and installs stand-in
+  modules), or build the exe on Python 3.13+ (`tools/pi_emulator/build_exe.ps1`, `docs/LAPTOP_PI_EMULATOR.md` 7.5);
+  choose one and state why. The node files stay byte-identical.
+- Record process stalls in the run folder: a per-thread tick-overrun log (the sender loop, the receive loop, each node
+  timer) with the time and the length of every gap over 30 ms, and the Python GC callbacks (`gc.callbacks`) with their
+  duration, written to a `stalls.csv`.
+- Correct `docs/LAPTOP_PI_EMULATOR.md` 7.4: the telemetry "bursts" note (the plan measured a 21.7 ms median receive
+  spacing; the dt = 0 cases come from the clock), and add that the 0.16 share clamp makes an EMS that asks for
+  battery-only (simple and SDP above SoC ~0.75) indistinguishable on the board.
+- Rebuild the release zip (version 1.2.1) with the existing build recipe.
+- Out of scope: the node files and `references/EMS/` (D-102, D-148); the strict packet verdict and plan order (WQ-082
+  Bench Plan Validity).
+
+**Acceptance.**
+- Agent-verifiable: a test that drives the drive-cycle node through its start delay with a clock that lands exactly on
+  `_start_t` no longer raises (with the chosen fix); the node SHA-256 values in `tools/pi_ros_nodes/SOURCES.json` are
+  unchanged; the emulator and live test suites pass in `.venv_hil` and miniforge; `self-test` passes; a loopback live
+  run writes `stalls.csv`.
+- Owner-verifiable: three consecutive live-simple starts on the bench laptop run past cycle time 0.
+
+**Verification.** Test counts verbatim, the clock-info record, the release zip name and size.
+
+---
+
+### WQ-082 Bench Plan Validity — Make bench plans run each step on the intended drive law and score timing correctly
+
+- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** tooling · **Env:** any (build), owner-machine (laptop check)
+- **Added:** 2026-12-01 by fw39-bench plan analysis session
+- **Depends on:** — · **Blocks:** —
+
+**Context.** The fw39-bench plan (`logs/plan_fw39-bench_20261201_203437/PLAN_SUMMARY.md`) produced two kinds of
+misleading results. (1) The look-ahead latch set by the first 33-byte step survived Idle, so every later 22-byte step
+(`ripple-fb`, `step-22`, the three live steps) ran FFL-18 under the hold rule instead of the fw v38 law the plan
+intended; the plan order in `tools/pi_emulator/data/test_plans.json` (33-byte steps first) guarantees this until WQ-073
+Look-Ahead Fallback Unlatch is flashed. (2) The emulator's `packet_rate_verdict` reads FAIL on 11 of 11 non-fault steps:
+it applies FF 7.3.3 step 6 (every spacing 20 +- 0.2 ms) to laptop send times (`tools/pi_emulator/runner.py:345-348`).
+The analysis (`PLAN_FINDINGS.md` section 1.6) shows the sender is deadline-locked (grid deviation p50 0.000, p99
+0.08-0.17 ms, late sends followed by early ones, mean 20.000 ms); that the Teensy cannot meet the band either (loop-pass
+quantisation puts 19-22 % of arrival spacings outside +-0.2 ms); and that thesis D-623 replaced the spacing bound by the
+phase criterion. Real process stalls (gaps over 30 ms with no counter break) occurred only on steps 07, 11, 12 and 13.
+
+**Scope.**
+- Plan order: reorder `fw39-bench` so that every step meant to run the fw v38 law (`ripple-fb`, `step-22`, the live
+  steps) runs before the first 33-byte step, or insert an operator power-cycle step before them; add a plan-level flag
+  that says whether a step needs the latch clear, and print a warning in the `[T]` menu and `plan run` while the
+  firmware has no WQ-073 unlatch (state the rule used to tell, for example the `[BUILD]` line or `FW_VERSION`). Keep
+  both orders available once WQ-073 lands.
+- Replace the strict verdict with a rule on the send grid, with these thresholds as defaults (proposed from the
+  fw39-bench data; the owner confirms): counter, length and frame continuity unchanged; slots lost to stalls (gaps over
+  30 ms, `round(gap/20) - 1` each) at most 0.1 % of slots; send grid deviation p99 at most 0.5 ms; frames more than
+  2 ms off grid at most 0.5 %; no single gap over 100 ms. Report PASS / WARN / FAIL with the numbers; keep the spacing
+  percentiles as report-only values. On this plan the rule gives PASS on 01-06, 09, 11a, WARN on 07, 11, 12 and FAIL
+  on 13.
+- Record in `summary.txt` per step that the Teensy-side check (D-623 phase error, hold ticks) is post-hoc and is scored
+  by the `pi-emulator-plan-analysis` skill.
+- Out of scope: the firmware latch (WQ-073); the node clock and stall logging (WQ-081 Emulator Node Clock).
+
+**Acceptance.**
+- Agent-verifiable: plan tests cover the new order or power-cycle step and the warning; verdict tests reproduce the
+  classification above from the fw39-bench `commands.csv` files (read in place or copied into a test fixture); the
+  emulator suites pass in `.venv_hil` and miniforge; `self-test` passes.
+- Owner-verifiable: the owner accepts or changes the verdict thresholds; a `fw39-bench` run on the bench logs
+  `ff_bits` without bit0 on every step meant for the fw v38 law (the `ff_bits` column of
+  `tools/pi_emulator_analysis/scout_plan.py`).
+
+**Verification.** Test counts verbatim; the verdict table on the fw39-bench folder; the scout `ff_bits` column of the
+next plan run.
+
+---
+
 ## Parking lot
 
 Ideas noted but not yet turned into items (an exploratory session may
 promote one with `work-queue-add`):
 
+- **First Run VESC Boot** (2026-12-01, from the fw39-bench plan): on the plan's first Run (step 03, RL0231) MOT_PWR closed at Run entry (`switch_state` 35 -> 39) and the motor sat on the +12 A command for ~5 s with v_act 0 and bus currents ~0, then launched to +12 % overshoot; likely VESC boot latency after a cold MOT_PWR close (unconfirmed). Consider holding the current command at 0 until the VESC draws current, or priming the VESC before the first measured Run.
+- **Ramp Corner Drop Doublet** (2026-12-01, from the fw39-bench plan): a dropped look-ahead frame at a ramp corner gives a one-tick -5.13 / +3.70 A doublet (RL0237 6.01 s; HIL `hil_report_20261201_000356` 4.81 A at 6.0032 s, outside the scored 3.5-6.0 s `la_faulted_ramp_smooth` window). Extend the HIL window past the corner and judge it against D-621.
+- **Sweep Clip Flicker** (2026-12-01, from the fw39-bench plan): at 1.0 m/s (I_tot ~0.30 A) the live sweep's `clip_feasible` cut the 0.15-0.85 staircase to 0.39-0.60 sent and the clipped command flickered at 20 Hz on the per-tick I_tot; a sweep needs a higher hold speed or a filtered I_tot for the clip.
 - **Script-Form Skip Handling** (2026-12-01, from WQ-079): the plain-script runner of `tools/test_pi_emulator.py` stops at `pytest.Skipped` when pytest is installed (`.venv_hil`, pytest 9); catch pytest's Skipped too.
 - **Live Look-Ahead Option** (2026-12-01, from WQ-077): optional 33-byte look-ahead frames from the drive-cycle CSV in laptop live-EMS runs, so FFL-18 runs under a live EMS (the deployed bridge sends 22-byte packets only).
 - **Rosbag Analysis README Note** (2026-12-01, from WQ-077): add a line to `tools/rosbag_analysis/README.md` that laptop live-EMS bags live in the emulator run folders.
