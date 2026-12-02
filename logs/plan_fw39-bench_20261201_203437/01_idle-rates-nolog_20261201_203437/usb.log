@@ -1,0 +1,4 @@
+60795.009110 [BUILD] fw=39 BENCH_TEST=1 HIL_SIM=0 USE_ETHERNET=1 USE_DRIVE_FEEDFORWARD=1 FC_CHARGE_ALLOWED=0
+60795.009117 Idle keys: T = State 98 (TEST) | S = 1 Hz sensor stream on/off | L = Run log on/off (RLnnnn.BLG, samples Idle/Run/Finish) | # = loop/share/drive rates since the last # (also in Run) | ? = this list
+60795.039771 rate: dt=250685270us loops=431423 share=0 drive=0 | loop=1720.97Hz share=0.00Hz drive=0.00Hz
+60825.033528 rate: dt=29994117us loops=52533 share=0 drive=0 | loop=1751.44Hz share=0.00Hz drive=0.00Hz

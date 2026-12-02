@@ -1,0 +1,878 @@
+[INFO] [1796187737.056535] [teensy_bridge_node]: H2: Faraday from stack current, N=14 cells (INFERRED), eta 0.9, purge 0.0 ml/min (UNMEASURED)
+[INFO] [1796187737.056671] [teensy_bridge_node]: SOC: EKF, 5.00 Ah, R0 0.05 ohm, 1-state (R only), sigma_v 20 mV
+[INFO] [1796187737.056710] [teensy_bridge_node]: SOC: soc_k_rest/soc_k_load are retained but UNUSED — the EKF derives its gain from the OCV slope and the covariances.
+[WARN] [1796187737.056746] [teensy_bridge_node]: pack_r_int_ohm is still the 0.050 placeholder. At 0.8 A that is 40 mV of IR, against ~23 mV of OCV swing across a run — absolute SOC is not trustworthy until this is measured.
+[INFO] [1796187737.057333] [teensy_bridge_node]: TeensyBridgeNode ready | Teensy=192.168.1.50 | rx=:5000 tx=:5001 | pub=50Hz | packet=v4 (58 bytes)
+[WARN] [1796187737.658545] [teensy_bridge_node]: No EMS command for 609ms -> SAFE mode sent to Teensy
+[WARN] [1796187737.758469] [teensy_bridge_node]: No EMS command for 703ms -> SAFE mode sent to Teensy
+[WARN] [1796187737.858306] [teensy_bridge_node]: No EMS command for 812ms -> SAFE mode sent to Teensy
+[WARN] [1796187737.958384] [teensy_bridge_node]: No EMS command for 906ms -> SAFE mode sent to Teensy
+[WARN] [1796187738.058101] [teensy_bridge_node]: No EMS command for 1000ms -> SAFE mode sent to Teensy
+[WARN] [1796187738.158488] [teensy_bridge_node]: No EMS command for 1109ms -> SAFE mode sent to Teensy
+[WARN] [1796187738.258597] [teensy_bridge_node]: No EMS command for 1203ms -> SAFE mode sent to Teensy
+[WARN] [1796187738.358054] [teensy_bridge_node]: No EMS command for 1297ms -> SAFE mode sent to Teensy
+[WARN] [1796187738.458671] [teensy_bridge_node]: No EMS command for 1406ms -> SAFE mode sent to Teensy
+[WARN] [1796187738.559249] [teensy_bridge_node]: No EMS command for 1500ms -> SAFE mode sent to Teensy
+[WARN] [1796187738.659068] [teensy_bridge_node]: No EMS command for 1609ms -> SAFE mode sent to Teensy
+[WARN] [1796187738.758392] [teensy_bridge_node]: No EMS command for 1703ms -> SAFE mode sent to Teensy
+[WARN] [1796187738.858202] [teensy_bridge_node]: No EMS command for 1812ms -> SAFE mode sent to Teensy
+[WARN] [1796187738.958238] [teensy_bridge_node]: No EMS command for 1906ms -> SAFE mode sent to Teensy
+[WARN] [1796187739.058176] [teensy_bridge_node]: No EMS command for 2000ms -> SAFE mode sent to Teensy
+[WARN] [1796187739.158610] [teensy_bridge_node]: No EMS command for 2109ms -> SAFE mode sent to Teensy
+[WARN] [1796187739.259218] [teensy_bridge_node]: No EMS command for 2203ms -> SAFE mode sent to Teensy
+[WARN] [1796187739.358173] [teensy_bridge_node]: No EMS command for 2312ms -> SAFE mode sent to Teensy
+[WARN] [1796187739.458537] [teensy_bridge_node]: No EMS command for 2406ms -> SAFE mode sent to Teensy
+[WARN] [1796187739.558668] [teensy_bridge_node]: No EMS command for 2500ms -> SAFE mode sent to Teensy
+[WARN] [1796187739.658433] [teensy_bridge_node]: No EMS command for 2609ms -> SAFE mode sent to Teensy
+[WARN] [1796187739.758293] [teensy_bridge_node]: No EMS command for 2703ms -> SAFE mode sent to Teensy
+[WARN] [1796187739.858468] [teensy_bridge_node]: No EMS command for 2812ms -> SAFE mode sent to Teensy
+[WARN] [1796187739.957520] [teensy_bridge_node]: No EMS command for 2906ms -> SAFE mode sent to Teensy
+[INFO] [1796187740.056071] [sweep_ems_node]: SweepEMSNode ready | 20Hz | staircase | 7 steps | share 0.15..0.85 | period 20.0s | speed: constant 1.00 m/s
+[WARN] [1796187740.056093] [sweep_ems_node]: DIAGNOSTIC NODE — ignores SOC entirely. Not an EMS strategy. Watch SOC yourself; this node will happily drain or overcharge.
+[WARN] [1796187740.057752] [teensy_bridge_node]: No EMS command for 3000ms -> SAFE mode sent to Teensy
+[INFO] [1796187740.106487] [sweep_ems_node]: Sweep started — settling 3.0s at share=0.15
+[INFO] [1796187740.106521] [sweep_ems_node]: band hold: I_tot=0.024 A  cmd=0.150 -> 0.500
+[INFO] [1796187740.206875] [sweep_ems_node]: band clip: I_tot=0.338 A  cmd=0.150 -> 0.369
+[INFO] [1796187740.557060] [sweep_ems_node]: band free: I_tot=0.903 A  cmd=0.150 -> 0.150
+[INFO] [1796187740.562628] [sweep_ems_node]: t=   0.5s  cmd=0.150  act=0.170  err=-0.020 | I_fc=0.153 I_bt=0.749 v=0.72 SOC=0.778
+[INFO] [1796187740.706539] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.150 -> 0.408
+[INFO] [1796187741.056678] [sweep_ems_node]: t=   1.0s  cmd=0.408  act=0.368  err=+0.040 | I_fc=0.113 I_bt=0.193 v=1.02 SOC=0.779
+[INFO] [1796187741.557084] [sweep_ems_node]: t=   1.5s  cmd=0.470  act=0.485  err=-0.015 | I_fc=0.129 I_bt=0.137 v=1.02 SOC=0.779
+[INFO] [1796187742.056754] [sweep_ems_node]: t=   2.0s  cmd=0.419  act=0.541  err=-0.121 | I_fc=0.161 I_bt=0.137 v=1.00 SOC=0.779
+[INFO] [1796187742.557015] [sweep_ems_node]: t=   2.5s  cmd=0.398  act=0.410  err=-0.013 | I_fc=0.129 I_bt=0.185 v=1.02 SOC=0.779
+[INFO] [1796187743.006821] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.150 -> 0.431
+[INFO] [1796187743.056879] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.150 -> 0.443
+[INFO] [1796187743.057297] [sweep_ems_node]: t=   3.0s  cmd=0.443  act=0.486  err=-0.043 | I_fc=0.137 I_bt=0.145 v=0.98 SOC=0.779
+[INFO] [1796187743.108120] [sweep_ems_node]: --- sweep cycle 1 ---
+[INFO] [1796187743.558054] [sweep_ems_node]: t=   3.5s  cmd=0.456  act=0.382  err=+0.074 | I_fc=0.105 I_bt=0.169 v=1.00 SOC=0.779
+[INFO] [1796187743.956917] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.150 -> 0.456
+[INFO] [1796187744.056960] [sweep_ems_node]: band clip: I_tot=0.258 A  cmd=0.150 -> 0.485
+[INFO] [1796187744.057453] [sweep_ems_node]: t=   4.0s  cmd=0.485  act=0.500  err=-0.015 | I_fc=0.129 I_bt=0.129 v=0.99 SOC=0.779
+[INFO] [1796187744.406947] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.150 -> 0.378
+[INFO] [1796187744.506862] [sweep_ems_node]: band clip: I_tot=0.314 A  cmd=0.150 -> 0.398
+[INFO] [1796187744.557443] [sweep_ems_node]: t=   4.5s  cmd=0.388  act=0.400  err=-0.012 | I_fc=0.129 I_bt=0.193 v=0.98 SOC=0.779
+[INFO] [1796187744.856785] [sweep_ems_node]: band hold: I_tot=0.218 A  cmd=0.267 -> 0.419
+[INFO] [1796187744.956991] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.267 -> 0.431
+[INFO] [1796187745.058551] [sweep_ems_node]: t=   5.0s  cmd=0.408  act=0.474  err=-0.065 | I_fc=0.145 I_bt=0.161 v=0.99 SOC=0.779
+[INFO] [1796187745.356898] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.267 -> 0.485
+[INFO] [1796187745.406538] [sweep_ems_node]: band clip: I_tot=0.258 A  cmd=0.267 -> 0.485
+[INFO] [1796187745.456559] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.267 -> 0.485
+[INFO] [1796187745.507179] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.267 -> 0.408
+[INFO] [1796187745.556993] [sweep_ems_node]: t=   5.5s  cmd=0.378  act=0.439  err=-0.061 | I_fc=0.145 I_bt=0.185 v=0.97 SOC=0.779
+[INFO] [1796187745.856671] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.267 -> 0.443
+[INFO] [1796187745.906332] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.267 -> 0.443
+[INFO] [1796187746.056931] [sweep_ems_node]: t=   6.0s  cmd=0.378  act=0.415  err=-0.036 | I_fc=0.137 I_bt=0.193 v=0.99 SOC=0.779
+[INFO] [1796187746.306805] [sweep_ems_node]: band hold: I_tot=0.193 A  cmd=0.267 -> 0.470
+[INFO] [1796187746.357008] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.267 -> 0.470
+[INFO] [1796187746.506643] [sweep_ems_node]: band free: I_tot=0.347 A  cmd=0.383 -> 0.383
+[INFO] [1796187746.557635] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.383 -> 0.431
+[INFO] [1796187746.558783] [sweep_ems_node]: t=   6.5s  cmd=0.431  act=0.417  err=+0.014 | I_fc=0.121 I_bt=0.169 v=0.98 SOC=0.779
+[INFO] [1796187746.707057] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.383 -> 0.408
+[INFO] [1796187746.756777] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.383 -> 0.456
+[INFO] [1796187746.907419] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.383 -> 0.470
+[INFO] [1796187746.956600] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.383 -> 0.456
+[INFO] [1796187747.008352] [sweep_ems_node]: band free: I_tot=0.395 A  cmd=0.383 -> 0.383
+[INFO] [1796187747.056687] [sweep_ems_node]: t=   7.0s  cmd=0.383  act=0.455  err=-0.071 | I_fc=0.161 I_bt=0.193 v=0.98 SOC=0.779
+[INFO] [1796187747.106785] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.383 -> 0.388
+[INFO] [1796187747.456775] [sweep_ems_node]: band free: I_tot=0.355 A  cmd=0.383 -> 0.383
+[INFO] [1796187747.506234] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.383 -> 0.388
+[INFO] [1796187747.556980] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.383 -> 0.383
+[INFO] [1796187747.557281] [sweep_ems_node]: t=   7.5s  cmd=0.383  act=0.381  err=+0.002 | I_fc=0.129 I_bt=0.210 v=1.00 SOC=0.779
+[INFO] [1796187747.606773] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.383 -> 0.388
+[INFO] [1796187747.706755] [sweep_ems_node]: band hold: I_tot=0.226 A  cmd=0.383 -> 0.408
+[INFO] [1796187747.757153] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.383 -> 0.470
+[INFO] [1796187747.956615] [sweep_ems_node]: band free: I_tot=0.330 A  cmd=0.383 -> 0.383
+[INFO] [1796187748.056978] [sweep_ems_node]: t=   8.0s  cmd=0.383  act=0.372  err=+0.011 | I_fc=0.129 I_bt=0.218 v=0.99 SOC=0.779
+[INFO] [1796187748.206991] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.500 -> 0.500
+[INFO] [1796187748.256824] [sweep_ems_node]: band free: I_tot=0.258 A  cmd=0.500 -> 0.500
+[INFO] [1796187748.557636] [sweep_ems_node]: t=   8.5s  cmd=0.500  act=0.465  err=+0.035 | I_fc=0.161 I_bt=0.185 v=0.98 SOC=0.779
+[INFO] [1796187749.056996] [sweep_ems_node]: t=   9.0s  cmd=0.500  act=0.513  err=-0.013 | I_fc=0.161 I_bt=0.153 v=1.00 SOC=0.779
+[INFO] [1796187749.208432] [sweep_ems_node]: band hold: I_tot=0.218 A  cmd=0.500 -> 0.500
+[INFO] [1796187749.256487] [sweep_ems_node]: band free: I_tot=0.258 A  cmd=0.500 -> 0.500
+[INFO] [1796187749.557114] [sweep_ems_node]: t=   9.5s  cmd=0.500  act=0.500  err=+0.000 | I_fc=0.161 I_bt=0.161 v=0.99 SOC=0.779
+[INFO] [1796187749.656679] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.500 -> 0.500
+[INFO] [1796187749.757035] [sweep_ems_node]: band free: I_tot=0.274 A  cmd=0.500 -> 0.500
+[INFO] [1796187749.806495] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.617 -> 0.569
+[INFO] [1796187749.956629] [sweep_ems_node]: band free: I_tot=0.411 A  cmd=0.617 -> 0.617
+[INFO] [1796187750.007000] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.617 -> 0.557
+[INFO] [1796187750.059626] [sweep_ems_node]: t=  10.0s  cmd=0.602  act=0.487  err=+0.115 | I_fc=0.153 I_bt=0.161 v=1.01 SOC=0.778
+[INFO] [1796187750.106778] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.617 -> 0.602
+[INFO] [1796187750.156923] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.617 -> 0.544
+[INFO] [1796187750.207082] [sweep_ems_node]: band hold: I_tot=0.218 A  cmd=0.617 -> 0.544
+[INFO] [1796187750.257108] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.617 -> 0.557
+[INFO] [1796187750.556744] [sweep_ems_node]: band free: I_tot=0.387 A  cmd=0.617 -> 0.617
+[INFO] [1796187750.556992] [sweep_ems_node]: t=  10.5s  cmd=0.617  act=0.583  err=+0.033 | I_fc=0.226 I_bt=0.161 v=1.00 SOC=0.778
+[INFO] [1796187750.607255] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.617 -> 0.569
+[INFO] [1796187750.656581] [sweep_ems_node]: band hold: I_tot=0.226 A  cmd=0.617 -> 0.569
+[INFO] [1796187750.707043] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.617 -> 0.581
+[INFO] [1796187750.807428] [sweep_ems_node]: band free: I_tot=0.355 A  cmd=0.617 -> 0.617
+[INFO] [1796187750.856880] [sweep_ems_node]: band clip: I_tot=0.314 A  cmd=0.617 -> 0.602
+[INFO] [1796187751.056792] [sweep_ems_node]: band free: I_tot=0.330 A  cmd=0.617 -> 0.617
+[INFO] [1796187751.057570] [sweep_ems_node]: t=  11.0s  cmd=0.617  act=0.488  err=+0.129 | I_fc=0.161 I_bt=0.169 v=1.03 SOC=0.778
+[INFO] [1796187751.106516] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.617 -> 0.530
+[INFO] [1796187751.357352] [sweep_ems_node]: band free: I_tot=0.330 A  cmd=0.617 -> 0.617
+[INFO] [1796187751.407054] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.617 -> 0.544
+[INFO] [1796187751.557434] [sweep_ems_node]: t=  11.5s  cmd=0.581  act=0.514  err=+0.067 | I_fc=0.153 I_bt=0.145 v=1.02 SOC=0.778
+[INFO] [1796187752.056756] [sweep_ems_node]: t=  12.0s  cmd=0.602  act=0.564  err=+0.038 | I_fc=0.177 I_bt=0.137 v=1.03 SOC=0.778
+[INFO] [1796187752.107233] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.733 -> 0.602
+[INFO] [1796187752.156822] [sweep_ems_node]: band clip: I_tot=0.258 A  cmd=0.733 -> 0.515
+[INFO] [1796187752.406940] [sweep_ems_node]: band free: I_tot=0.492 A  cmd=0.733 -> 0.733
+[INFO] [1796187752.457525] [sweep_ems_node]: band clip: I_tot=0.355 A  cmd=0.733 -> 0.647
+[INFO] [1796187752.556770] [sweep_ems_node]: t=  12.5s  cmd=0.557  act=0.486  err=+0.071 | I_fc=0.137 I_bt=0.145 v=1.02 SOC=0.778
+[INFO] [1796187753.056802] [sweep_ems_node]: t=  13.0s  cmd=0.592  act=0.526  err=+0.065 | I_fc=0.161 I_bt=0.145 v=1.00 SOC=0.778
+[INFO] [1796187753.506472] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.850 -> 0.612
+[INFO] [1796187753.557003] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.850 -> 0.557
+[INFO] [1796187753.558002] [sweep_ems_node]: t=  13.5s  cmd=0.557  act=0.486  err=+0.071 | I_fc=0.137 I_bt=0.145 v=1.02 SOC=0.778
+[INFO] [1796187753.606533] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.850 -> 0.557
+[INFO] [1796187753.656805] [sweep_ems_node]: band clip: I_tot=0.338 A  cmd=0.850 -> 0.631
+[INFO] [1796187754.056639] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.850 -> 0.557
+[INFO] [1796187754.057287] [sweep_ems_node]: t=  14.0s  cmd=0.557  act=0.552  err=+0.005 | I_fc=0.129 I_bt=0.105 v=1.01 SOC=0.778
+[INFO] [1796187754.106545] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.850 -> 0.569
+[INFO] [1796187754.558698] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.850 -> 0.602
+[INFO] [1796187754.560735] [sweep_ems_node]: t=  14.5s  cmd=0.602  act=0.516  err=+0.086 | I_fc=0.129 I_bt=0.121 v=1.02 SOC=0.778
+[INFO] [1796187754.606993] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.850 -> 0.557
+[INFO] [1796187755.006933] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.733 -> 0.602
+[INFO] [1796187755.056731] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.733 -> 0.530
+[INFO] [1796187755.057087] [sweep_ems_node]: t=  15.0s  cmd=0.530  act=0.485  err=+0.045 | I_fc=0.129 I_bt=0.137 v=1.00 SOC=0.778
+[INFO] [1796187755.408685] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.733 -> 0.602
+[INFO] [1796187755.556827] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.733 -> 0.569
+[INFO] [1796187755.557344] [sweep_ems_node]: t=  15.5s  cmd=0.569  act=0.611  err=-0.042 | I_fc=0.177 I_bt=0.113 v=0.99 SOC=0.778
+[INFO] [1796187756.056716] [sweep_ems_node]: t=  16.0s  cmd=0.557  act=0.543  err=+0.014 | I_fc=0.153 I_bt=0.129 v=1.00 SOC=0.778
+[INFO] [1796187756.557003] [sweep_ems_node]: t=  16.5s  cmd=0.569  act=0.500  err=+0.069 | I_fc=0.145 I_bt=0.145 v=0.98 SOC=0.778
+[INFO] [1796187756.607295] [sweep_ems_node]: band free: I_tot=0.363 A  cmd=0.617 -> 0.617
+[INFO] [1796187756.806749] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.617 -> 0.592
+[INFO] [1796187757.006897] [sweep_ems_node]: band free: I_tot=0.330 A  cmd=0.617 -> 0.617
+[INFO] [1796187757.057119] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.617 -> 0.581
+[INFO] [1796187757.057503] [sweep_ems_node]: t=  17.0s  cmd=0.581  act=0.514  err=+0.067 | I_fc=0.153 I_bt=0.145 v=0.99 SOC=0.778
+[INFO] [1796187757.107251] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.617 -> 0.617
+[INFO] [1796187757.256921] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.617 -> 0.592
+[INFO] [1796187757.357080] [sweep_ems_node]: band hold: I_tot=0.201 A  cmd=0.617 -> 0.515
+[INFO] [1796187757.457087] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.617 -> 0.557
+[INFO] [1796187757.557135] [sweep_ems_node]: t=  17.5s  cmd=0.557  act=0.543  err=+0.014 | I_fc=0.153 I_bt=0.129 v=0.99 SOC=0.778
+[INFO] [1796187757.656877] [sweep_ems_node]: band free: I_tot=0.330 A  cmd=0.617 -> 0.617
+[INFO] [1796187757.756825] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.617 -> 0.617
+[INFO] [1796187757.807036] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.617 -> 0.544
+[INFO] [1796187757.906827] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.617 -> 0.569
+[INFO] [1796187757.957023] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.617 -> 0.581
+[INFO] [1796187758.056821] [sweep_ems_node]: t=  18.0s  cmd=0.544  act=0.500  err=+0.044 | I_fc=0.137 I_bt=0.137 v=0.98 SOC=0.778
+[INFO] [1796187758.059960] [teensy_bridge_node]: Comms: rx=1000 dropped=0 age=0ms link=OK
+[INFO] [1796187758.107178] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.500 -> 0.544
+[INFO] [1796187758.156741] [sweep_ems_node]: band free: I_tot=0.322 A  cmd=0.500 -> 0.500
+[INFO] [1796187758.308372] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.500 -> 0.500
+[INFO] [1796187758.456578] [sweep_ems_node]: band free: I_tot=0.355 A  cmd=0.500 -> 0.500
+[INFO] [1796187758.557242] [sweep_ems_node]: t=  18.5s  cmd=0.500  act=0.475  err=+0.025 | I_fc=0.153 I_bt=0.169 v=0.99 SOC=0.778
+[INFO] [1796187758.806988] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.500 -> 0.500
+[INFO] [1796187758.906496] [sweep_ems_node]: band free: I_tot=0.282 A  cmd=0.500 -> 0.500
+[INFO] [1796187759.058593] [sweep_ems_node]: t=  19.0s  cmd=0.500  act=0.535  err=-0.035 | I_fc=0.185 I_bt=0.161 v=0.98 SOC=0.778
+[INFO] [1796187759.558491] [sweep_ems_node]: t=  19.5s  cmd=0.500  act=0.500  err=+0.000 | I_fc=0.145 I_bt=0.145 v=1.00 SOC=0.778
+[INFO] [1796187759.657286] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.500 -> 0.500
+[INFO] [1796187759.706661] [sweep_ems_node]: band free: I_tot=0.298 A  cmd=0.500 -> 0.500
+[INFO] [1796187759.808414] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.383 -> 0.470
+[INFO] [1796187759.906565] [sweep_ems_node]: band free: I_tot=0.363 A  cmd=0.383 -> 0.383
+[INFO] [1796187759.957844] [sweep_ems_node]: band clip: I_tot=0.314 A  cmd=0.383 -> 0.398
+[INFO] [1796187760.057064] [sweep_ems_node]: t=  20.0s  cmd=0.419  act=0.405  err=+0.014 | I_fc=0.121 I_bt=0.177 v=0.99 SOC=0.778
+[INFO] [1796187760.106580] [sweep_ems_node]: band free: I_tot=0.330 A  cmd=0.383 -> 0.383
+[INFO] [1796187760.156527] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.383 -> 0.431
+[INFO] [1796187760.357268] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.383 -> 0.383
+[INFO] [1796187760.406446] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.383 -> 0.431
+[INFO] [1796187760.456644] [sweep_ems_node]: band free: I_tot=0.379 A  cmd=0.383 -> 0.383
+[INFO] [1796187760.560300] [sweep_ems_node]: t=  20.5s  cmd=0.383  act=0.375  err=+0.008 | I_fc=0.145 I_bt=0.242 v=1.00 SOC=0.778
+[INFO] [1796187760.606544] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.383 -> 0.456
+[INFO] [1796187760.656604] [sweep_ems_node]: band free: I_tot=0.330 A  cmd=0.383 -> 0.383
+[INFO] [1796187760.706582] [sweep_ems_node]: band hold: I_tot=0.226 A  cmd=0.383 -> 0.383
+[INFO] [1796187760.757425] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.383 -> 0.388
+[INFO] [1796187760.956964] [sweep_ems_node]: band free: I_tot=0.355 A  cmd=0.383 -> 0.383
+[INFO] [1796187761.007348] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.383 -> 0.456
+[INFO] [1796187761.057133] [sweep_ems_node]: band free: I_tot=0.355 A  cmd=0.383 -> 0.383
+[INFO] [1796187761.057554] [sweep_ems_node]: t=  21.0s  cmd=0.383  act=0.432  err=-0.049 | I_fc=0.153 I_bt=0.201 v=1.01 SOC=0.778
+[INFO] [1796187761.106978] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.383 -> 0.456
+[INFO] [1796187761.256555] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.383 -> 0.456
+[INFO] [1796187761.307238] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.383 -> 0.419
+[INFO] [1796187761.357157] [sweep_ems_node]: band free: I_tot=0.363 A  cmd=0.383 -> 0.383
+[INFO] [1796187761.406744] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.383 -> 0.408
+[INFO] [1796187761.560347] [sweep_ems_node]: t=  21.5s  cmd=0.443  act=0.343  err=+0.100 | I_fc=0.097 I_bt=0.185 v=0.99 SOC=0.778
+[INFO] [1796187761.656697] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.267 -> 0.408
+[INFO] [1796187761.706646] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.267 -> 0.470
+[INFO] [1796187762.057186] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.267 -> 0.361
+[INFO] [1796187762.057517] [sweep_ems_node]: t=  22.0s  cmd=0.361  act=0.414  err=-0.053 | I_fc=0.097 I_bt=0.137 v=1.01 SOC=0.778
+[INFO] [1796187762.107129] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.267 -> 0.470
+[INFO] [1796187762.206735] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.267 -> 0.419
+[INFO] [1796187762.256353] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.267 -> 0.431
+[INFO] [1796187762.556938] [sweep_ems_node]: t=  22.5s  cmd=0.419  act=0.351  err=+0.068 | I_fc=0.105 I_bt=0.193 v=1.02 SOC=0.778
+[INFO] [1796187763.058662] [sweep_ems_node]: t=  23.0s  cmd=0.361  act=0.395  err=-0.035 | I_fc=0.137 I_bt=0.210 v=1.01 SOC=0.778
+[INFO] [1796187763.106391] [sweep_ems_node]: --- sweep cycle 2 ---
+[INFO] [1796187763.557388] [sweep_ems_node]: t=  23.5s  cmd=0.456  act=0.471  err=-0.014 | I_fc=0.129 I_bt=0.145 v=1.02 SOC=0.778
+[INFO] [1796187763.607602] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.150 -> 0.456
+[INFO] [1796187763.657113] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.150 -> 0.470
+[INFO] [1796187764.058008] [sweep_ems_node]: t=  24.0s  cmd=0.408  act=0.474  err=-0.065 | I_fc=0.145 I_bt=0.161 v=1.00 SOC=0.778
+[INFO] [1796187764.558827] [sweep_ems_node]: t=  24.5s  cmd=0.388  act=0.425  err=-0.037 | I_fc=0.137 I_bt=0.185 v=1.01 SOC=0.778
+[INFO] [1796187765.006966] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.267 -> 0.419
+[INFO] [1796187765.057010] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.267 -> 0.456
+[INFO] [1796187765.057393] [sweep_ems_node]: t=  25.0s  cmd=0.456  act=0.441  err=+0.015 | I_fc=0.121 I_bt=0.153 v=1.01 SOC=0.778
+[INFO] [1796187765.456967] [sweep_ems_node]: band hold: I_tot=0.218 A  cmd=0.267 -> 0.485
+[INFO] [1796187765.556830] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.267 -> 0.431
+[INFO] [1796187765.557964] [sweep_ems_node]: t=  25.5s  cmd=0.431  act=0.472  err=-0.041 | I_fc=0.137 I_bt=0.153 v=1.01 SOC=0.778
+[INFO] [1796187766.056647] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.267 -> 0.456
+[INFO] [1796187766.057358] [sweep_ems_node]: t=  26.0s  cmd=0.456  act=0.419  err=+0.037 | I_fc=0.105 I_bt=0.145 v=1.00 SOC=0.778
+[INFO] [1796187766.108580] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.267 -> 0.443
+[INFO] [1796187766.456820] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.383 -> 0.419
+[INFO] [1796187766.556991] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.383 -> 0.388
+[INFO] [1796187766.557774] [sweep_ems_node]: t=  26.5s  cmd=0.388  act=0.425  err=-0.037 | I_fc=0.137 I_bt=0.185 v=0.98 SOC=0.778
+[INFO] [1796187766.606792] [sweep_ems_node]: band free: I_tot=0.330 A  cmd=0.383 -> 0.383
+[INFO] [1796187766.706668] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.383 -> 0.388
+[INFO] [1796187766.956953] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.383 -> 0.456
+[INFO] [1796187767.007138] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.383 -> 0.419
+[INFO] [1796187767.056954] [sweep_ems_node]: band free: I_tot=0.355 A  cmd=0.383 -> 0.383
+[INFO] [1796187767.057388] [sweep_ems_node]: t=  27.0s  cmd=0.383  act=0.455  err=-0.071 | I_fc=0.161 I_bt=0.193 v=1.00 SOC=0.778
+[INFO] [1796187767.107771] [sweep_ems_node]: band clip: I_tot=0.314 A  cmd=0.383 -> 0.398
+[INFO] [1796187767.206718] [sweep_ems_node]: band free: I_tot=0.371 A  cmd=0.383 -> 0.383
+[INFO] [1796187767.356616] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.383 -> 0.408
+[INFO] [1796187767.556888] [sweep_ems_node]: t=  27.5s  cmd=0.443  act=0.429  err=+0.015 | I_fc=0.121 I_bt=0.161 v=0.99 SOC=0.778
+[INFO] [1796187767.656431] [sweep_ems_node]: band free: I_tot=0.371 A  cmd=0.383 -> 0.383
+[INFO] [1796187767.707098] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.383 -> 0.431
+[INFO] [1796187767.758251] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.383 -> 0.383
+[INFO] [1796187767.906351] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.383 -> 0.383
+[INFO] [1796187767.957117] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.383 -> 0.443
+[INFO] [1796187768.007023] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.383 -> 0.383
+[INFO] [1796187768.056352] [sweep_ems_node]: band clip: I_tot=0.314 A  cmd=0.383 -> 0.398
+[INFO] [1796187768.057402] [sweep_ems_node]: t=  28.0s  cmd=0.398  act=0.436  err=-0.038 | I_fc=0.137 I_bt=0.177 v=0.99 SOC=0.778
+[INFO] [1796187768.106949] [sweep_ems_node]: band free: I_tot=0.306 A  cmd=0.500 -> 0.500
+[INFO] [1796187768.560349] [sweep_ems_node]: t=  28.5s  cmd=0.500  act=0.463  err=+0.037 | I_fc=0.153 I_bt=0.177 v=1.00 SOC=0.778
+[INFO] [1796187768.806776] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.500 -> 0.500
+[INFO] [1796187768.858184] [sweep_ems_node]: band free: I_tot=0.258 A  cmd=0.500 -> 0.500
+[INFO] [1796187768.906343] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.500 -> 0.500
+[INFO] [1796187768.956711] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.500 -> 0.500
+[INFO] [1796187769.058276] [sweep_ems_node]: t=  29.0s  cmd=0.500  act=0.488  err=+0.012 | I_fc=0.161 I_bt=0.169 v=0.98 SOC=0.778
+[INFO] [1796187769.357157] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.500 -> 0.500
+[INFO] [1796187769.406322] [sweep_ems_node]: band free: I_tot=0.282 A  cmd=0.500 -> 0.500
+[INFO] [1796187769.559797] [sweep_ems_node]: t=  29.5s  cmd=0.500  act=0.487  err=+0.013 | I_fc=0.153 I_bt=0.161 v=0.99 SOC=0.778
+[INFO] [1796187769.756487] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.500 -> 0.500
+[INFO] [1796187769.807393] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.617 -> 0.544
+[INFO] [1796187769.908179] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.617 -> 0.617
+[INFO] [1796187770.007085] [sweep_ems_node]: band clip: I_tot=0.314 A  cmd=0.617 -> 0.602
+[INFO] [1796187770.057215] [sweep_ems_node]: t=  30.0s  cmd=0.544  act=0.647  err=-0.103 | I_fc=0.177 I_bt=0.097 v=0.99 SOC=0.778
+[INFO] [1796187770.257811] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.617 -> 0.581
+[INFO] [1796187770.306912] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.617 -> 0.569
+[INFO] [1796187770.356787] [sweep_ems_node]: band free: I_tot=0.330 A  cmd=0.617 -> 0.617
+[INFO] [1796187770.408366] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.617 -> 0.557
+[INFO] [1796187770.557948] [sweep_ems_node]: band free: I_tot=0.387 A  cmd=0.617 -> 0.617
+[INFO] [1796187770.560592] [sweep_ems_node]: t=  30.5s  cmd=0.617  act=0.542  err=+0.075 | I_fc=0.210 I_bt=0.177 v=1.00 SOC=0.778
+[INFO] [1796187770.657111] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.617 -> 0.557
+[INFO] [1796187770.806696] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.617 -> 0.530
+[INFO] [1796187770.856467] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.617 -> 0.592
+[INFO] [1796187771.007139] [sweep_ems_node]: band free: I_tot=0.435 A  cmd=0.617 -> 0.617
+[INFO] [1796187771.056882] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.617 -> 0.530
+[INFO] [1796187771.057492] [sweep_ems_node]: t=  31.0s  cmd=0.530  act=0.606  err=-0.076 | I_fc=0.161 I_bt=0.105 v=1.01 SOC=0.778
+[INFO] [1796187771.156657] [sweep_ems_node]: band free: I_tot=0.363 A  cmd=0.617 -> 0.617
+[INFO] [1796187771.206691] [sweep_ems_node]: band clip: I_tot=0.258 A  cmd=0.617 -> 0.515
+[INFO] [1796187771.556639] [sweep_ems_node]: band free: I_tot=0.524 A  cmd=0.733 -> 0.733
+[INFO] [1796187771.557278] [sweep_ems_node]: t=  31.5s  cmd=0.733  act=0.631  err=+0.103 | I_fc=0.330 I_bt=0.193 v=1.02 SOC=0.778
+[INFO] [1796187771.608217] [sweep_ems_node]: band clip: I_tot=0.330 A  cmd=0.733 -> 0.622
+[INFO] [1796187771.657064] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.733 -> 0.622
+[INFO] [1796187771.757076] [sweep_ems_node]: band clip: I_tot=0.314 A  cmd=0.733 -> 0.602
+[INFO] [1796187772.056814] [sweep_ems_node]: t=  32.0s  cmd=0.622  act=0.634  err=-0.012 | I_fc=0.210 I_bt=0.121 v=1.01 SOC=0.778
+[INFO] [1796187772.156831] [sweep_ems_node]: band hold: I_tot=0.218 A  cmd=0.733 -> 0.569
+[INFO] [1796187772.207242] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.733 -> 0.544
+[INFO] [1796187772.557035] [sweep_ems_node]: t=  32.5s  cmd=0.530  act=0.606  err=-0.076 | I_fc=0.161 I_bt=0.105 v=1.01 SOC=0.778
+[INFO] [1796187772.656967] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.733 -> 0.639
+[INFO] [1796187772.708041] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.733 -> 0.544
+[INFO] [1796187773.057184] [sweep_ems_node]: t=  33.0s  cmd=0.530  act=0.576  err=-0.046 | I_fc=0.153 I_bt=0.113 v=1.02 SOC=0.778
+[INFO] [1796187773.506745] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.850 -> 0.544
+[INFO] [1796187773.557252] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.850 -> 0.530
+[INFO] [1796187773.557671] [sweep_ems_node]: t=  33.5s  cmd=0.530  act=0.545  err=-0.015 | I_fc=0.145 I_bt=0.121 v=1.02 SOC=0.778
+[INFO] [1796187773.656258] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.850 -> 0.530
+[INFO] [1796187773.708118] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.850 -> 0.557
+[INFO] [1796187774.057168] [sweep_ems_node]: t=  34.0s  cmd=0.557  act=0.543  err=+0.014 | I_fc=0.153 I_bt=0.129 v=1.01 SOC=0.778
+[INFO] [1796187774.206953] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.850 -> 0.569
+[INFO] [1796187774.257001] [sweep_ems_node]: band clip: I_tot=0.330 A  cmd=0.850 -> 0.622
+[INFO] [1796187774.556454] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.850 -> 0.544
+[INFO] [1796187774.557170] [sweep_ems_node]: t=  34.5s  cmd=0.544  act=0.586  err=-0.042 | I_fc=0.137 I_bt=0.097 v=1.02 SOC=0.778
+[INFO] [1796187774.656534] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.850 -> 0.557
+[INFO] [1796187775.057099] [sweep_ems_node]: band hold: I_tot=0.226 A  cmd=0.733 -> 0.530
+[INFO] [1796187775.059546] [sweep_ems_node]: t=  35.0s  cmd=0.530  act=0.571  err=-0.041 | I_fc=0.129 I_bt=0.097 v=1.00 SOC=0.778
+[INFO] [1796187775.106618] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.733 -> 0.581
+[INFO] [1796187775.507161] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.733 -> 0.530
+[INFO] [1796187775.557163] [sweep_ems_node]: t=  35.5s  cmd=0.530  act=0.556  err=-0.026 | I_fc=0.121 I_bt=0.097 v=1.01 SOC=0.778
+[INFO] [1796187775.658546] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.733 -> 0.557
+[INFO] [1796187776.007413] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.733 -> 0.515
+[INFO] [1796187776.056825] [sweep_ems_node]: band clip: I_tot=0.258 A  cmd=0.733 -> 0.515
+[INFO] [1796187776.057049] [sweep_ems_node]: t=  36.0s  cmd=0.515  act=0.531  err=-0.016 | I_fc=0.137 I_bt=0.121 v=1.01 SOC=0.777
+[INFO] [1796187776.507020] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.617 -> 0.581
+[INFO] [1796187776.556801] [sweep_ems_node]: band clip: I_tot=0.314 A  cmd=0.617 -> 0.602
+[INFO] [1796187776.557487] [sweep_ems_node]: t=  36.5s  cmd=0.602  act=0.513  err=+0.089 | I_fc=0.161 I_bt=0.153 v=1.00 SOC=0.777
+[INFO] [1796187776.608191] [sweep_ems_node]: band free: I_tot=0.330 A  cmd=0.617 -> 0.617
+[INFO] [1796187776.657987] [sweep_ems_node]: band clip: I_tot=0.314 A  cmd=0.617 -> 0.602
+[INFO] [1796187776.758420] [sweep_ems_node]: band free: I_tot=0.443 A  cmd=0.617 -> 0.617
+[INFO] [1796187776.807206] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.617 -> 0.592
+[INFO] [1796187776.906604] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.617 -> 0.557
+[INFO] [1796187777.006835] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.617 -> 0.557
+[INFO] [1796187777.057357] [sweep_ems_node]: t=  37.0s  cmd=0.515  act=0.594  err=-0.078 | I_fc=0.153 I_bt=0.105 v=1.00 SOC=0.777
+[INFO] [1796187777.106684] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.617 -> 0.617
+[INFO] [1796187777.256624] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.617 -> 0.569
+[INFO] [1796187777.308476] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.617 -> 0.617
+[INFO] [1796187777.356633] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.617 -> 0.557
+[INFO] [1796187777.457115] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.617 -> 0.592
+[INFO] [1796187777.506537] [sweep_ems_node]: band clip: I_tot=0.258 A  cmd=0.617 -> 0.515
+[INFO] [1796187777.557015] [sweep_ems_node]: t=  37.5s  cmd=0.602  act=0.564  err=+0.038 | I_fc=0.177 I_bt=0.137 v=0.99 SOC=0.777
+[INFO] [1796187777.607015] [sweep_ems_node]: band free: I_tot=0.355 A  cmd=0.617 -> 0.617
+[INFO] [1796187777.706815] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.617 -> 0.612
+[INFO] [1796187777.756344] [sweep_ems_node]: band free: I_tot=0.355 A  cmd=0.617 -> 0.617
+[INFO] [1796187777.857457] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.617 -> 0.557
+[INFO] [1796187777.957299] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.617 -> 0.557
+[INFO] [1796187778.007400] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.617 -> 0.544
+[INFO] [1796187778.057130] [sweep_ems_node]: band free: I_tot=0.330 A  cmd=0.617 -> 0.617
+[INFO] [1796187778.058234] [sweep_ems_node]: t=  38.0s  cmd=0.617  act=0.561  err=+0.056 | I_fc=0.185 I_bt=0.145 v=0.99 SOC=0.777
+[INFO] [1796187778.256834] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.500 -> 0.500
+[INFO] [1796187778.307656] [sweep_ems_node]: band free: I_tot=0.306 A  cmd=0.500 -> 0.500
+[INFO] [1796187778.556581] [sweep_ems_node]: t=  38.5s  cmd=0.500  act=0.462  err=+0.038 | I_fc=0.145 I_bt=0.169 v=1.00 SOC=0.777
+[INFO] [1796187778.906555] [sweep_ems_node]: band hold: I_tot=0.210 A  cmd=0.500 -> 0.500
+[INFO] [1796187778.956466] [sweep_ems_node]: band free: I_tot=0.258 A  cmd=0.500 -> 0.500
+[INFO] [1796187779.056451] [sweep_ems_node]: t=  39.0s  cmd=0.500  act=0.500  err=+0.000 | I_fc=0.145 I_bt=0.145 v=0.98 SOC=0.777
+[INFO] [1796187779.059252] [teensy_bridge_node]: Comms: rx=2000 dropped=0 age=0ms link=OK
+[INFO] [1796187779.356867] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.500 -> 0.500
+[INFO] [1796187779.407267] [sweep_ems_node]: band free: I_tot=0.282 A  cmd=0.500 -> 0.500
+[INFO] [1796187779.557851] [sweep_ems_node]: t=  39.5s  cmd=0.500  act=0.500  err=+0.000 | I_fc=0.145 I_bt=0.145 v=0.99 SOC=0.777
+[INFO] [1796187779.807176] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.383 -> 0.500
+[INFO] [1796187779.956832] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.383 -> 0.383
+[INFO] [1796187780.057313] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.383 -> 0.388
+[INFO] [1796187780.058540] [sweep_ems_node]: t=  40.0s  cmd=0.388  act=0.400  err=-0.012 | I_fc=0.129 I_bt=0.193 v=0.98 SOC=0.777
+[INFO] [1796187780.107276] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.383 -> 0.383
+[INFO] [1796187780.157035] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.383 -> 0.408
+[INFO] [1796187780.207104] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.383 -> 0.408
+[INFO] [1796187780.256702] [sweep_ems_node]: band clip: I_tot=0.258 A  cmd=0.383 -> 0.485
+[INFO] [1796187780.308213] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.383 -> 0.485
+[INFO] [1796187780.358454] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.383 -> 0.431
+[INFO] [1796187780.406696] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.383 -> 0.431
+[INFO] [1796187780.456912] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.383 -> 0.456
+[INFO] [1796187780.507137] [sweep_ems_node]: band free: I_tot=0.363 A  cmd=0.383 -> 0.383
+[INFO] [1796187780.556715] [sweep_ems_node]: band clip: I_tot=0.314 A  cmd=0.383 -> 0.398
+[INFO] [1796187780.557797] [sweep_ems_node]: t=  40.5s  cmd=0.398  act=0.462  err=-0.064 | I_fc=0.145 I_bt=0.169 v=0.98 SOC=0.777
+[INFO] [1796187780.606392] [sweep_ems_node]: band free: I_tot=0.347 A  cmd=0.383 -> 0.383
+[INFO] [1796187780.656729] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.383 -> 0.419
+[INFO] [1796187781.006715] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.383 -> 0.383
+[INFO] [1796187781.058141] [sweep_ems_node]: t=  41.0s  cmd=0.383  act=0.390  err=-0.007 | I_fc=0.129 I_bt=0.201 v=0.98 SOC=0.777
+[INFO] [1796187781.156907] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.383 -> 0.419
+[INFO] [1796187781.256699] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.383 -> 0.443
+[INFO] [1796187781.306767] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.383 -> 0.470
+[INFO] [1796187781.557856] [sweep_ems_node]: t=  41.5s  cmd=0.345  act=0.422  err=-0.078 | I_fc=0.153 I_bt=0.210 v=0.99 SOC=0.777
+[INFO] [1796187781.806801] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.267 -> 0.443
+[INFO] [1796187781.857364] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.267 -> 0.470
+[INFO] [1796187782.057004] [sweep_ems_node]: t=  42.0s  cmd=0.398  act=0.385  err=+0.013 | I_fc=0.121 I_bt=0.193 v=0.99 SOC=0.777
+[INFO] [1796187782.257060] [sweep_ems_node]: band hold: I_tot=0.218 A  cmd=0.267 -> 0.470
+[INFO] [1796187782.306635] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.267 -> 0.470
+[INFO] [1796187782.556551] [sweep_ems_node]: t=  42.5s  cmd=0.408  act=0.395  err=+0.013 | I_fc=0.121 I_bt=0.185 v=0.99 SOC=0.777
+[INFO] [1796187782.756587] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.267 -> 0.485
+[INFO] [1796187782.806904] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.267 -> 0.388
+[INFO] [1796187783.056768] [sweep_ems_node]: t=  43.0s  cmd=0.388  act=0.325  err=+0.063 | I_fc=0.105 I_bt=0.218 v=1.00 SOC=0.777
+[INFO] [1796187783.107175] [sweep_ems_node]: --- sweep cycle 3 ---
+[INFO] [1796187783.556816] [sweep_ems_node]: t=  43.5s  cmd=0.398  act=0.410  err=-0.013 | I_fc=0.129 I_bt=0.185 v=1.00 SOC=0.777
+[INFO] [1796187783.657081] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.150 -> 0.456
+[INFO] [1796187783.707133] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.150 -> 0.419
+[INFO] [1796187783.757084] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.150 -> 0.419
+[INFO] [1796187783.807256] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.150 -> 0.388
+[INFO] [1796187784.056521] [sweep_ems_node]: t=  44.0s  cmd=0.431  act=0.389  err=+0.042 | I_fc=0.113 I_bt=0.177 v=1.02 SOC=0.777
+[INFO] [1796187784.157002] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.150 -> 0.443
+[INFO] [1796187784.206429] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.150 -> 0.419
+[INFO] [1796187784.556739] [sweep_ems_node]: t=  44.5s  cmd=0.456  act=0.412  err=+0.044 | I_fc=0.113 I_bt=0.161 v=1.01 SOC=0.777
+[INFO] [1796187785.057484] [sweep_ems_node]: t=  45.0s  cmd=0.419  act=0.405  err=+0.014 | I_fc=0.121 I_bt=0.177 v=1.02 SOC=0.777
+[INFO] [1796187785.107155] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.267 -> 0.419
+[INFO] [1796187785.157194] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.267 -> 0.456
+[INFO] [1796187785.557027] [sweep_ems_node]: t=  45.5s  cmd=0.470  act=0.394  err=+0.076 | I_fc=0.105 I_bt=0.161 v=1.02 SOC=0.777
+[INFO] [1796187786.057213] [sweep_ems_node]: t=  46.0s  cmd=0.470  act=0.455  err=+0.015 | I_fc=0.121 I_bt=0.145 v=1.02 SOC=0.777
+[INFO] [1796187786.559060] [sweep_ems_node]: t=  46.5s  cmd=0.431  act=0.444  err=-0.014 | I_fc=0.129 I_bt=0.161 v=1.02 SOC=0.777
+[INFO] [1796187786.756794] [sweep_ems_node]: band free: I_tot=0.347 A  cmd=0.383 -> 0.383
+[INFO] [1796187786.856974] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.383 -> 0.408
+[INFO] [1796187786.957232] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.383 -> 0.419
+[INFO] [1796187787.057093] [sweep_ems_node]: t=  47.0s  cmd=0.419  act=0.500  err=-0.081 | I_fc=0.097 I_bt=0.097 v=1.01 SOC=0.777
+[INFO] [1796187787.156779] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.383 -> 0.383
+[INFO] [1796187787.206393] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.383 -> 0.388
+[INFO] [1796187787.258327] [sweep_ems_node]: band free: I_tot=0.371 A  cmd=0.383 -> 0.383
+[INFO] [1796187787.356708] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.383 -> 0.388
+[INFO] [1796187787.556618] [sweep_ems_node]: t=  47.5s  cmd=0.456  act=0.471  err=-0.014 | I_fc=0.129 I_bt=0.145 v=1.01 SOC=0.777
+[INFO] [1796187787.657166] [sweep_ems_node]: band free: I_tot=0.330 A  cmd=0.383 -> 0.383
+[INFO] [1796187787.707299] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.383 -> 0.431
+[INFO] [1796187787.757057] [sweep_ems_node]: band free: I_tot=0.355 A  cmd=0.383 -> 0.383
+[INFO] [1796187787.857767] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.383 -> 0.408
+[INFO] [1796187788.056606] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.383 -> 0.408
+[INFO] [1796187788.057084] [sweep_ems_node]: t=  48.0s  cmd=0.408  act=0.452  err=-0.043 | I_fc=0.113 I_bt=0.137 v=1.01 SOC=0.777
+[INFO] [1796187788.107260] [sweep_ems_node]: band free: I_tot=0.298 A  cmd=0.500 -> 0.500
+[INFO] [1796187788.457142] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.500 -> 0.500
+[INFO] [1796187788.507097] [sweep_ems_node]: band free: I_tot=0.266 A  cmd=0.500 -> 0.500
+[INFO] [1796187788.557065] [sweep_ems_node]: t=  48.5s  cmd=0.500  act=0.485  err=+0.015 | I_fc=0.129 I_bt=0.137 v=1.02 SOC=0.777
+[INFO] [1796187788.957482] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.500 -> 0.500
+[INFO] [1796187789.057265] [sweep_ems_node]: band free: I_tot=0.306 A  cmd=0.500 -> 0.500
+[INFO] [1796187789.057524] [sweep_ems_node]: t=  49.0s  cmd=0.500  act=0.447  err=+0.053 | I_fc=0.137 I_bt=0.169 v=1.01 SOC=0.777
+[INFO] [1796187789.406612] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.500 -> 0.500
+[INFO] [1796187789.458416] [sweep_ems_node]: band free: I_tot=0.266 A  cmd=0.500 -> 0.500
+[INFO] [1796187789.556782] [sweep_ems_node]: t=  49.5s  cmd=0.500  act=0.452  err=+0.048 | I_fc=0.153 I_bt=0.185 v=1.00 SOC=0.777
+[INFO] [1796187789.806941] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.617 -> 0.530
+[INFO] [1796187789.957165] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.617 -> 0.544
+[INFO] [1796187790.007357] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.617 -> 0.592
+[INFO] [1796187790.056666] [sweep_ems_node]: band free: I_tot=0.355 A  cmd=0.617 -> 0.617
+[INFO] [1796187790.057129] [sweep_ems_node]: t=  50.0s  cmd=0.617  act=0.591  err=+0.026 | I_fc=0.210 I_bt=0.145 v=0.98 SOC=0.777
+[INFO] [1796187790.106673] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.617 -> 0.592
+[INFO] [1796187790.356780] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.617 -> 0.557
+[INFO] [1796187790.506512] [sweep_ems_node]: band free: I_tot=0.355 A  cmd=0.617 -> 0.617
+[INFO] [1796187790.556968] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.617 -> 0.544
+[INFO] [1796187790.557204] [sweep_ems_node]: t=  50.5s  cmd=0.544  act=0.559  err=-0.015 | I_fc=0.153 I_bt=0.121 v=0.99 SOC=0.777
+[INFO] [1796187790.606960] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.617 -> 0.617
+[INFO] [1796187790.656925] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.617 -> 0.592
+[INFO] [1796187790.707608] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.617 -> 0.617
+[INFO] [1796187790.756815] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.617 -> 0.530
+[INFO] [1796187790.957163] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.617 -> 0.569
+[INFO] [1796187791.006643] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.617 -> 0.592
+[INFO] [1796187791.057098] [sweep_ems_node]: band free: I_tot=0.347 A  cmd=0.617 -> 0.617
+[INFO] [1796187791.059173] [sweep_ems_node]: t=  51.0s  cmd=0.617  act=0.581  err=+0.035 | I_fc=0.201 I_bt=0.145 v=0.98 SOC=0.777
+[INFO] [1796187791.256903] [sweep_ems_node]: band clip: I_tot=0.258 A  cmd=0.617 -> 0.515
+[INFO] [1796187791.559498] [sweep_ems_node]: t=  51.5s  cmd=0.602  act=0.538  err=+0.064 | I_fc=0.169 I_bt=0.145 v=0.98 SOC=0.777
+[INFO] [1796187791.806988] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.733 -> 0.544
+[INFO] [1796187791.856741] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.733 -> 0.544
+[INFO] [1796187792.056676] [sweep_ems_node]: t=  52.0s  cmd=0.544  act=0.647  err=-0.103 | I_fc=0.177 I_bt=0.097 v=0.98 SOC=0.777
+[INFO] [1796187792.406957] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.733 -> 0.569
+[INFO] [1796187792.457192] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.733 -> 0.581
+[INFO] [1796187792.557084] [sweep_ems_node]: t=  52.5s  cmd=0.670  act=0.574  err=+0.096 | I_fc=0.218 I_bt=0.161 v=0.98 SOC=0.777
+[INFO] [1796187792.706505] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.733 -> 0.612
+[INFO] [1796187792.757431] [sweep_ems_node]: band clip: I_tot=0.258 A  cmd=0.733 -> 0.515
+[INFO] [1796187793.056635] [sweep_ems_node]: t=  53.0s  cmd=0.581  act=0.622  err=-0.041 | I_fc=0.185 I_bt=0.113 v=0.99 SOC=0.777
+[INFO] [1796187793.556749] [sweep_ems_node]: t=  53.5s  cmd=0.631  act=0.500  err=+0.131 | I_fc=0.169 I_bt=0.169 v=0.99 SOC=0.777
+[INFO] [1796187793.656565] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.850 -> 0.544
+[INFO] [1796187793.706929] [sweep_ems_node]: band clip: I_tot=0.258 A  cmd=0.850 -> 0.515
+[INFO] [1796187793.806481] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.850 -> 0.515
+[INFO] [1796187793.856665] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.850 -> 0.592
+[INFO] [1796187794.056773] [sweep_ems_node]: t=  54.0s  cmd=0.592  act=0.658  err=-0.066 | I_fc=0.201 I_bt=0.105 v=1.00 SOC=0.777
+[INFO] [1796187794.557028] [sweep_ems_node]: t=  54.5s  cmd=0.592  act=0.632  err=-0.040 | I_fc=0.193 I_bt=0.113 v=1.00 SOC=0.777
+[INFO] [1796187794.706712] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.850 -> 0.557
+[INFO] [1796187794.756665] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.850 -> 0.530
+[INFO] [1796187795.056631] [sweep_ems_node]: t=  55.0s  cmd=0.581  act=0.568  err=+0.013 | I_fc=0.169 I_bt=0.129 v=1.01 SOC=0.777
+[INFO] [1796187795.106849] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.733 -> 0.581
+[INFO] [1796187795.156776] [sweep_ems_node]: band clip: I_tot=0.258 A  cmd=0.733 -> 0.515
+[INFO] [1796187795.206764] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.733 -> 0.515
+[INFO] [1796187795.256559] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.733 -> 0.592
+[INFO] [1796187795.556900] [sweep_ems_node]: t=  55.5s  cmd=0.602  act=0.538  err=+0.064 | I_fc=0.169 I_bt=0.145 v=1.00 SOC=0.777
+[INFO] [1796187795.658140] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.733 -> 0.515
+[INFO] [1796187795.707339] [sweep_ems_node]: band clip: I_tot=0.258 A  cmd=0.733 -> 0.515
+[INFO] [1796187796.058873] [sweep_ems_node]: t=  56.0s  cmd=0.612  act=0.550  err=+0.062 | I_fc=0.177 I_bt=0.145 v=1.01 SOC=0.777
+[INFO] [1796187796.158925] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.733 -> 0.544
+[INFO] [1796187796.206851] [sweep_ems_node]: band clip: I_tot=0.258 A  cmd=0.733 -> 0.515
+[INFO] [1796187796.406520] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.733 -> 0.622
+[INFO] [1796187796.458209] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.617 -> 0.581
+[INFO] [1796187796.556991] [sweep_ems_node]: t=  56.5s  cmd=0.581  act=0.541  err=+0.040 | I_fc=0.161 I_bt=0.137 v=1.02 SOC=0.777
+[INFO] [1796187796.856835] [sweep_ems_node]: band free: I_tot=0.379 A  cmd=0.617 -> 0.617
+[INFO] [1796187796.957106] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.617 -> 0.530
+[INFO] [1796187797.057296] [sweep_ems_node]: t=  57.0s  cmd=0.530  act=0.515  err=+0.015 | I_fc=0.137 I_bt=0.129 v=1.02 SOC=0.777
+[INFO] [1796187797.106943] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.617 -> 0.530
+[INFO] [1796187797.207086] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.617 -> 0.569
+[INFO] [1796187797.306909] [sweep_ems_node]: band free: I_tot=0.355 A  cmd=0.617 -> 0.617
+[INFO] [1796187797.457053] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.617 -> 0.617
+[INFO] [1796187797.506755] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.617 -> 0.581
+[INFO] [1796187797.556935] [sweep_ems_node]: t=  57.5s  cmd=0.592  act=0.526  err=+0.065 | I_fc=0.161 I_bt=0.145 v=1.01 SOC=0.777
+[INFO] [1796187797.857116] [sweep_ems_node]: band free: I_tot=0.403 A  cmd=0.617 -> 0.617
+[INFO] [1796187798.006881] [sweep_ems_node]: band clip: I_tot=0.258 A  cmd=0.617 -> 0.515
+[INFO] [1796187798.056411] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.617 -> 0.515
+[INFO] [1796187798.056916] [sweep_ems_node]: t=  58.0s  cmd=0.515  act=0.548  err=-0.033 | I_fc=0.137 I_bt=0.113 v=1.01 SOC=0.777
+[INFO] [1796187798.157170] [sweep_ems_node]: band free: I_tot=0.306 A  cmd=0.500 -> 0.500
+[INFO] [1796187798.456425] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.500 -> 0.500
+[INFO] [1796187798.556559] [sweep_ems_node]: band free: I_tot=0.282 A  cmd=0.500 -> 0.500
+[INFO] [1796187798.556966] [sweep_ems_node]: t=  58.5s  cmd=0.500  act=0.514  err=-0.014 | I_fc=0.145 I_bt=0.137 v=1.01 SOC=0.777
+[INFO] [1796187799.006973] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.500 -> 0.500
+[INFO] [1796187799.057013] [sweep_ems_node]: band free: I_tot=0.266 A  cmd=0.500 -> 0.500
+[INFO] [1796187799.057304] [sweep_ems_node]: t=  59.0s  cmd=0.500  act=0.485  err=+0.015 | I_fc=0.129 I_bt=0.137 v=1.01 SOC=0.777
+[INFO] [1796187799.556570] [sweep_ems_node]: t=  59.5s  cmd=0.500  act=0.457  err=+0.043 | I_fc=0.129 I_bt=0.153 v=1.01 SOC=0.777
+[INFO] [1796187799.857244] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.383 -> 0.419
+[INFO] [1796187800.057037] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.383 -> 0.383
+[INFO] [1796187800.057563] [sweep_ems_node]: t=  60.0s  cmd=0.383  act=0.405  err=-0.021 | I_fc=0.137 I_bt=0.201 v=1.00 SOC=0.777
+[INFO] [1796187800.060155] [teensy_bridge_node]: Comms: rx=3000 dropped=0 age=0ms link=OK
+[INFO] [1796187800.156378] [sweep_ems_node]: band clip: I_tot=0.314 A  cmd=0.383 -> 0.398
+[INFO] [1796187800.206777] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.383 -> 0.383
+[INFO] [1796187800.307523] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.383 -> 0.408
+[INFO] [1796187800.407202] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.383 -> 0.443
+[INFO] [1796187800.556696] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.383 -> 0.431
+[INFO] [1796187800.556957] [sweep_ems_node]: t=  60.5s  cmd=0.431  act=0.417  err=+0.014 | I_fc=0.121 I_bt=0.169 v=0.99 SOC=0.777
+[INFO] [1796187800.656847] [sweep_ems_node]: band free: I_tot=0.395 A  cmd=0.383 -> 0.383
+[INFO] [1796187800.756775] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.383 -> 0.408
+[INFO] [1796187800.958538] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.383 -> 0.485
+[INFO] [1796187801.006589] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.383 -> 0.408
+[INFO] [1796187801.057032] [sweep_ems_node]: t=  61.0s  cmd=0.443  act=0.514  err=-0.071 | I_fc=0.145 I_bt=0.137 v=0.99 SOC=0.777
+[INFO] [1796187801.157280] [sweep_ems_node]: band free: I_tot=0.363 A  cmd=0.383 -> 0.383
+[INFO] [1796187801.207117] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.383 -> 0.419
+[INFO] [1796187801.356771] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.383 -> 0.408
+[INFO] [1796187801.458226] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.267 -> 0.443
+[INFO] [1796187801.556551] [sweep_ems_node]: t=  61.5s  cmd=0.431  act=0.389  err=+0.042 | I_fc=0.113 I_bt=0.177 v=0.98 SOC=0.777
+[INFO] [1796187802.056854] [sweep_ems_node]: t=  62.0s  cmd=0.378  act=0.415  err=-0.036 | I_fc=0.137 I_bt=0.193 v=0.98 SOC=0.777
+[INFO] [1796187802.307213] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.267 -> 0.470
+[INFO] [1796187802.356576] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.267 -> 0.419
+[INFO] [1796187802.406717] [sweep_ems_node]: band hold: I_tot=0.226 A  cmd=0.267 -> 0.419
+[INFO] [1796187802.456984] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.267 -> 0.456
+[INFO] [1796187802.557326] [sweep_ems_node]: t=  62.5s  cmd=0.330  act=0.447  err=-0.117 | I_fc=0.169 I_bt=0.210 v=0.99 SOC=0.777
+[INFO] [1796187802.807148] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.267 -> 0.388
+[INFO] [1796187802.857304] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.267 -> 0.431
+[INFO] [1796187803.057089] [sweep_ems_node]: t=  63.0s  cmd=0.352  act=0.432  err=-0.079 | I_fc=0.153 I_bt=0.201 v=0.99 SOC=0.777
+[INFO] [1796187803.106514] [sweep_ems_node]: --- sweep cycle 4 ---
+[INFO] [1796187803.557096] [sweep_ems_node]: t=  63.5s  cmd=0.317  act=0.408  err=-0.092 | I_fc=0.161 I_bt=0.234 v=0.99 SOC=0.777
+[INFO] [1796187803.756954] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.150 -> 0.456
+[INFO] [1796187803.857932] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.150 -> 0.431
+[INFO] [1796187804.056875] [sweep_ems_node]: t=  64.0s  cmd=0.352  act=0.409  err=-0.057 | I_fc=0.145 I_bt=0.210 v=1.00 SOC=0.777
+[INFO] [1796187804.257210] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.150 -> 0.388
+[INFO] [1796187804.307601] [sweep_ems_node]: band clip: I_tot=0.258 A  cmd=0.150 -> 0.485
+[INFO] [1796187804.557186] [sweep_ems_node]: t=  64.5s  cmd=0.378  act=0.366  err=+0.012 | I_fc=0.121 I_bt=0.210 v=0.99 SOC=0.777
+[INFO] [1796187804.706501] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.150 -> 0.485
+[INFO] [1796187804.757128] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.150 -> 0.443
+[INFO] [1796187805.056709] [sweep_ems_node]: t=  65.0s  cmd=0.431  act=0.389  err=+0.042 | I_fc=0.113 I_bt=0.177 v=1.00 SOC=0.777
+[INFO] [1796187805.207252] [sweep_ems_node]: band hold: I_tot=0.226 A  cmd=0.267 -> 0.443
+[INFO] [1796187805.306664] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.267 -> 0.408
+[INFO] [1796187805.556959] [sweep_ems_node]: t=  65.5s  cmd=0.419  act=0.351  err=+0.068 | I_fc=0.105 I_bt=0.193 v=1.01 SOC=0.777
+[INFO] [1796187806.056684] [sweep_ems_node]: t=  66.0s  cmd=0.378  act=0.390  err=-0.012 | I_fc=0.129 I_bt=0.201 v=1.01 SOC=0.777
+[INFO] [1796187806.556854] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.383 -> 0.383
+[INFO] [1796187806.558762] [sweep_ems_node]: t=  66.5s  cmd=0.383  act=0.429  err=-0.045 | I_fc=0.145 I_bt=0.193 v=1.02 SOC=0.777
+[INFO] [1796187806.606297] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.383 -> 0.470
+[INFO] [1796187806.756946] [sweep_ems_node]: band free: I_tot=0.347 A  cmd=0.383 -> 0.383
+[INFO] [1796187806.806749] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.383 -> 0.408
+[INFO] [1796187806.857245] [sweep_ems_node]: band free: I_tot=0.363 A  cmd=0.383 -> 0.383
+[INFO] [1796187806.956401] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.383 -> 0.443
+[INFO] [1796187807.056813] [sweep_ems_node]: t=  67.0s  cmd=0.419  act=0.459  err=-0.040 | I_fc=0.137 I_bt=0.161 v=1.01 SOC=0.777
+[INFO] [1796187807.157272] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.383 -> 0.456
+[INFO] [1796187807.207088] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.383 -> 0.470
+[INFO] [1796187807.306633] [sweep_ems_node]: band free: I_tot=0.330 A  cmd=0.383 -> 0.383
+[INFO] [1796187807.456884] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.383 -> 0.408
+[INFO] [1796187807.556868] [sweep_ems_node]: t=  67.5s  cmd=0.485  act=0.375  err=+0.110 | I_fc=0.097 I_bt=0.161 v=1.01 SOC=0.777
+[INFO] [1796187807.856636] [sweep_ems_node]: band free: I_tot=0.355 A  cmd=0.383 -> 0.383
+[INFO] [1796187808.006929] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.383 -> 0.383
+[INFO] [1796187808.056855] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.383 -> 0.443
+[INFO] [1796187808.057524] [sweep_ems_node]: t=  68.0s  cmd=0.443  act=0.457  err=-0.014 | I_fc=0.129 I_bt=0.153 v=1.02 SOC=0.777
+[INFO] [1796187808.106970] [sweep_ems_node]: band free: I_tot=0.290 A  cmd=0.500 -> 0.500
+[INFO] [1796187808.556998] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.500 -> 0.500
+[INFO] [1796187808.557425] [sweep_ems_node]: t=  68.5s  cmd=0.500  act=0.452  err=+0.048 | I_fc=0.113 I_bt=0.137 v=1.01 SOC=0.777
+[INFO] [1796187808.608218] [sweep_ems_node]: band free: I_tot=0.290 A  cmd=0.500 -> 0.500
+[INFO] [1796187809.057472] [sweep_ems_node]: t=  69.0s  cmd=0.500  act=0.412  err=+0.088 | I_fc=0.113 I_bt=0.161 v=1.02 SOC=0.777
+[INFO] [1796187809.556675] [sweep_ems_node]: t=  69.5s  cmd=0.500  act=0.529  err=-0.029 | I_fc=0.145 I_bt=0.129 v=1.02 SOC=0.777
+[INFO] [1796187809.856927] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.617 -> 0.557
+[INFO] [1796187810.006855] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.617 -> 0.592
+[INFO] [1796187810.057047] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.617 -> 0.569
+[INFO] [1796187810.057835] [sweep_ems_node]: t=  70.0s  cmd=0.569  act=0.528  err=+0.041 | I_fc=0.153 I_bt=0.137 v=1.01 SOC=0.777
+[INFO] [1796187810.106801] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.617 -> 0.617
+[INFO] [1796187810.156786] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.617 -> 0.592
+[INFO] [1796187810.206764] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.617 -> 0.617
+[INFO] [1796187810.307169] [sweep_ems_node]: band clip: I_tot=0.314 A  cmd=0.617 -> 0.602
+[INFO] [1796187810.556919] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.617 -> 0.592
+[INFO] [1796187810.557371] [sweep_ems_node]: t=  70.5s  cmd=0.592  act=0.567  err=+0.025 | I_fc=0.137 I_bt=0.105 v=1.00 SOC=0.776
+[INFO] [1796187810.606981] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.617 -> 0.612
+[INFO] [1796187810.957091] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.617 -> 0.544
+[INFO] [1796187811.007519] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.617 -> 0.569
+[INFO] [1796187811.058243] [sweep_ems_node]: t=  71.0s  cmd=0.557  act=0.571  err=-0.015 | I_fc=0.161 I_bt=0.121 v=0.99 SOC=0.776
+[INFO] [1796187811.106402] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.617 -> 0.617
+[INFO] [1796187811.256548] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.617 -> 0.617
+[INFO] [1796187811.307148] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.617 -> 0.544
+[INFO] [1796187811.557044] [sweep_ems_node]: t=  71.5s  cmd=0.612  act=0.500  err=+0.112 | I_fc=0.161 I_bt=0.161 v=0.99 SOC=0.776
+[INFO] [1796187812.057217] [sweep_ems_node]: t=  72.0s  cmd=0.581  act=0.595  err=-0.014 | I_fc=0.177 I_bt=0.121 v=0.99 SOC=0.776
+[INFO] [1796187812.556750] [sweep_ems_node]: t=  72.5s  cmd=0.581  act=0.514  err=+0.067 | I_fc=0.153 I_bt=0.145 v=1.00 SOC=0.776
+[INFO] [1796187813.056488] [sweep_ems_node]: t=  73.0s  cmd=0.612  act=0.600  err=+0.012 | I_fc=0.193 I_bt=0.129 v=0.98 SOC=0.776
+[INFO] [1796187813.106696] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.850 -> 0.612
+[INFO] [1796187813.156796] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.850 -> 0.544
+[INFO] [1796187813.307078] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.850 -> 0.612
+[INFO] [1796187813.356443] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.850 -> 0.569
+[INFO] [1796187813.556954] [sweep_ems_node]: t=  73.5s  cmd=0.754  act=0.683  err=+0.071 | I_fc=0.347 I_bt=0.161 v=0.99 SOC=0.776
+[INFO] [1796187813.806941] [sweep_ems_node]: band hold: I_tot=0.226 A  cmd=0.850 -> 0.569
+[INFO] [1796187813.856936] [sweep_ems_node]: band clip: I_tot=0.258 A  cmd=0.850 -> 0.515
+[INFO] [1796187814.058778] [sweep_ems_node]: t=  74.0s  cmd=0.639  act=0.535  err=+0.104 | I_fc=0.185 I_bt=0.161 v=0.98 SOC=0.776
+[INFO] [1796187814.559955] [sweep_ems_node]: t=  74.5s  cmd=0.612  act=0.550  err=+0.062 | I_fc=0.177 I_bt=0.145 v=0.98 SOC=0.776
+[INFO] [1796187815.057214] [sweep_ems_node]: t=  75.0s  cmd=0.655  act=0.578  err=+0.078 | I_fc=0.210 I_bt=0.153 v=0.99 SOC=0.776
+[INFO] [1796187815.256886] [sweep_ems_node]: band hold: I_tot=0.210 A  cmd=0.733 -> 0.515
+[INFO] [1796187815.306962] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.733 -> 0.569
+[INFO] [1796187815.559724] [sweep_ems_node]: t=  75.5s  cmd=0.622  act=0.634  err=-0.012 | I_fc=0.210 I_bt=0.121 v=0.98 SOC=0.776
+[INFO] [1796187815.657914] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.733 -> 0.592
+[INFO] [1796187815.757391] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.733 -> 0.544
+[INFO] [1796187816.057552] [sweep_ems_node]: t=  76.0s  cmd=0.639  act=0.605  err=+0.035 | I_fc=0.210 I_bt=0.137 v=1.00 SOC=0.776
+[INFO] [1796187816.258644] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.733 -> 0.544
+[INFO] [1796187816.307044] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.733 -> 0.544
+[INFO] [1796187816.456558] [sweep_ems_node]: band free: I_tot=0.443 A  cmd=0.617 -> 0.617
+[INFO] [1796187816.506758] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.617 -> 0.569
+[INFO] [1796187816.558388] [sweep_ems_node]: t=  76.5s  cmd=0.557  act=0.686  err=-0.129 | I_fc=0.193 I_bt=0.089 v=0.99 SOC=0.776
+[INFO] [1796187816.657831] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.617 -> 0.602
+[INFO] [1796187816.757647] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.617 -> 0.544
+[INFO] [1796187816.906815] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.617 -> 0.617
+[INFO] [1796187816.956642] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.617 -> 0.530
+[INFO] [1796187817.007507] [sweep_ems_node]: band free: I_tot=0.347 A  cmd=0.617 -> 0.617
+[INFO] [1796187817.057320] [sweep_ems_node]: t=  77.0s  cmd=0.617  act=0.548  err=+0.069 | I_fc=0.185 I_bt=0.153 v=1.02 SOC=0.776
+[INFO] [1796187817.106977] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.617 -> 0.530
+[INFO] [1796187817.206556] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.617 -> 0.515
+[INFO] [1796187817.256142] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.617 -> 0.581
+[INFO] [1796187817.407211] [sweep_ems_node]: band free: I_tot=0.347 A  cmd=0.617 -> 0.617
+[INFO] [1796187817.508193] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.617 -> 0.530
+[INFO] [1796187817.557288] [sweep_ems_node]: t=  77.5s  cmd=0.592  act=0.632  err=-0.040 | I_fc=0.193 I_bt=0.113 v=1.02 SOC=0.776
+[INFO] [1796187817.707365] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.617 -> 0.544
+[INFO] [1796187817.757189] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.617 -> 0.530
+[INFO] [1796187817.956335] [sweep_ems_node]: band free: I_tot=0.330 A  cmd=0.617 -> 0.617
+[INFO] [1796187818.007195] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.617 -> 0.612
+[INFO] [1796187818.056954] [sweep_ems_node]: band free: I_tot=0.371 A  cmd=0.617 -> 0.617
+[INFO] [1796187818.057294] [sweep_ems_node]: t=  78.0s  cmd=0.617  act=0.652  err=-0.035 | I_fc=0.242 I_bt=0.129 v=1.01 SOC=0.776
+[INFO] [1796187818.107358] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.500 -> 0.617
+[INFO] [1796187818.156519] [sweep_ems_node]: band free: I_tot=0.282 A  cmd=0.500 -> 0.500
+[INFO] [1796187818.206374] [sweep_ems_node]: band hold: I_tot=0.218 A  cmd=0.500 -> 0.500
+[INFO] [1796187818.256459] [sweep_ems_node]: band free: I_tot=0.322 A  cmd=0.500 -> 0.500
+[INFO] [1796187818.556780] [sweep_ems_node]: t=  78.5s  cmd=0.500  act=0.485  err=+0.015 | I_fc=0.129 I_bt=0.137 v=1.02 SOC=0.776
+[INFO] [1796187818.606934] [sweep_ems_node]: band hold: I_tot=0.218 A  cmd=0.500 -> 0.500
+[INFO] [1796187818.656830] [sweep_ems_node]: band free: I_tot=0.298 A  cmd=0.500 -> 0.500
+[INFO] [1796187819.056839] [sweep_ems_node]: t=  79.0s  cmd=0.500  act=0.514  err=-0.014 | I_fc=0.153 I_bt=0.145 v=1.01 SOC=0.776
+[INFO] [1796187819.557104] [sweep_ems_node]: t=  79.5s  cmd=0.500  act=0.514  err=-0.014 | I_fc=0.145 I_bt=0.137 v=1.02 SOC=0.776
+[INFO] [1796187819.808259] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.383 -> 0.388
+[INFO] [1796187820.057457] [sweep_ems_node]: t=  80.0s  cmd=0.443  act=0.400  err=+0.043 | I_fc=0.113 I_bt=0.169 v=1.03 SOC=0.776
+[INFO] [1796187820.208027] [sweep_ems_node]: band free: I_tot=0.330 A  cmd=0.383 -> 0.383
+[INFO] [1796187820.407185] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.383 -> 0.388
+[INFO] [1796187820.558698] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.383 -> 0.456
+[INFO] [1796187820.560686] [sweep_ems_node]: t=  80.5s  cmd=0.456  act=0.414  err=+0.042 | I_fc=0.097 I_bt=0.137 v=1.01 SOC=0.776
+[INFO] [1796187820.656612] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.383 -> 0.419
+[INFO] [1796187820.756664] [sweep_ems_node]: band free: I_tot=0.363 A  cmd=0.383 -> 0.383
+[INFO] [1796187820.907288] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.383 -> 0.388
+[INFO] [1796187821.007074] [sweep_ems_node]: band hold: I_tot=0.226 A  cmd=0.383 -> 0.443
+[INFO] [1796187821.057364] [sweep_ems_node]: t=  81.0s  cmd=0.443  act=0.484  err=-0.041 | I_fc=0.121 I_bt=0.129 v=1.01 SOC=0.776
+[INFO] [1796187821.059230] [teensy_bridge_node]: Comms: rx=4000 dropped=0 age=0ms link=OK
+[INFO] [1796187821.108168] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.383 -> 0.470
+[INFO] [1796187821.206692] [sweep_ems_node]: band free: I_tot=0.330 A  cmd=0.383 -> 0.383
+[INFO] [1796187821.256617] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.383 -> 0.388
+[INFO] [1796187821.356853] [sweep_ems_node]: band free: I_tot=0.363 A  cmd=0.383 -> 0.383
+[INFO] [1796187821.457818] [sweep_ems_node]: band clip: I_tot=0.314 A  cmd=0.267 -> 0.398
+[INFO] [1796187821.506431] [sweep_ems_node]: band hold: I_tot=0.218 A  cmd=0.267 -> 0.398
+[INFO] [1796187821.558841] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.267 -> 0.456
+[INFO] [1796187821.562026] [sweep_ems_node]: t=  81.5s  cmd=0.456  act=0.441  err=+0.015 | I_fc=0.121 I_bt=0.153 v=1.01 SOC=0.776
+[INFO] [1796187822.056788] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.267 -> 0.456
+[INFO] [1796187822.057495] [sweep_ems_node]: t=  82.0s  cmd=0.456  act=0.419  err=+0.037 | I_fc=0.105 I_bt=0.145 v=1.00 SOC=0.776
+[INFO] [1796187822.108776] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.267 -> 0.431
+[INFO] [1796187822.557367] [sweep_ems_node]: t=  82.5s  cmd=0.431  act=0.472  err=-0.041 | I_fc=0.137 I_bt=0.153 v=1.00 SOC=0.776
+[INFO] [1796187822.908223] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.267 -> 0.431
+[INFO] [1796187822.956892] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.267 -> 0.470
+[INFO] [1796187823.056943] [sweep_ems_node]: t=  83.0s  cmd=0.443  act=0.457  err=-0.014 | I_fc=0.129 I_bt=0.153 v=0.99 SOC=0.776
+[INFO] [1796187823.106935] [sweep_ems_node]: --- sweep cycle 5 ---
+[INFO] [1796187823.557003] [sweep_ems_node]: t=  83.5s  cmd=0.388  act=0.425  err=-0.037 | I_fc=0.137 I_bt=0.185 v=1.00 SOC=0.776
+[INFO] [1796187824.056322] [sweep_ems_node]: t=  84.0s  cmd=0.419  act=0.486  err=-0.067 | I_fc=0.145 I_bt=0.153 v=0.98 SOC=0.776
+[INFO] [1796187824.508008] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.150 -> 0.470
+[INFO] [1796187824.556499] [sweep_ems_node]: band clip: I_tot=0.347 A  cmd=0.150 -> 0.361
+[INFO] [1796187824.557291] [sweep_ems_node]: t=  84.5s  cmd=0.361  act=0.442  err=-0.081 | I_fc=0.153 I_bt=0.193 v=0.99 SOC=0.776
+[INFO] [1796187825.056820] [sweep_ems_node]: t=  85.0s  cmd=0.388  act=0.425  err=-0.037 | I_fc=0.137 I_bt=0.185 v=0.98 SOC=0.776
+[INFO] [1796187825.306327] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.267 -> 0.408
+[INFO] [1796187825.408083] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.267 -> 0.456
+[INFO] [1796187825.556773] [sweep_ems_node]: t=  85.5s  cmd=0.345  act=0.444  err=-0.100 | I_fc=0.161 I_bt=0.201 v=0.98 SOC=0.776
+[INFO] [1796187826.057546] [sweep_ems_node]: t=  86.0s  cmd=0.337  act=0.435  err=-0.098 | I_fc=0.161 I_bt=0.210 v=0.98 SOC=0.776
+[INFO] [1796187826.206812] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.267 -> 0.398
+[INFO] [1796187826.307350] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.267 -> 0.456
+[INFO] [1796187826.507105] [sweep_ems_node]: band free: I_tot=0.347 A  cmd=0.383 -> 0.383
+[INFO] [1796187826.557182] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.383 -> 0.419
+[INFO] [1796187826.557834] [sweep_ems_node]: t=  86.5s  cmd=0.419  act=0.378  err=+0.041 | I_fc=0.113 I_bt=0.185 v=0.99 SOC=0.776
+[INFO] [1796187826.606947] [sweep_ems_node]: band free: I_tot=0.355 A  cmd=0.383 -> 0.383
+[INFO] [1796187826.656959] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.383 -> 0.470
+[INFO] [1796187827.007142] [sweep_ems_node]: band free: I_tot=0.395 A  cmd=0.383 -> 0.383
+[INFO] [1796187827.056792] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.383 -> 0.408
+[INFO] [1796187827.057308] [sweep_ems_node]: t=  87.0s  cmd=0.408  act=0.421  err=-0.013 | I_fc=0.129 I_bt=0.177 v=0.99 SOC=0.776
+[INFO] [1796187827.207107] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.383 -> 0.388
+[INFO] [1796187827.258711] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.383 -> 0.419
+[INFO] [1796187827.457787] [sweep_ems_node]: band free: I_tot=0.363 A  cmd=0.383 -> 0.383
+[INFO] [1796187827.556958] [sweep_ems_node]: band clip: I_tot=0.314 A  cmd=0.383 -> 0.398
+[INFO] [1796187827.557402] [sweep_ems_node]: t=  87.5s  cmd=0.398  act=0.359  err=+0.039 | I_fc=0.113 I_bt=0.201 v=0.99 SOC=0.776
+[INFO] [1796187827.907208] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.383 -> 0.383
+[INFO] [1796187828.057204] [sweep_ems_node]: t=  88.0s  cmd=0.383  act=0.391  err=-0.008 | I_fc=0.145 I_bt=0.226 v=0.97 SOC=0.776
+[INFO] [1796187828.206960] [sweep_ems_node]: band hold: I_tot=0.226 A  cmd=0.500 -> 0.500
+[INFO] [1796187828.256716] [sweep_ems_node]: band free: I_tot=0.306 A  cmd=0.500 -> 0.500
+[INFO] [1796187828.356586] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.500 -> 0.500
+[INFO] [1796187828.407038] [sweep_ems_node]: band free: I_tot=0.314 A  cmd=0.500 -> 0.500
+[INFO] [1796187828.557864] [sweep_ems_node]: t=  88.5s  cmd=0.500  act=0.500  err=+0.000 | I_fc=0.137 I_bt=0.137 v=1.00 SOC=0.776
+[INFO] [1796187828.706983] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.500 -> 0.500
+[INFO] [1796187828.757541] [sweep_ems_node]: band free: I_tot=0.258 A  cmd=0.500 -> 0.500
+[INFO] [1796187829.057999] [sweep_ems_node]: t=  89.0s  cmd=0.500  act=0.529  err=-0.029 | I_fc=0.145 I_bt=0.129 v=1.01 SOC=0.776
+[INFO] [1796187829.156930] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.500 -> 0.500
+[INFO] [1796187829.206758] [sweep_ems_node]: band free: I_tot=0.306 A  cmd=0.500 -> 0.500
+[INFO] [1796187829.559996] [sweep_ems_node]: t=  89.5s  cmd=0.500  act=0.488  err=+0.012 | I_fc=0.161 I_bt=0.169 v=1.01 SOC=0.776
+[INFO] [1796187829.607483] [sweep_ems_node]: band hold: I_tot=0.226 A  cmd=0.500 -> 0.500
+[INFO] [1796187829.707378] [sweep_ems_node]: band free: I_tot=0.330 A  cmd=0.500 -> 0.500
+[INFO] [1796187829.807256] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.617 -> 0.557
+[INFO] [1796187829.857214] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.617 -> 0.617
+[INFO] [1796187829.907004] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.617 -> 0.612
+[INFO] [1796187830.008422] [sweep_ems_node]: band free: I_tot=0.363 A  cmd=0.617 -> 0.617
+[INFO] [1796187830.056778] [sweep_ems_node]: band clip: I_tot=0.258 A  cmd=0.617 -> 0.515
+[INFO] [1796187830.057498] [sweep_ems_node]: t=  90.0s  cmd=0.515  act=0.594  err=-0.078 | I_fc=0.153 I_bt=0.105 v=1.02 SOC=0.776
+[INFO] [1796187830.307081] [sweep_ems_node]: band free: I_tot=0.363 A  cmd=0.617 -> 0.617
+[INFO] [1796187830.406708] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.617 -> 0.612
+[INFO] [1796187830.557006] [sweep_ems_node]: t=  90.5s  cmd=0.569  act=0.583  err=-0.014 | I_fc=0.169 I_bt=0.121 v=1.02 SOC=0.776
+[INFO] [1796187830.606621] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.617 -> 0.569
+[INFO] [1796187830.656429] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.617 -> 0.557
+[INFO] [1796187830.808444] [sweep_ems_node]: band free: I_tot=0.484 A  cmd=0.617 -> 0.617
+[INFO] [1796187830.856595] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.617 -> 0.557
+[INFO] [1796187830.906830] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.617 -> 0.617
+[INFO] [1796187831.056952] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.617 -> 0.557
+[INFO] [1796187831.057375] [sweep_ems_node]: t=  91.0s  cmd=0.557  act=0.514  err=+0.043 | I_fc=0.145 I_bt=0.137 v=1.02 SOC=0.776
+[INFO] [1796187831.356773] [sweep_ems_node]: band free: I_tot=0.451 A  cmd=0.617 -> 0.617
+[INFO] [1796187831.408256] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.617 -> 0.612
+[INFO] [1796187831.506672] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.733 -> 0.639
+[INFO] [1796187831.556928] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.733 -> 0.581
+[INFO] [1796187831.558084] [sweep_ems_node]: t=  91.5s  cmd=0.581  act=0.568  err=+0.013 | I_fc=0.169 I_bt=0.129 v=1.01 SOC=0.776
+[INFO] [1796187832.056852] [sweep_ems_node]: t=  92.0s  cmd=0.530  act=0.515  err=+0.015 | I_fc=0.137 I_bt=0.129 v=1.01 SOC=0.776
+[INFO] [1796187832.507189] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.733 -> 0.544
+[INFO] [1796187832.557334] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.733 -> 0.544
+[INFO] [1796187832.558083] [sweep_ems_node]: t=  92.5s  cmd=0.544  act=0.471  err=+0.073 | I_fc=0.129 I_bt=0.145 v=1.01 SOC=0.776
+[INFO] [1796187833.056876] [sweep_ems_node]: t=  93.0s  cmd=0.569  act=0.556  err=+0.014 | I_fc=0.161 I_bt=0.129 v=1.01 SOC=0.776
+[INFO] [1796187833.157004] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.850 -> 0.515
+[INFO] [1796187833.206720] [sweep_ems_node]: band clip: I_tot=0.363 A  cmd=0.850 -> 0.655
+[INFO] [1796187833.406615] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.850 -> 0.569
+[INFO] [1796187833.456680] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.850 -> 0.569
+[INFO] [1796187833.557314] [sweep_ems_node]: t=  93.5s  cmd=0.639  act=0.535  err=+0.104 | I_fc=0.185 I_bt=0.161 v=1.01 SOC=0.776
+[INFO] [1796187834.057193] [sweep_ems_node]: t=  94.0s  cmd=0.557  act=0.543  err=+0.014 | I_fc=0.153 I_bt=0.129 v=0.99 SOC=0.776
+[INFO] [1796187834.557208] [sweep_ems_node]: t=  94.5s  cmd=0.557  act=0.571  err=-0.015 | I_fc=0.161 I_bt=0.121 v=1.00 SOC=0.776
+[INFO] [1796187835.056423] [sweep_ems_node]: t=  95.0s  cmd=0.544  act=0.588  err=-0.044 | I_fc=0.161 I_bt=0.113 v=1.00 SOC=0.776
+[INFO] [1796187835.356751] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.733 -> 0.530
+[INFO] [1796187835.407213] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.733 -> 0.592
+[INFO] [1796187835.557127] [sweep_ems_node]: t=  95.5s  cmd=0.663  act=0.565  err=+0.098 | I_fc=0.210 I_bt=0.161 v=0.99 SOC=0.776
+[INFO] [1796187836.056765] [sweep_ems_node]: t=  96.0s  cmd=0.602  act=0.538  err=+0.064 | I_fc=0.169 I_bt=0.145 v=0.99 SOC=0.776
+[INFO] [1796187836.307276] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.733 -> 0.557
+[INFO] [1796187836.356752] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.733 -> 0.544
+[INFO] [1796187836.507212] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.617 -> 0.581
+[INFO] [1796187836.556914] [sweep_ems_node]: band free: I_tot=0.363 A  cmd=0.617 -> 0.617
+[INFO] [1796187836.557166] [sweep_ems_node]: t=  96.5s  cmd=0.617  act=0.556  err=+0.061 | I_fc=0.201 I_bt=0.161 v=0.98 SOC=0.776
+[INFO] [1796187836.606340] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.617 -> 0.592
+[INFO] [1796187837.007154] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.617 -> 0.617
+[INFO] [1796187837.056799] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.617 -> 0.544
+[INFO] [1796187837.057238] [sweep_ems_node]: t=  97.0s  cmd=0.544  act=0.588  err=-0.044 | I_fc=0.161 I_bt=0.113 v=0.98 SOC=0.776
+[INFO] [1796187837.106632] [sweep_ems_node]: band free: I_tot=0.403 A  cmd=0.617 -> 0.617
+[INFO] [1796187837.208170] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.617 -> 0.592
+[INFO] [1796187837.257914] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.617 -> 0.592
+[INFO] [1796187837.306539] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.617 -> 0.569
+[INFO] [1796187837.406653] [sweep_ems_node]: band free: I_tot=0.330 A  cmd=0.617 -> 0.617
+[INFO] [1796187837.456889] [sweep_ems_node]: band clip: I_tot=0.314 A  cmd=0.617 -> 0.602
+[INFO] [1796187837.508087] [sweep_ems_node]: band free: I_tot=0.403 A  cmd=0.617 -> 0.617
+[INFO] [1796187837.557219] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.617 -> 0.544
+[INFO] [1796187837.557895] [sweep_ems_node]: t=  97.5s  cmd=0.544  act=0.647  err=-0.103 | I_fc=0.177 I_bt=0.097 v=0.99 SOC=0.776
+[INFO] [1796187837.656883] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.617 -> 0.617
+[INFO] [1796187837.707160] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.617 -> 0.557
+[INFO] [1796187837.757211] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.617 -> 0.557
+[INFO] [1796187837.860772] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.617 -> 0.544
+[INFO] [1796187838.107368] [sweep_ems_node]: band free: I_tot=0.330 A  cmd=0.500 -> 0.500
+[INFO] [1796187838.108454] [sweep_ems_node]: t=  98.0s  cmd=0.500  act=0.537  err=-0.037 | I_fc=0.177 I_bt=0.153 v=1.00 SOC=0.776
+[INFO] [1796187838.607835] [sweep_ems_node]: t=  98.5s  cmd=0.500  act=0.487  err=+0.013 | I_fc=0.153 I_bt=0.161 v=1.00 SOC=0.776
+[INFO] [1796187839.106839] [sweep_ems_node]: t=  99.0s  cmd=0.500  act=0.513  err=-0.013 | I_fc=0.161 I_bt=0.153 v=1.02 SOC=0.776
+[INFO] [1796187839.606397] [sweep_ems_node]: band hold: I_tot=0.226 A  cmd=0.500 -> 0.500
+[INFO] [1796187839.606830] [sweep_ems_node]: t=  99.5s  cmd=0.500  act=0.500  err=+0.000 | I_fc=0.113 I_bt=0.113 v=1.01 SOC=0.776
+[INFO] [1796187839.656794] [sweep_ems_node]: band free: I_tot=0.282 A  cmd=0.500 -> 0.500
+[INFO] [1796187839.856334] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.383 -> 0.443
+[INFO] [1796187839.906904] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.383 -> 0.383
+[INFO] [1796187839.957353] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.383 -> 0.388
+[INFO] [1796187840.107300] [sweep_ems_node]: t= 100.0s  cmd=0.431  act=0.389  err=+0.042 | I_fc=0.113 I_bt=0.177 v=1.02 SOC=0.776
+[INFO] [1796187840.156319] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.383 -> 0.431
+[INFO] [1796187840.206371] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.383 -> 0.456
+[INFO] [1796187840.256452] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.383 -> 0.383
+[INFO] [1796187840.306958] [sweep_ems_node]: band clip: I_tot=0.314 A  cmd=0.383 -> 0.398
+[INFO] [1796187840.357204] [sweep_ems_node]: band free: I_tot=0.330 A  cmd=0.383 -> 0.383
+[INFO] [1796187840.457347] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.383 -> 0.388
+[INFO] [1796187840.507655] [sweep_ems_node]: band free: I_tot=0.355 A  cmd=0.383 -> 0.383
+[INFO] [1796187840.606968] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.383 -> 0.383
+[INFO] [1796187840.607629] [sweep_ems_node]: t= 100.5s  cmd=0.383  act=0.467  err=-0.083 | I_fc=0.113 I_bt=0.129 v=1.02 SOC=0.776
+[INFO] [1796187840.707111] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.383 -> 0.408
+[INFO] [1796187840.856739] [sweep_ems_node]: band free: I_tot=0.363 A  cmd=0.383 -> 0.383
+[INFO] [1796187841.006988] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.383 -> 0.388
+[INFO] [1796187841.109709] [sweep_ems_node]: t= 101.0s  cmd=0.456  act=0.412  err=+0.044 | I_fc=0.113 I_bt=0.161 v=1.01 SOC=0.776
+[INFO] [1796187841.256327] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.383 -> 0.419
+[INFO] [1796187841.307611] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.383 -> 0.419
+[INFO] [1796187841.607413] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.267 -> 0.485
+[INFO] [1796187841.608542] [sweep_ems_node]: t= 101.5s  cmd=0.485  act=0.533  err=-0.049 | I_fc=0.129 I_bt=0.113 v=1.01 SOC=0.776
+[INFO] [1796187841.662015] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.267 -> 0.470
+[INFO] [1796187842.059184] [teensy_bridge_node]: Comms: rx=5000 dropped=0 age=0ms link=OK
+[INFO] [1796187842.106877] [sweep_ems_node]: t= 102.0s  cmd=0.408  act=0.474  err=-0.065 | I_fc=0.145 I_bt=0.161 v=1.02 SOC=0.776
+[INFO] [1796187842.556961] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.267 -> 0.456
+[INFO] [1796187842.606824] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.267 -> 0.431
+[INFO] [1796187842.607000] [sweep_ems_node]: t= 102.5s  cmd=0.431  act=0.444  err=-0.014 | I_fc=0.129 I_bt=0.161 v=1.00 SOC=0.776
+[INFO] [1796187843.007650] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.267 -> 0.485
+[INFO] [1796187843.056959] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.267 -> 0.431
+[INFO] [1796187843.107712] [sweep_ems_node]: --- sweep cycle 6 ---
+[INFO] [1796187843.108035] [sweep_ems_node]: t= 103.0s  cmd=0.388  act=0.450  err=-0.062 | I_fc=0.145 I_bt=0.177 v=1.00 SOC=0.776
+[INFO] [1796187843.506603] [sweep_ems_node]: band hold: I_tot=0.226 A  cmd=0.150 -> 0.378
+[INFO] [1796187843.556983] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.150 -> 0.456
+[INFO] [1796187843.606917] [sweep_ems_node]: t= 103.5s  cmd=0.388  act=0.475  err=-0.087 | I_fc=0.153 I_bt=0.169 v=0.99 SOC=0.776
+[INFO] [1796187844.006676] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.150 -> 0.431
+[INFO] [1796187844.056893] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.150 -> 0.419
+[INFO] [1796187844.107024] [sweep_ems_node]: t= 104.0s  cmd=0.369  act=0.452  err=-0.083 | I_fc=0.153 I_bt=0.185 v=0.99 SOC=0.776
+[INFO] [1796187844.607477] [sweep_ems_node]: t= 104.5s  cmd=0.431  act=0.417  err=+0.014 | I_fc=0.121 I_bt=0.169 v=0.99 SOC=0.776
+[INFO] [1796187845.108951] [sweep_ems_node]: t= 105.0s  cmd=0.369  act=0.452  err=-0.083 | I_fc=0.153 I_bt=0.185 v=0.98 SOC=0.776
+[INFO] [1796187845.407935] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.267 -> 0.456
+[INFO] [1796187845.456623] [sweep_ems_node]: band clip: I_tot=0.258 A  cmd=0.267 -> 0.485
+[INFO] [1796187845.606984] [sweep_ems_node]: t= 105.5s  cmd=0.369  act=0.405  err=-0.035 | I_fc=0.137 I_bt=0.201 v=0.98 SOC=0.776
+[INFO] [1796187846.006814] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.267 -> 0.431
+[INFO] [1796187846.056585] [sweep_ems_node]: band clip: I_tot=0.338 A  cmd=0.267 -> 0.369
+[INFO] [1796187846.107437] [sweep_ems_node]: t= 106.0s  cmd=0.361  act=0.419  err=-0.058 | I_fc=0.145 I_bt=0.201 v=0.98 SOC=0.776
+[INFO] [1796187846.506995] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.383 -> 0.419
+[INFO] [1796187846.557008] [sweep_ems_node]: band free: I_tot=0.363 A  cmd=0.383 -> 0.383
+[INFO] [1796187846.606442] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.383 -> 0.388
+[INFO] [1796187846.607002] [sweep_ems_node]: t= 106.5s  cmd=0.388  act=0.400  err=-0.012 | I_fc=0.129 I_bt=0.193 v=0.98 SOC=0.776
+[INFO] [1796187846.806789] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.383 -> 0.419
+[INFO] [1796187846.856373] [sweep_ems_node]: band clip: I_tot=0.258 A  cmd=0.383 -> 0.485
+[INFO] [1796187846.906960] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.383 -> 0.485
+[INFO] [1796187846.956580] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.383 -> 0.408
+[INFO] [1796187847.056854] [sweep_ems_node]: band free: I_tot=0.403 A  cmd=0.383 -> 0.383
+[INFO] [1796187847.108960] [sweep_ems_node]: t= 107.0s  cmd=0.383  act=0.396  err=-0.013 | I_fc=0.153 I_bt=0.234 v=0.99 SOC=0.776
+[INFO] [1796187847.156894] [sweep_ems_node]: band clip: I_tot=0.314 A  cmd=0.383 -> 0.398
+[INFO] [1796187847.557170] [sweep_ems_node]: band free: I_tot=0.363 A  cmd=0.383 -> 0.383
+[INFO] [1796187847.606901] [sweep_ems_node]: t= 107.5s  cmd=0.383  act=0.417  err=-0.033 | I_fc=0.161 I_bt=0.226 v=0.99 SOC=0.776
+[INFO] [1796187847.706852] [sweep_ems_node]: band clip: I_tot=0.314 A  cmd=0.383 -> 0.398
+[INFO] [1796187847.857097] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.383 -> 0.388
+[INFO] [1796187847.906292] [sweep_ems_node]: band clip: I_tot=0.314 A  cmd=0.383 -> 0.398
+[INFO] [1796187848.006431] [sweep_ems_node]: band free: I_tot=0.363 A  cmd=0.383 -> 0.383
+[INFO] [1796187848.107118] [sweep_ems_node]: t= 108.0s  cmd=0.500  act=0.385  err=+0.115 | I_fc=0.121 I_bt=0.193 v=0.99 SOC=0.776
+[INFO] [1796187848.606795] [sweep_ems_node]: t= 108.5s  cmd=0.500  act=0.500  err=+0.000 | I_fc=0.177 I_bt=0.177 v=0.99 SOC=0.776
+[INFO] [1796187849.106988] [sweep_ems_node]: t= 109.0s  cmd=0.500  act=0.462  err=+0.038 | I_fc=0.145 I_bt=0.169 v=1.00 SOC=0.776
+[INFO] [1796187849.356256] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.500 -> 0.500
+[INFO] [1796187849.406366] [sweep_ems_node]: band free: I_tot=0.298 A  cmd=0.500 -> 0.500
+[INFO] [1796187849.607090] [sweep_ems_node]: t= 109.5s  cmd=0.500  act=0.487  err=+0.013 | I_fc=0.153 I_bt=0.161 v=1.01 SOC=0.776
+[INFO] [1796187849.807755] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.617 -> 0.581
+[INFO] [1796187849.906928] [sweep_ems_node]: band free: I_tot=0.330 A  cmd=0.617 -> 0.617
+[INFO] [1796187849.957134] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.617 -> 0.592
+[INFO] [1796187850.007078] [sweep_ems_node]: band free: I_tot=0.338 A  cmd=0.617 -> 0.617
+[INFO] [1796187850.056674] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.617 -> 0.530
+[INFO] [1796187850.107080] [sweep_ems_node]: t= 110.0s  cmd=0.592  act=0.553  err=+0.039 | I_fc=0.169 I_bt=0.137 v=1.02 SOC=0.776
+[INFO] [1796187850.406692] [sweep_ems_node]: band free: I_tot=0.347 A  cmd=0.617 -> 0.617
+[INFO] [1796187850.509344] [sweep_ems_node]: band clip: I_tot=0.314 A  cmd=0.617 -> 0.602
+[INFO] [1796187850.607242] [sweep_ems_node]: t= 110.5s  cmd=0.557  act=0.600  err=-0.043 | I_fc=0.169 I_bt=0.113 v=1.01 SOC=0.776
+[INFO] [1796187850.906847] [sweep_ems_node]: band free: I_tot=0.379 A  cmd=0.617 -> 0.617
+[INFO] [1796187851.006746] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.617 -> 0.612
+[INFO] [1796187851.056761] [sweep_ems_node]: band free: I_tot=0.347 A  cmd=0.617 -> 0.617
+[INFO] [1796187851.106880] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.617 -> 0.592
+[INFO] [1796187851.107150] [sweep_ems_node]: t= 111.0s  cmd=0.592  act=0.684  err=-0.092 | I_fc=0.210 I_bt=0.097 v=1.01 SOC=0.775
+[INFO] [1796187851.306299] [sweep_ems_node]: band free: I_tot=0.355 A  cmd=0.617 -> 0.617
+[INFO] [1796187851.406736] [sweep_ems_node]: band clip: I_tot=0.306 A  cmd=0.617 -> 0.592
+[INFO] [1796187851.607855] [sweep_ems_node]: t= 111.5s  cmd=0.557  act=0.571  err=-0.015 | I_fc=0.161 I_bt=0.121 v=1.03 SOC=0.775
+[INFO] [1796187852.106757] [sweep_ems_node]: band hold: I_tot=0.218 A  cmd=0.733 -> 0.581
+[INFO] [1796187852.107264] [sweep_ems_node]: t= 112.0s  cmd=0.581  act=0.593  err=-0.012 | I_fc=0.129 I_bt=0.089 v=1.03 SOC=0.775
+[INFO] [1796187852.306720] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.733 -> 0.544
+[INFO] [1796187852.606776] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.733 -> 0.569
+[INFO] [1796187852.607125] [sweep_ems_node]: t= 112.5s  cmd=0.569  act=0.621  err=-0.052 | I_fc=0.145 I_bt=0.089 v=1.02 SOC=0.775
+[INFO] [1796187852.706430] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.733 -> 0.557
+[INFO] [1796187853.107203] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.850 -> 0.602
+[INFO] [1796187853.107404] [sweep_ems_node]: t= 113.0s  cmd=0.602  act=0.500  err=+0.102 | I_fc=0.121 I_bt=0.121 v=1.02 SOC=0.775
+[INFO] [1796187853.157115] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.850 -> 0.530
+[INFO] [1796187853.456493] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.850 -> 0.702
+[INFO] [1796187853.556807] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.850 -> 0.581
+[INFO] [1796187853.606932] [sweep_ems_node]: t= 113.5s  cmd=0.602  act=0.487  err=+0.115 | I_fc=0.153 I_bt=0.161 v=1.01 SOC=0.775
+[INFO] [1796187854.008286] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.850 -> 0.622
+[INFO] [1796187854.056771] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.850 -> 0.544
+[INFO] [1796187854.106642] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.850 -> 0.544
+[INFO] [1796187854.107431] [sweep_ems_node]: t= 114.0s  cmd=0.544  act=0.533  err=+0.010 | I_fc=0.129 I_bt=0.113 v=1.02 SOC=0.775
+[INFO] [1796187854.157478] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.850 -> 0.581
+[INFO] [1796187854.606802] [sweep_ems_node]: t= 114.5s  cmd=0.544  act=0.559  err=-0.015 | I_fc=0.153 I_bt=0.121 v=1.01 SOC=0.775
+[INFO] [1796187854.656244] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.850 -> 0.544
+[INFO] [1796187854.706806] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.850 -> 0.581
+[INFO] [1796187855.106802] [sweep_ems_node]: t= 115.0s  cmd=0.581  act=0.514  err=+0.067 | I_fc=0.153 I_bt=0.145 v=1.01 SOC=0.775
+[INFO] [1796187855.256832] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.733 -> 0.647
+[INFO] [1796187855.307123] [sweep_ems_node]: band clip: I_tot=0.290 A  cmd=0.733 -> 0.569
+[INFO] [1796187855.507909] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.733 -> 0.592
+[INFO] [1796187855.556898] [sweep_ems_node]: band clip: I_tot=0.274 A  cmd=0.733 -> 0.544
+[INFO] [1796187855.607040] [sweep_ems_node]: t= 115.5s  cmd=0.557  act=0.514  err=+0.043 | I_fc=0.145 I_bt=0.137 v=1.00 SOC=0.775
+[INFO] [1796187855.956398] [sweep_ems_node]: band hold: I_tot=0.250 A  cmd=0.733 -> 0.581
+[INFO] [1796187856.057222] [sweep_ems_node]: band clip: I_tot=0.282 A  cmd=0.733 -> 0.557
+[INFO] [1796187856.107365] [sweep_ems_node]: t= 116.0s  cmd=0.530  act=0.485  err=+0.045 | I_fc=0.129 I_bt=0.137 v=0.99 SOC=0.775
+[INFO] [1796187856.306730] [sweep_ems_node]: band hold: I_tot=0.234 A  cmd=0.733 -> 0.622
+[INFO] [1796187856.356873] [sweep_ems_node]: band clip: I_tot=0.314 A  cmd=0.733 -> 0.602
+[INFO] [1796187856.556806] [sweep_ems_node]: band hold: I_tot=0.242 A  cmd=0.617 -> 0.557
+[INFO] [1796187856.606797] [sweep_ems_node]: band clip: I_tot=0.266 A  cmd=0.617 -> 0.530
+[INFO] [1796187856.607153] [sweep_ems_node]: t= 116.5s  cmd=0.530  act=0.606  err=-0.076 | I_fc=0.161 I_bt=0.105 v=0.99 SOC=0.775
+[INFO] [1796187856.657533] [sweep_ems_node]: band free: I_tot=0.387 A  cmd=0.617 -> 0.617
+[INFO] [1796187856.706561] [sweep_ems_node]: band clip: I_tot=0.298 A  cmd=0.617 -> 0.581
+[INFO] [1796187856.756319] [sweep_ems_node]: band free: I_tot=0.427 A  cmd=0.617 -> 0.617
+[INFO] [1796187856.806906] [sweep_ems_node]: band clip: I_tot=0.322 A  cmd=0.617 -> 0.612
+[INFO] [1796187857.106865] [sweep_ems_node]: t= 117.0s  cmd=0.592  act=0.553  err=+0.039 | I_fc=0.169 I_bt=0.137 v=0.98 SOC=0.775
+[INFO] [1796187857.156890] [sweep_ems_node]: band hold: I_tot=0.024 A  cmd=0.617 -> 0.592
+[INFO] [1796187857.576029] [sweep_ems_node]: Sweep shutdown — SAFE published
+[INFO] [1796187857.884838] [teensy_bridge_node]: Bridge shutdown — SAFE sent to Teensy

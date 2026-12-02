@@ -1,0 +1,377 @@
+{
+ "config": {
+  "charge_goal": 0.0,
+  "la_faults": null,
+  "live": {
+   "bridge_params": {},
+   "charge_goal_zeroed_frames": 0,
+   "cycle": "FTP75_smoothed_50Hz_3.5mps.csv",
+   "cycle_len_s": 333.0,
+   "cycle_params": {
+    "csv_path": "C:\\PiEmulator\\_internal\\pi_emulator\\drive_cycles\\FTP75_smoothed_50Hz_3.5mps.csv"
+   },
+   "cycle_peak_mps": 3.5,
+   "duration_s": 345.0,
+   "ems": "simple",
+   "ems_params": {},
+   "frames_from_bridge": 423,
+   "gaps_s": [
+    3.0,
+    2.0,
+    1.0
+   ],
+   "mode_rejected_frames": 0,
+   "record": true,
+   "share_clamped_frames": 301,
+   "v_clamped_frames": 0,
+   "v_max": 4.0
+  },
+  "lookahead": false,
+  "profile": {
+   "duration_s": 345.0,
+   "key": "live:simple+FTP75_smoothed_50Hz_3.5mps",
+   "kind": "policy",
+   "la_faults_default": null,
+   "lookahead_default": false,
+   "points": 0,
+   "run_entry_s": 0.0,
+   "run_exit_s": 345.0,
+   "source": "tools/pi_ros_nodes (D-148)",
+   "title": "live EMS simple, drive cycle FTP75_smoothed_50Hz_3.5mps.csv"
+  },
+  "share": {
+   "clamped": true,
+   "spec": "live (the bridge's command)"
+  },
+  "share_override": false
+ },
+ "firmware_banner": {
+  "bench_test": null,
+  "build": {
+   "bench_test": 1,
+   "fc_charge_allowed": 0,
+   "fw": 39,
+   "hil_sim": 0,
+   "use_drive_feedforward": 1,
+   "use_ethernet": 1
+  },
+  "build_line": "[BUILD] fw=39 BENCH_TEST=1 HIL_SIM=0 USE_ETHERNET=1 USE_DRIVE_FEEDFORWARD=1 FC_CHARGE_ALLOWED=0",
+  "ff_off_build": false,
+  "fw_version": null,
+  "fw_version_logged": null,
+  "hil_sim": null,
+  "ip": null,
+  "lines": [],
+  "seen": false,
+  "use_ethernet": null
+ },
+ "firmware_build_line": "[BUILD] fw=39 BENCH_TEST=1 HIL_SIM=0 USE_ETHERNET=1 USE_DRIVE_FEEDFORWARD=1 FC_CHARGE_ALLOWED=0",
+ "format": 1,
+ "laptop": {
+  "clock_at_start": {
+   "local_iso": "2026-12-01T20:54:42-0800",
+   "perf_counter": 61998.7925087,
+   "time_time": 1796187282.614114,
+   "tz": [
+    "Pacific Standard Time",
+    "Pacific Daylight Time"
+   ],
+   "utc_iso": "2026-12-02T04:54:42Z"
+  },
+  "frozen_exe": true,
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.13 (main, May 10 2026, 19:35:37) [MSC v.1944 64 bit (AMD64)]"
+ },
+ "link": {
+  "bind": [
+   "192.168.1.100",
+   5000
+  ],
+  "teensy": [
+   "192.168.1.50",
+   5001
+  ]
+ },
+ "live": {
+  "bridge": {
+   "bridge_destinations": {
+    "192.168.1.50:5001": 164
+   },
+   "datagrams_from_bridge": 164,
+   "invalid": 0,
+   "modes": {
+    "BATT": 137,
+    "SAFE": 27
+   },
+   "telemetry_dropped": 0,
+   "telemetry_fed": 502
+  },
+  "bridge_silent_t_s": null,
+  "launched": [
+   [
+    0.001,
+    "bridge",
+    []
+   ],
+   [
+    3.002,
+    "simple",
+    []
+   ],
+   [
+    6.001,
+    "drive_cycle",
+    [
+     "--ros-args",
+     "-p",
+     "csv_path:=C:\\PiEmulator\\_internal\\pi_emulator\\drive_cycles\\FTP75_smoothed_50Hz_3.5mps.csv"
+    ]
+   ]
+  ],
+  "load_errors": [],
+  "log_lines_dropped": 0,
+  "node_errors": [
+   [
+    "drive_cycle",
+    "Traceback (most recent call last):\n  File \"pi_emulator\\rosshim.py\", line 567, in run\n  File \"C:\\PiEmulator\\_internal\\pi_ros_nodes\\drive_cycle_node_newbuild.py\", line 257, in main\n    rclpy.spin(node)\n  File \"pi_emulator\\rosshim.py\", line 596, in _spin\n  File \"pi_emulator\\rosshim.py\", line 406, in _spin_once\n  File \"C:\\PiEmulator\\_internal\\pi_ros_nodes\\drive_cycle_node_newbuild.py\", line 225, in _publish\n    v_ref, P_dem, P_mech = self._get_current(elapsed)\n    ^^^^^^^^^^^^^^^^^^^^\nValueError: not enough values to unpack (expected 3, got 2)\n"
+   ]
+  ],
+  "node_files": {
+   "bridge": {
+    "file": "teensy_bridge_node_2026-11-03A.py",
+    "matches_source": true,
+    "sha256": "8215f9ef174f700874362902d6607f92143a97a783b6eef57a45ac5f3e9149fc",
+    "source": "references/EMS/Pi_2026-11-05/teensy_bridge_node_2026-11-03A.py"
+   },
+   "drive_cycle": {
+    "file": "drive_cycle_node_newbuild.py",
+    "matches_source": true,
+    "sha256": "3cfce89e27625c143f54791f5eb279fbf0b597111a4f497e289fff40f4d821ca",
+    "source": "references/EMS/Pi_2026-11-03/EMS/ROS2/drive_cycle_node_newbuild.py"
+   },
+   "simple": {
+    "file": "simple_ems_node_2026-10-20A.py",
+    "matches_source": true,
+    "sha256": "94b5d637ec7ce33e272f3d97269698554cfeec70faa376266cdf4c4692e5d4bd",
+    "source": "references/EMS/Pi_2026-11-03/EMS/ROS2/simple_ems_node_2026-10-20A.py"
+   }
+  },
+  "parameters": {
+   "drive_cycle_node": {
+    "csv_path": "C:\\PiEmulator\\_internal\\pi_emulator\\drive_cycles\\FTP75_smoothed_50Hz_3.5mps.csv",
+    "loop": false,
+    "publish_hz": 20.0,
+    "road_a0": 0.0,
+    "road_a1": 4.0297,
+    "road_a2": 0.4658,
+    "road_a4": 1.1695,
+    "start_delay": 3.0,
+    "vehicle_mass": 3.5
+   },
+   "simple_ems_node": {
+    "control_hz": 20.0,
+    "soc_high": 0.78,
+    "soc_low": 0.32
+   },
+   "teensy_bridge_node": {
+    "boost_efficiency": 0.9,
+    "comms_hz": 1.0,
+    "h2_eta_boost": 0.9,
+    "h2_n_cells": 14,
+    "h2_purge_ml_min": 0.0,
+    "pack_capacity_ah": 5.0,
+    "pack_r1_ohm": 0.0,
+    "pack_r_int_ohm": 0.05,
+    "pack_tau_s": 30.0,
+    "publish_hz": 50.0,
+    "share_min_i_a": 0.05,
+    "soc_i_batt_bidirectional": false,
+    "soc_i_charge_bus_side": false,
+    "soc_init": -1.0,
+    "soc_k_load": 0.002,
+    "soc_k_rest": 0.05,
+    "soc_p0": 0.01,
+    "soc_q_soc": 1e-09,
+    "soc_q_v1": 1e-07,
+    "soc_r_meas": 0.0004,
+    "soc_rest_i_a": 0.05,
+    "soc_rest_s": 3.0,
+    "teensy_ip": "192.168.1.50"
+   }
+  },
+  "qos_mismatch": [],
+  "rosbag": {
+   "closed": true,
+   "dropped": 0,
+   "folder": "rosbag_simple_2026-12-01_20-54-47",
+   "messages": 843,
+   "started_after_launch_s": 5.005,
+   "stopped_run_t_s": 9.087,
+   "write_error": null
+  },
+  "route": "D-148 (rosshim, no ROS 2)",
+  "spec": {
+   "bridge_params": {},
+   "cycle": "FTP75_smoothed_50Hz_3.5mps.csv",
+   "cycle_len_s": 333.0,
+   "cycle_params": {
+    "csv_path": "C:\\PiEmulator\\_internal\\pi_emulator\\drive_cycles\\FTP75_smoothed_50Hz_3.5mps.csv"
+   },
+   "cycle_peak_mps": 3.5,
+   "duration_s": 345.0,
+   "ems": "simple",
+   "ems_params": {},
+   "gaps_s": [
+    3.0,
+    2.0,
+    1.0
+   ],
+   "record": true
+  },
+  "topic_counts": {
+   "/comms_status": 10,
+   "/drive_cycle": 59,
+   "/drive_cycle_status": 2,
+   "/ems_command": 138,
+   "/ems_diagnostics": 138,
+   "/h2_usage": 509,
+   "/soc_diagnostics": 509,
+   "/vehicle_state": 509
+  }
+ },
+ "options": {
+  "bind_ip": "192.168.1.100",
+  "cmd": null,
+  "com": null,
+  "command_port": 5001,
+  "drop_every": null,
+  "expect_bench_test": 1,
+  "force": false,
+  "late_every": null,
+  "late_ms": 8.0,
+  "lookahead": null,
+  "no_run_log": false,
+  "plan_step": "fw39-bench/11 live-simple-ftp75",
+  "preflight_s": 2.0,
+  "rate_every": 0.0,
+  "runs_dir": "C:\\PiEmulator\\runs\\plan_fw39-bench_20261201_203437",
+  "share": null,
+  "share_override": false,
+  "teensy_ip": "192.168.1.50",
+  "telemetry_port": 5000,
+  "vbatt_stop": 7.6
+ },
+ "profile_title": "live EMS simple, drive cycle FTP75_smoothed_50Hz_3.5mps.csv",
+ "results": {
+  "board_entered_run": true,
+  "board_idle_after_stop": true,
+  "board_state_final": 1,
+  "duration_s": 10.554122099994856,
+  "emergency_safe_sent": 0,
+  "end_reason": "stopped: Pi node stopped: drive_cycle (ValueError: not enough values to unpack (expected 3, got 2))",
+  "errors": [],
+  "first_run_request_t_s": 3.060001199999533,
+  "freezes": 0,
+  "idle_reply": "Idle keys: T = State 98 (TEST) | S = 1 Hz sensor stream on/off | L = Run log on/off (RLnnnn.BLG, samples Idle/Run/Finish) | # = loop/share/drive rates since the last # (also in Run) | ? = this list",
+  "laptop_clock_at_end": {
+   "local_iso": "2026-12-01T20:54:53-0800",
+   "perf_counter": 62009.5130129,
+   "time_time": 1796187293.335487,
+   "tz": [
+    "Pacific Standard Time",
+    "Pacific Daylight Time"
+   ],
+   "utc_iso": "2026-12-02T04:54:53Z"
+  },
+  "lookahead_summary": null,
+  "packet_rate": {
+   "counter_breaks": 0,
+   "frame_breaks": 0,
+   "lengths": [
+    22
+   ],
+   "max_ms": 20.924700002069585,
+   "mean_ms": 19.998936401667933,
+   "min_ms": 19.07509999728063,
+   "outside_20pm0p2": 5,
+   "outside_fraction": 0.010460251046025104,
+   "p50_ms": 19.99999999679858,
+   "p999_ms": 20.924700002069585,
+   "p99_ms": 20.0842999984161,
+   "packets": 479,
+   "spacings": 478,
+   "verdict": "FAIL"
+  },
+  "packets_sent": 479,
+  "rate_lines": [],
+  "run_log": {
+   "armed": true,
+   "blg_name": "RL0238.BLG",
+   "closed": {
+    "dropped": 0,
+    "name": "RL0238.BLG",
+    "records": 9189
+   },
+   "notes": [],
+   "teensy_ms_at_open": 1454593
+  },
+  "state_lines": [
+   [
+    62002.0193322,
+    "State 1 -> State 2 (RUN)"
+   ],
+   [
+    62008.0395463,
+    "State 2 -> State 3 (FINISH)"
+   ],
+   [
+    62008.0400951,
+    "State 3 -> State 1 (IDLE)"
+   ]
+  ],
+  "stop_reason": "Pi node stopped: drive_cycle (ValueError: not enough values to unpack (expected 3, got 2))",
+  "stop_t_s": 9.061219799994433,
+  "telemetry": {
+   "bad": 0,
+   "counter_gaps": 0,
+   "foreign": 0,
+   "last": {
+    "I_batt": 0.056410253047943115,
+    "I_charge": 0.0,
+    "I_fc": 0.0,
+    "V_batt": 7.959809303283691,
+    "V_bus": 15.934962272644043,
+    "V_chg": 0.0,
+    "V_fc": 10.012240409851074,
+    "V_rgn": 13.609764099121094,
+    "charger_status": 0,
+    "checksum": 122,
+    "droop_bt_q16": 30595,
+    "droop_fc_q16": 31665,
+    "error_code": 0,
+    "error_source_state": 0,
+    "fault_flags": 0,
+    "pkt_counter": 3986,
+    "power_share_actual": 0.0,
+    "switch_state": 38,
+    "sync": 170,
+    "timestamp_ms": 1465148,
+    "v_actual": 0.0
+   },
+   "packets": 507,
+   "teensy_ms_first": 1454444,
+   "teensy_ms_last": 1465148
+  },
+  "usb_notes": [],
+  "valid_33_byte_before_run_request": false
+ },
+ "run_label": "11_live-simple-ftp75_20261201_205441",
+ "run_tag": 1112052910,
+ "run_tag_hex": "0x424894AE",
+ "tool": "pi_emulator",
+ "usb": {
+  "connected": true,
+  "port": "COM8"
+ },
+ "version": "1.2.0"
+}

@@ -1,0 +1,211 @@
+{
+ "config": {
+  "charge_goal": 0.0,
+  "la_faults": null,
+  "lookahead": false,
+  "profile": {
+   "duration_s": 31.0,
+   "key": "idle:rates",
+   "kind": "policy",
+   "la_faults_default": null,
+   "lookahead_default": false,
+   "points": 2,
+   "run_entry_s": 1000000000.0,
+   "run_exit_s": 1000000000.0,
+   "source": "WQ-079 idle-rates step",
+   "title": "Idle rates: 30 s dwell, '#' at start and end"
+  },
+  "share": {
+   "clamped": false,
+   "raw": [
+    0.5
+   ],
+   "spec": "hold:0.5",
+   "values": [
+    0.5
+   ]
+  },
+  "share_override": false
+ },
+ "firmware_banner": {
+  "bench_test": null,
+  "build": {
+   "bench_test": 1,
+   "fc_charge_allowed": 0,
+   "fw": 39,
+   "hil_sim": 0,
+   "use_drive_feedforward": 1,
+   "use_ethernet": 1
+  },
+  "build_line": "[BUILD] fw=39 BENCH_TEST=1 HIL_SIM=0 USE_ETHERNET=1 USE_DRIVE_FEEDFORWARD=1 FC_CHARGE_ALLOWED=0",
+  "ff_off_build": false,
+  "fw_version": null,
+  "fw_version_logged": null,
+  "hil_sim": null,
+  "ip": null,
+  "lines": [],
+  "seen": false,
+  "use_ethernet": null
+ },
+ "firmware_build_line": "[BUILD] fw=39 BENCH_TEST=1 HIL_SIM=0 USE_ETHERNET=1 USE_DRIVE_FEEDFORWARD=1 FC_CHARGE_ALLOWED=0",
+ "format": 1,
+ "laptop": {
+  "clock_at_start": {
+   "local_iso": "2026-12-01T20:34:38-0800",
+   "perf_counter": 60794.8456099,
+   "time_time": 1796186078.666517,
+   "tz": [
+    "Pacific Standard Time",
+    "Pacific Daylight Time"
+   ],
+   "utc_iso": "2026-12-02T04:34:38Z"
+  },
+  "frozen_exe": true,
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.13 (main, May 10 2026, 19:35:37) [MSC v.1944 64 bit (AMD64)]"
+ },
+ "link": {
+  "bind": [
+   "192.168.1.100",
+   5000
+  ],
+  "teensy": [
+   "192.168.1.50",
+   5001
+  ]
+ },
+ "options": {
+  "bind_ip": "192.168.1.100",
+  "cmd": null,
+  "com": null,
+  "command_port": 5001,
+  "drop_every": null,
+  "expect_bench_test": 1,
+  "force": false,
+  "late_every": null,
+  "late_ms": 8.0,
+  "lookahead": "off",
+  "no_run_log": true,
+  "plan_step": "fw39-bench/01 idle-rates-nolog",
+  "preflight_s": 2.0,
+  "rate_every": 0.0,
+  "runs_dir": "C:\\PiEmulator\\runs\\plan_fw39-bench_20261201_203437",
+  "share": null,
+  "share_override": false,
+  "teensy_ip": "192.168.1.50",
+  "telemetry_port": 5000,
+  "vbatt_stop": 7.6
+ },
+ "profile_title": "Idle rates: 30 s dwell, '#' at start and end",
+ "results": {
+  "board_entered_run": false,
+  "board_idle_after_stop": true,
+  "board_state_final": 1,
+  "duration_s": 31.511483100002806,
+  "emergency_safe_sent": 0,
+  "end_reason": "complete",
+  "errors": [],
+  "first_run_request_t_s": null,
+  "freezes": 0,
+  "idle_rates": {
+   "dwell_s": 30.0,
+   "hash_sent_t_s": [
+    0.0008245999997598119,
+    30.005148800002644
+   ]
+  },
+  "idle_reply": "Idle keys: T = State 98 (TEST) | S = 1 Hz sensor stream on/off | L = Run log on/off (RLnnnn.BLG, samples Idle/Run/Finish) | # = loop/share/drive rates since the last # (also in Run) | ? = this list",
+  "laptop_clock_at_end": {
+   "local_iso": "2026-12-01T20:35:10-0800",
+   "perf_counter": 60826.5344127,
+   "time_time": 1796186110.3522315,
+   "tz": [
+    "Pacific Standard Time",
+    "Pacific Daylight Time"
+   ],
+   "utc_iso": "2026-12-02T04:35:10Z"
+  },
+  "lookahead_summary": null,
+  "packet_rate": {
+   "counter_breaks": 0,
+   "frame_breaks": 0,
+   "lengths": [
+    22
+   ],
+   "max_ms": 22.885200000018813,
+   "mean_ms": 19.9992818412711,
+   "min_ms": 17.114199996285606,
+   "outside_20pm0p2": 18,
+   "outside_fraction": 0.011428571428571429,
+   "p50_ms": 19.99999999679858,
+   "p999_ms": 22.035900001355913,
+   "p99_ms": 20.075799999176525,
+   "packets": 1576,
+   "spacings": 1575,
+   "verdict": "FAIL"
+  },
+  "packets_sent": 1576,
+  "rate_lines": [
+   [
+    60795.0397711,
+    "rate: dt=250685270us loops=431423 share=0 drive=0 | loop=1720.97Hz share=0.00Hz drive=0.00Hz"
+   ],
+   [
+    60825.0335277,
+    "rate: dt=29994117us loops=52533 share=0 drive=0 | loop=1751.44Hz share=0.00Hz drive=0.00Hz"
+   ]
+  ],
+  "run_log": {
+   "armed": false,
+   "blg_name": null,
+   "closed": null,
+   "notes": [],
+   "teensy_ms_at_open": null
+  },
+  "state_lines": [],
+  "stop_reason": "complete",
+  "stop_t_s": 31.002553800004534,
+  "telemetry": {
+   "bad": 0,
+   "counter_gaps": 0,
+   "foreign": 0,
+   "last": {
+    "I_batt": 0.0,
+    "I_charge": 0.0,
+    "I_fc": 0.0,
+    "V_batt": 8.109715461730957,
+    "V_bus": 15.94859790802002,
+    "V_chg": 0.15010769665241241,
+    "V_fc": 10.012240409851074,
+    "V_rgn": 0.1929956078529358,
+    "charger_status": 0,
+    "checksum": 176,
+    "droop_bt_q16": 0,
+    "droop_fc_q16": 0,
+    "error_code": 0,
+    "error_source_state": 0,
+    "fault_flags": 0,
+    "pkt_counter": 13231,
+    "power_share_actual": 1.0,
+    "switch_state": 35,
+    "sync": 170,
+    "timestamp_ms": 282160,
+    "v_actual": 0.0
+   },
+   "packets": 1509,
+   "teensy_ms_first": 250492,
+   "teensy_ms_last": 282160
+  },
+  "usb_notes": [],
+  "valid_33_byte_before_run_request": null
+ },
+ "run_label": "01_idle-rates-nolog_20261201_203437",
+ "run_tag": 1331702585,
+ "run_tag_hex": "0x4F602B39",
+ "tool": "pi_emulator",
+ "usb": {
+  "connected": true,
+  "port": "COM8"
+ },
+ "version": "1.2.0"
+}
