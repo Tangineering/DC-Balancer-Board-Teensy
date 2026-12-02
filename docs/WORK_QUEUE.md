@@ -1352,7 +1352,7 @@ mean (`tools/benchlog_analysis/scout_batch.py`, then the `pi-emulator-plan-analy
 ### WQ-085 Ag105 Poll Stall — Stop pollAg105() from stalling the loop 51 ms on an I2C timeout
 
 - **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any (build, tests), owner-machine (bench check)
-- **Added:** 2026-12-02 by orchestration session, from the fw39-bench plan analysis of 2026-12-02 (commit ab7875d)
+- **Added:** 2026-12-02 by orchestration session, from the fw39-bench plan analysis of 2026-12-02 (commit ab7875d) · **Updated:** 2026-12-02 by orchestration session (Ag105 was absent during the runs; mechanism reread as an open-bus Wire timeout; FR-07 engine named as the permanent fix in WQ-043)
 - **Depends on:** — · **Blocks:** —
 
 **Context.** The fw39-bench and fw39-ffoff plans of 2026-12-02 (`logs/plan_fw39-bench_20261202_134354/PLAN_FINDINGS.md`
@@ -1364,14 +1364,20 @@ previous telemetry stamp, and the telemetry interval around it is 72 ms with `pk
 Two analysis agents derived the mechanism independently (confidence medium-high): `loop()` calls `pollAg105()` on every
 telemetry-gate pass (`teensy_controller/teensy_controller.ino:8322-8323`), and `pollAg105()` (`:18333`) issues the
 0x06 read (`:18436-18439`, `Wire.endTransmission(false)` then `Wire.requestFrom(AG105_ADDR, 2)`) whether or not
-`chargerHasPower()` is true. On this board revision the charger is unpowered in every bench state (REGEN is held LOW by
-`AG105_VBATN_ISOLATED` 0 and `FC_CHARGE_ALLOWED` is 0), so the read normally NACKs in microseconds; occasionally it runs
-into the Teensy 4 Wire timeout (about 50 ms) instead. What holds the bus is UNVERIFIED. The firmware never calls a
+`chargerHasPower()` is true. During these runs the Ag105 was REMOVED from the board and the BQ25798 charger was not yet
+fitted (Ricky, relayed by the analysis session, f4c5edb): nothing answers at 0x30, and pins 18/19 see only the MB
+RSDA/RSCL 10 kOhm pull-ups and the open Ag105 traces. A normal poll NACKs fast (the telemetry-slot passes carry about
+200 us extra). The rare 51 ms passes are therefore not a device holding SCL: most likely the master saw the bus busy or
+lost arbitration after a glitch on the open lines (noise pickup on the open stub is plausible, UNVERIFIED) and waited
+out the Teensy 4 Wire timeout (about 50 ms). The defect is the blocking Wire call with a 50 ms timeout inside `loop()`,
+whatever starts it. The BQ25798 sits on the same bus and pull-ups, so its permanent fix is the FR-07 non-blocking I2C
+engine with a transaction cap (`docs/charger_bq25798_wiring_design_2026-11-05.md` r1-12), built in WQ-043 BQ25798
+Charger Firmware; this item is the fw v39 interim. The firmware never calls a
 Wire timeout setter (`Wire.begin()` at `:18561` only). `telemAvgOnSend()` is stamped after the poll (`:8326`), so the
 WQ-055 telemetry tracking hides these stalls; only `loop_period_max_us` shows them.
 
 **Scope.**
-- Skip the I2C transaction in `pollAg105()` while `chargerHasPower()` is false. Keep the unpowered block's clears
+- Skip the I2C transaction in `pollAg105()` whenever the charger cannot answer: while `chargerHasPower()` is false (this already covers an absent charger on every bench state, since no charger power path opens). Keep the unpowered block's clears
   (`ag105Configured`, `ag105DataValid`, `I_charge`, `ag105MeasUnavailable`, `ag105MpptResetSession()`) unchanged.
 - Bound the worst-case duration of every Ag105 Wire transaction on the polled path (`pollAg105()` and the lazy config
   writes it calls, `:17842`, `:17868`, `:17900`), either with the Teensy 4 Wire library's timeout control if it has
@@ -1383,8 +1389,8 @@ WQ-055 telemetry tracking hides these stalls; only `loop_period_max_us` shows th
   change there is needed.
 - Tests in `test/`: an unpowered charger issues no Wire transaction from `pollAg105()`; a powered, settled charger still
   polls 0x06 and still faults per the existing rules; the counter increments on a scripted NACK.
-- Out of scope: the `J` bench tool, telemetry v5 (WQ-011 Telemetry Protocol V5), BLG v11 (WQ-043), the Ag105 hardware
-  question of what holds the bus.
+- Out of scope: the `J` bench tool, telemetry v5 (WQ-011 Telemetry Protocol V5), BLG v11 and the FR-07 non-blocking
+  I2C engine (both WQ-043), the hardware question of what glitches the open bus.
 
 **Acceptance.**
 - Agent-verifiable: all four firmware test targets pass with the new tests; Teensy 4.1 compiles with 0 warnings in the
