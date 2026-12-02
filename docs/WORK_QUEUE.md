@@ -30,7 +30,7 @@ How to use it:
 
 ```yaml
 next_id: WQ-084
-updated: 2026-12-01
+updated: 2026-12-02
 ```
 
 ## Index
@@ -48,7 +48,7 @@ updated: 2026-12-01
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-080 | Run Log Preallocation | Stop Run-log file growth from stalling the loop past the 32 MiB preallocation | P1 | M | blocked:owner-machine | — | firmware |
 | WQ-073 | Look-Ahead Fallback Unlatch | Clear the FFL-18 look-ahead latch after a sustained 22-byte fall-back | P1 | M | blocked:owner-machine | — | firmware |
-| WQ-083 | Lookahead Fallback Ramp Leg | Add a HIL leg that drops to 22-byte packets mid-ramp and scores the WQ-073 clear | P1 | M | queued | — | hil |
+| WQ-083 | Lookahead Fallback Ramp Leg | Add a HIL leg that drops to 22-byte packets mid-ramp and scores the WQ-073 clear | P1 | M | claimed:round-20261202-1 | — | hil |
 | WQ-081 | Emulator Node Clock | Give the live-EMS nodes a fine clock and record emulator process stalls | P1 | S | queued | — | tooling |
 | WQ-082 | Bench Plan Validity | Make bench plans run each step on the intended drive law and score timing correctly | P1 | M | queued | — | tooling |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
@@ -1444,7 +1444,7 @@ next plan run.
 
 ### WQ-083 Lookahead Fallback Ramp Leg — Add a HIL leg that drops to 22-byte packets mid-ramp and scores the WQ-073 clear
 
-- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** hil · **Env:** any (build and tests), hil-rig (run)
+- **Status:** claimed:round-20261202-1 · **Priority:** P1 · **Size:** M · **Track:** hil · **Env:** any (build and tests), hil-rig (run)
 - **Added:** 2026-12-01 by orchestration session, round-20261201-2 (WQ-073 follow-up (a))
 - **Depends on:** — · **Blocks:** —
 
