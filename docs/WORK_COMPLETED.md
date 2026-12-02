@@ -35,6 +35,53 @@ manual checks). Say "not verified" plainly where that is the truth.
 
 ## Entries
 
+### WQ-084 No-Run Leg Scoring — Stop two fw39 checks failing legs that never enter Run or Idle by design
+
+- **Closed:** 2026-12-02 · **Outcome:** done-with-deviations
+- **Executed by:** implementer on Opus, orchestrator final review on Opus · **Round:** round-20261202-1
+- **Commits / PR:** 39d1e3e, merged in cac7580
+
+**What was done.** `tools/hil_plant_sim.py` gained `scenario_requests_run(meta)`. It is True for an `ems` strategy or for a non-MODE_SAFE `mode_cmd` in the `pi_timeline`. It also gained `scenario_reaches_idle(meta)`, which reads a new scenario key `reaches_idle`, set to False on `scp-inrush` only. `resolve_sd_log()` no longer arms such a leg under `--sd-log on`. `tools/run_hil_suite.py` moves the two checks into `leg_log_and_path_checks()`:
+- `ff_path_clean` is scored only on legs that request Run, and a Run leg with no State-2 frame still FAILs.
+- `sd_log_opened` is skipped on legs that never reach Idle.
+- Each skipped check leaves an INFORMATIONAL note.
+
+Tests are in `tools/test_wq084.py` (24 tests).
+
+**Why.** The campaign `HIL Results/hil_report_20261202_072837_fw39r2` (fw39 plan, `--sd-log on`) failed seven legs on `ff_path_clean`, because those legs never request Run, and failed `scp-inrush` on `sd_log_opened`, because it latches State 99 before Idle. None of these was a board finding.
+
+**Deviations.** The idle-reach rule needed a new scenario key (`reaches_idle`), because no existing field records that `scp-inrush` latches before State 1. The run-request rule uses existing keys only, and a test pins the 8 no-Run scenarios. HIL docs were not updated: the implementer did not own them.
+
+**Verification.** Re-judging the campaign offline (the implementer's `rejudge.py`) moved it from 51/60 to 57/60 PASS. The seven `ff_path_clean` FAILs and the `scp-inrush` `sd_log_opened` FAIL cleared, and no other verdict changed (the remaining FAILs are the standing `comm-loss` OC_FC, `ems-dp-replay` and `drive-ripple-force-ff`). On merged main the stdlib suite gave 3036 passed / 101 skipped / 2 xfailed. Under numpy, test_wq084 + test_hil_fw39 + test_run_hil_suite gave 878 passed / 1 xfailed. No rig run of the fixed judge yet.
+
+**Follow-ups.** Parking lot: Scenario Docs Reaches Idle (document `reaches_idle` and the two rules in `docs/HIL_SCENARIOS.md` / `docs/HIL_USER_MANUAL.md`).
+
+---
+
+### WQ-083 Lookahead Fallback Ramp Leg — Add a HIL leg that drops to 22-byte packets mid-ramp and scores the WQ-073 clear
+
+- **Closed:** 2026-12-02 · **Outcome:** done-with-deviations
+- **Executed by:** implementer on Opus, correctness-lens reviewer on Sonnet, orchestrator rig run and final review on Opus · **Round:** round-20261202-1
+- **Commits / PR:** 74069f9, 56d1100 (review fixes), merged in 3c90c27; b5b200e (orchestrator: constants_hash exclusion)
+
+**What was done.** `tools/hil_plant_sim.py` gained the scenario `lookahead-fallback-ramp`: FF on, hold-5050, a 0 -> 2.0 m/s ramp at 0.5 m/s^2 from 3 s, a 22-byte window 5-9 s (it starts at 1.0 m/s), 33-byte frames again from 9 s, a zero setpoint at 14 s and Run exit at 17 s. The constants are `LA_FALLBACK_RAMP_*`. `tools/run_hil_suite.py` registers the leg in the fw39 plan. Its checks are `la_fallback_latch_clears`, `la_fallback_latch_stays_clear` and `la_fallback_ffl18_kept` (`judge_la_fallback_bits()`), plus the PROVISIONAL no_step bound `la_fallback_ramp_no_step` (5.10-9.5 s, 0.25 A). `tools/drive_ripple.simulate_profile(la_fallback_clear=3)` models the WQ-073 clear and the a_ref hold; the default None leaves every existing caller unchanged. `tools/hil_sd_log.py aref-hold` scores `ff_a_ref == 0` offline from the HL card log. Tests are in `tools/test_wq083.py` (50 tests). Docs: blocks in `docs/HIL_SCENARIOS.md` 12.12 and `docs/hil_campaign_plan_fw39.md` section 8.
+
+**Why.** WQ-073 Look-Ahead Fallback Unlatch needed a HIL leg that drops to 22-byte packets mid-ramp. The existing `lookahead-fallback` window sits on a constant hold, where a_ref is 0 with or without the fix.
+
+**Deviations.** (1) The no_step span starts 100 ms after the window start. The first two 22-byte frames still take the hold-rule pulse with WQ-073 (D-146 counts 3 packets), so the pulse is reported in the clear check's detail and is not scored. (2) The `ff_a_ref == 0` score is the offline `hil_sd_log.py aref-hold` command, because the observation frame carries no a_ref and the suite cannot read the card. (3) Review M1 widened the new clear bound from 60 to 80 ms (3 frames plus one frame of host phase); this is a new bound, not an existing tolerance. (4) The leg's scalar stimulus constants moved `constants_hash` (pinned by `test_wq068.py`), so the orchestrator excluded the `LA_FALLBACK_RAMP_` prefix (b5b200e). (5) The optional run against a pre-WQ-073 image (c24e4ca) was not done.
+
+**Verification.** The HIL Teensy was flashed with main `acebc17`, and the leg ran with `--sd-log on` (`HIL Results/hil_report_20261202_wq083_ramp`): 1/1 PASS, no fault.
+- bit3 cleared at 5.041 s, against the 5.00 s window start and the +80 ms bound.
+- bit3 stayed clear on 3917 of 3917 frames, and bit0 stayed set on 8899 of 8899 frames to 14.00 s.
+- The largest current step from 5.1 to 9.5 s was 0.0377 A, against a model value of 0.039 A and a bound of 0.25 A.
+- The two pre-clear frames stepped the current by 8.589 A with no fault.
+
+On merged main the stdlib suite gave 3036 passed / 101 skipped / 2 xfailed, and the numpy suite 3809 passed / 1 skipped / 3 xfailed (before WQ-084: test_wq084 is not in that run). The offline `aref-hold` card score is not verified, because it needs the HIL card pulled.
+
+**Follow-ups.** Parking lot: Fallback Ramp Bound Calibration (replace the provisional 0.25 A / 80 ms / 100 ms values with measured ones and drop the provisional_note).
+
+---
+
 ### WQ-075 MPC Release Preview — Make the MPC single-source release preview and HOLD state source-aware
 
 - **Closed:** 2026-12-01 · **Outcome:** done-with-deviations
