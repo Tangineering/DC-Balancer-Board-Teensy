@@ -148,6 +148,7 @@ TASKS numbered, discriminator first, then the REPORT skeleton:
 | Emulator strict packet verdict forwarded as a board FAIL | classify every FAIL (Stage 3) |
 | Law inferred from frame length | read `ff_bits` per log (scout column); the latch survives Idle, so 22-byte steps after a 33-byte step run the hold rule (fw39-bench 2026-12-01: the in-build A/B and all live steps) |
 | Instrument stall scored as a link or controller failure | stalls past the Run-log preallocation (~228 s); check `loop_period_max_us` before blaming the link |
+| 51 ms I2C stall read as an SD or link stall | conventions trap 11: telemetry-slot timing, 72 ms telemetry interval |
 | Bench RL file proven by run tag | RL headers carry no run tag; use `start_millis` vs `index.csv` |
 | First Run of a boot scored as steady behaviour | MOT_PWR's first close powers the VESC; step 03 sat on +12 A for ~5 s before motion |
 | Battery exhausted mid-plan | the link/health agent reports rest and loaded V_batt per step and the margin to the 7.6 V emulator stop |

@@ -84,6 +84,10 @@ points at the last one). `index.csv` lists all of them.
    RL0231 22->31, every later log 31). Never infer the law from the frame length: read `ff_bits`
    per log. A fw v38-law baseline needs a fresh power cycle with no 33-byte frame, the FF-off
    build, or WQ-073 Look-Ahead Fallback Unlatch.
+   **Since WQ-073 (on the bench image from 2026-12-02)** three 22-byte packets clear bit3, also in
+   Idle; bit0 then drops at the next controller reset (Idle->Run) or zero cutoff, so a 22-byte
+   step reads 31 > 23 > 22 (FF-off build: 12 > 4). `FW_VERSION` stays 39 on both images, so the
+   ff_bits sequence is the only way to tell them apart.
 6. **`ff_ph_err` holds the phase error of the LAST new frame**; read it only on rows where
    `ff_la_frame` changed. `ff_x_read` is the position read on the last drive tick: count
    "ticks at the hold" as drive ticks (not records) with `ff_x_read >= DRIVE_FF_X_HOLD`.
@@ -100,3 +104,15 @@ points at the last one). `index.csv` lists all of them.
    vs ftp75-drop10) with the battery state of each stated.
 10. **No FC power on the bench is the default:** check `V_fc` and `I_fc` before scoring any
     share result; a share of 0.5 commanded with a bench supply on FC is not the H-20.
+11. **51 ms single-pass loop stalls in the telemetry slot** (fw39-bench 2026-12-02, RL0244 and
+    RL0246): `pollAg105()` runs a Wire read every ~21 ms even with the charger unpowered, and an
+    occasional transaction hits the Teensy Wire 50 ms timeout. Signature: `loop_period_max_us`
+    51.02-51.06 ms, starting 21.6 ms after the previous telemetry stamp, the telemetry interval
+    72 ms with `pkt_counter` +1, ~25 drive ticks lost, `ff_ph_err` 2.2-2.5. Do not read it as an
+    SD stall (those were 4-43 ms at 4 MiB offsets past 228 s, removed by WQ-080) or a link stall.
+12. **First Run after every boot or flash meets a booting VESC:** MOT_PWR closes at Run entry
+    (`switch_state` 35 -> 38 -> 39) and the motor sits on +12 A for 5.29 s with v_act 0. Score
+    the first motion step of a boot from after the launch.
+13. **Hard braking from 2 m/s cuts the VESC out for ~0.5 s** (`V_rgn` peaks ~18.3 V raw, the
+    motor coasts at drag deceleration under -12 A). Bench step undershoot is set by this, not by
+    the drive law; the HIL plant has no cut-out.
