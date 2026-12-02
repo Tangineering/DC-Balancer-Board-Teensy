@@ -922,6 +922,14 @@ ledgers under `HIL Results/hil_report_20261130_*` / `_20261201_*` and `HIL Resul
   WQ-077 live simple / sweep / sdp) and `fw39-ffoff` (3 steps on the fw 1039 build); each step is one run folder
   inside `runs\plan_<id>_<stamp>\` with `plan.json`; `plan-collect --card` copies each step's RLnnnn.BLG into
   its folder (plan runs are not seen by `correlate`). Release `tools/pi_emulator/release/PiEmulator_1.2.0.zip`.
+- **fw39-bench fixes (round-20261201-2, fw v39 revisions, merged, NOT FLASHED; tests 6490 / 932 / 6773 / 51):**
+  WQ-073 Look-Ahead Fallback Unlatch: 3 consecutive 22-byte packets with no valid 33-byte packet clear
+  `driveFfLa_laSeen` (also in Idle, so a 22-byte step after a 33-byte step on one boot runs the fw v38 law from Run
+  entry); a running FFL-18 loop is not reset but holds `driveFf_aRef` at 0 until the next reset or zero cutoff (D-149).
+  WQ-080 Run Log Preallocation: Run and 'K 1' logs reserve 64 MiB (390166 records, 457 s at 854/s), State-98 profile
+  logs keep 32 MiB; at the cap sampling stops with trailer close reason 9 `prealloc_full` and `rlog_err` 5, so no
+  write ever extends a file (D-150); a failed preAllocate() refuses the log (use a freshly formatted card).
+  `FW_VERSION` and the `[BUILD]` line stay 39, so an image with these fixes is not distinguishable by version.
 - **fw v29 share-span fix validated on the board:** ems-ftp75-sdp 0 FC_BUS falls in [205, 295] s (campaign II 69,
   78 whole-run); the controller parks on DROOP_R_MIN (delivered FC share 0.1741). This closes the fw v29 "board
   validation = the next campaign's ems-ftp75-sdp" note and is thesis W7's FC cut count.

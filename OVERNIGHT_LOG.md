@@ -2150,3 +2150,56 @@ worktree (rule: run from the worktree whose tools scored the campaign); an agent
 analysis + ~1 h close-out.
 
 - **Matched-DP solve done (after the digest):** (H-20 re-solve, 26 rows, residuals <= 2e-6 except sdp-braking -6.3e-4 whose target sits above the start SoC; 4-685 s each).** Run hydrogen vs its delta-SoC-matched H-20 bound: dp-replay legs +0.2 / +0.2 / +0.8 % (the plant vs the stage cost - the retired law's 0.09-0.80 % BELOW bias is gone, runs now land ABOVE); MPC legs +0.2 to +1.2 % (mpc-cross -0.2 %); hold-5050 +0.3 / +0.6 / -0.6 %; alpha-cal -0.1, greedy +0.2, charge +1.2 %; the SDP v6 / socband legs 2.4-7.5 % ABOVE their bounds (ems-sdp +6.0, sdp-braking +7.5, sdp-cross +5.4, ftp75-socband +4.5, soc-band +2.4, ftp75-sdp +1.5 %; the ftp75c family +0.1-0.5 %). The matched axis says the same as the eq-H2 axis: under the convex map the v6 SDP's FC-only clamp and the socband's charge windows are the expensive behaviours; the MPC family tracks its bound. Records in tools/dp_db (27 files, committed).
+
+## SESSION 2026-12-01 (night) - round-20261201-2: the fw39-bench firmware fixes
+
+**Mandate (Ricky, verbatim):** "The logs of the first test run are in. Review the results and the resulting follow up
+items, and begin an overnight round on the firmware fixes". Scope as read by the orchestrator: the two firmware items the
+fw39-bench plan analysis raised (`logs/plan_fw39-bench_20261201_203437/PLAN_SUMMARY.md`), WQ-073 Look-Ahead Fallback
+Unlatch and WQ-080 Run Log Preallocation, as fw v39 revisions (`FW_VERSION` stays 39). No HIL campaign, no flash
+(each flash needs Ricky's approval). The tooling follow-ups WQ-081 Emulator Node Clock and WQ-082 Bench Plan Validity are
+not firmware and stay queued. Start commit `67262db` (the claim).
+
+- Pipeline (away mode): one Opus implementer per item in its own worktree (`.claude/worktrees/wq-073`, `wq-080`), writing
+  its own tests in `test/test_wq073.h` / `test/test_wq080.h`; then an Opus safety lens and a Sonnet correctness lens on
+  each diff; fixes routed back to the implementers; serial integration on main with all four test targets, two Teensy
+  compiles and one self-review on the combined diff.
+- Decision numbers reserved: D-149 (WQ-073, if needed), D-150 (WQ-080 end-of-preallocation behaviour).
+
+- 22:08-22:53 (claim to queue-close commit times): both implementers reported done-with-deviations; four reviewers (Opus safety, Sonnet
+  correctness per item) found no HIGH and no behavioural bug. Adjudicated: WQ-080 eight fixes accepted (per-type
+  reservation after the safety lens showed the 'R' profile start opens with a live motor command; busy-gated Run-exit
+  finish; 'L' cap acknowledgement; fault overrides reason 9; rlog_err 5); WQ-073 three deferral-term tests and comment
+  fixes accepted, the leaky count REJECTED (it changes the D-146 rule Ricky delegated; parked) and an ff_bits hold bit
+  DEFERRED (BLG bit semantics; parked). Orchestrator follow-throughs: decoder close reason 9, HIL rlog_err name, HIL tool
+  comments. One incident: a stray `python -` heredoc in a Bash call hung the REPL for 120 s (stopped; the rule "scripts by
+  path, never a heredoc into an interpreter" held everywhere else).
+- Merge: three keep-both conflicts and one ledger row spliced from two insertions at the same offset. Combined main:
+  run_tests 6490 / bench 932 / hil 6773 / encoder 51, 0 failed, 0 warnings; Teensy 4.1 0 warnings (HIL flags code
+  338792 B, bench flags 322344 B); tools stdlib 2962 passed / 101 skipped / 2 xfailed, numpy 3742 passed / 1 skipped /
+  3 xfailed. Self-review of the combined diff: no correctness or safety finding (three LOW notes, parked).
+
+### MORNING DIGEST 2026-12-02 (round-20261201-2)
+
+**Asked:** review the fw39-bench results and follow-ups, and run an overnight round on the firmware fixes.
+**Delivered:** WQ-073 Look-Ahead Fallback Unlatch and WQ-080 Run Log Preallocation, both merged on main as fw v39
+revisions, PENDING FLASH, each returned `blocked:owner-machine` for its hardware check. New item WQ-083 Lookahead
+Fallback Ramp Leg (the HIL leg WQ-073's acceptance needs). WQ-081 Emulator Node Clock and WQ-082 Bench Plan Validity
+(tooling) were not run.
+
+**Decisions to ratify (Claude (proposed), one-commit undo each):** D-149 Fallback A_ref Hold (hold only a_ref; undo =
+revert 8ba4666's hold lines, which leaves the fw v38 reset at the clear); D-150 Log Preallocation End (stop sampling at
+the cap; undo = revert 77d3856 and f7c8ed5).
+
+**Bench / HIL list:** (1) approve and flash the HIL Teensy from main; run WQ-083 once built; (2) bench Teensy flash from
+the laptop, then `fw39-bench` with a fresh card: step `ftp75-ff` must show `loop_period_max_us` < 1 ms in Run past the
+first second and a 2000 us mean drive tick, and every 22-byte step after a 33-byte step must log `ff_bits` without
+bit0; read the 64 MiB `openMs` from 'K'. (3) Recharge the pack before live FTP-75 steps (7.84 V at rest last run).
+
+### Retrospective - 2026-12-01 night
+
+**Worked:** two disjoint firmware items in parallel worktrees with per-item test headers (`test_wq073.h`,
+`test_wq080.h`) kept the merge to append-only conflicts; reserved D- numbers per item avoided a numbering collision;
+the safety lens's live-motor finding (the 'R' open) changed the design, not just a comment.
+**Failed, with the correction:** the heredoc-into-interpreter trap once more (rule stands: Write tool + script path).
+**Economics:** 2 implementers + 4 reviewers + 2 fix rounds; about 45 min from claim to the queue close (commit times).
