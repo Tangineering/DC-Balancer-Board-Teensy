@@ -8536,8 +8536,10 @@ FAULT_EXPECTATIONS["exact-tick"] = {
 # lookahead-fallback. The no-step bounds come from drive_ripple.simulate_profile()
 # on this leg's own frame stream and faults with the repo law (WQ-061): the
 # largest row-to-row `current` change is 0.0000 A at both fallback edges (the
-# 22-byte frames keep FFL-18 on the present setpoint: driveFfLa_laSeen is
-# latched) at every pipeline delay d = (0,0)..(2,2), and on the ramp from
+# 22-byte frames keep FFL-18 on the present setpoint; since WQ-073 / D-146 the
+# third 22-byte frame clears driveFfLa_laSeen and holds a_ref at 0 until the
+# 22 s zero cutoff, which at the constant 1.5 m/s hold changes nothing; the
+# model run predates WQ-073) at every pipeline delay d = (0,0)..(2,2), and on the ramp from
 # 3.5 s (v >= 0.25 m/s, past the Coulomb sign ramp V_EPS 0.1 m/s) it is
 # 0.031 A faulted and 0.14-0.19 A clean (the ramp-end corner). The bounds are
 # 0.10 A at the edges and 0.50 A on the ramp: a
@@ -8549,8 +8551,9 @@ _LA_FB_RAMP_MAX_A = 0.50
 FAULT_EXPECTATIONS["lookahead-fallback"] = {
     "source": ("WQ-060 fault hooks (drop_every 10, late_every 5 / 8 ms, a "
                "22-byte window %.1f-%.1f s) against fw v39's frame rules "
-               "(thesis D-533 / D-621) and the latched driveFfLa_laSeen "
-               "fallback hold; bounds from drive_ripple.simulate_profile()"
+               "(thesis D-533 / D-621) and the 22-byte fallback hold "
+               "(WQ-073 / D-146 clear after 3 frames, a_ref held at 0); "
+               "bounds from drive_ripple.simulate_profile()"
                % LOOKAHEAD_FALLBACK_WINDOW),
     "allow_only": 0,
     "survive_to": {"t": 21.5, "states": {2}},

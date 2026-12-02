@@ -12942,9 +12942,12 @@ SCENARIOS["exact-tick"] = {
 # ── lookahead-fallback: the D-533 / D-621 frame rules and the fallback hold ──
 # FF on, with WQ-060's fault hooks for the whole run: every 10th frame dropped
 # (d = 2 at the board), every 5th frame 8 ms late (a late frame for the phase
-# clock), and a 22-byte window 12.0-16.0 s (the board keeps FFL-18, because
-# driveFfLa_laSeen is latched, and holds the present setpoint: "no
-# look-ahead"). The 22-byte window sits INSIDE the 1.5 m/s hold on purpose: a
+# clock), and a 22-byte window 12.0-16.0 s (the board keeps FFL-18 and holds
+# the present setpoint: "no look-ahead"; since WQ-073 / D-146 the third
+# 22-byte frame, ~12.06 s, clears driveFfLa_laSeen and holds a_ref at 0 until
+# the next drive-loop reset - here the 22 s zero cutoff - while the 33-byte
+# frames from 16 s re-earn the latch; at a constant 1.5 m/s a_ref is 0 either
+# way). The 22-byte window sits INSIDE the 1.5 m/s hold on purpose: a
 # 22-byte stream during a RAMP gives 50 Hz a_ref pulses of about a_max
 # (WQ-008 FINDING A), which is a documented property, not this leg's subject.
 # The drops and late frames act on the ramp, where the frame rules matter.
