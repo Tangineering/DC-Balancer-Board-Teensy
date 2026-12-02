@@ -183,6 +183,8 @@ from hil_plant_sim import (                                        # noqa: E402
     LOOKAHEAD_FALLBACK_RAMP, SHARE_STEP_HOLD, SHARE_STEP_T, SHARE_STEP_V,
     # WQ-083 Lookahead Fallback Ramp Leg.
     LA_FALLBACK_RAMP_WINDOW, LA_FALLBACK_RAMP_ZERO_T, FF_BIT_LA_LOOKAHEAD_SEEN,
+    # WQ-084 No-Run Leg Scoring: the two applicability rules.
+    scenario_requests_run, scenario_reaches_idle,
     SHARE_STEP_FROM, SHARE_STEP_TO, PURGE_DIP_T, PURGE_DIP_S, PURGE_DIP_V,
     M_EFF as PLANT_M_EFF, B_EFF as PLANT_B_EFF, K_F as PLANT_K_F,
     # The boost-stage efficiency the plant refers bus power through to reach
@@ -15728,6 +15730,46 @@ def sd_log_opened_check(res):
                        % res.get("run_near_open_margin_ms")) if near else ""))}
 
 
+def leg_log_and_path_checks(name, run_meta, csv_path, checks, pi_live=False,
+                            scan=None):
+    """The per-leg `sd_log_opened` (WQ-068) and `ff_path_clean` (WQ-070)
+    checks of one scenario leg, with WQ-084's applicability rules. Returns
+    (new_checks, notes); `checks` (the leg's existing checks) is only read.
+
+    WQ-084 applicability, decided from the SCENARIO, never from the frames:
+      * `sd_log_opened` is scored when the sidecar records the log enabled and
+        the scenario reaches Idle (hil_plant_sim.scenario_reaches_idle; a leg
+        that latches in bring-up can never open a Run log). An old sidecar of
+        such a leg that was armed anyway gets a note instead.
+      * `ff_path_clean` is scored on a 22-byte leg only when the scenario
+        requests Run (hil_plant_sim.scenario_requests_run). A leg that requests
+        Run and shows no State-2 frame still FAILS; a leg that never requests
+        Run gets a note instead.
+    `scan` overrides scan_ff_path_clean (tests)."""
+    meta = SCENARIOS.get(name)
+    rm = run_meta or {}
+    new, notes = [], []
+    if (((rm.get("config") or {}).get("sd_log") or {}).get("enabled")
+            and not any(c.get("name") == "sd_log_opened" for c in checks)):
+        if scenario_reaches_idle(meta):
+            new.append(sd_log_opened_check((rm.get("results") or {}).get("sd_log")))
+        else:
+            notes.append("INFORMATIONAL: sd_log_opened not scored: %s latches "
+                         "State 99 in bring-up by design and never reaches "
+                         "State 1, where the Run log opens (WQ-084)" % name)
+    if not pi_live and ff_path_clean_applies(rm):
+        if scenario_requests_run(meta):
+            fpc = ff_path_clean_check((scan or scan_ff_path_clean)(csv_path))
+            if fpc is not None:
+                new.append(fpc)
+        else:
+            notes.append("INFORMATIONAL: ff_path_clean not scored: %s never "
+                         "requests Run (no EMS strategy and no non-SAFE "
+                         "mode_cmd in its pi_timeline), so no State-2 drive "
+                         "path exists to observe (WQ-084)" % name)
+    return new, notes
+
+
 def _judge_sd_log_ab(spec, m, run_meta):
     """WQ-068 logging A/B: the loop and drive-tick statistics of this (logging
     on) leg against its partner (logging off)."""
@@ -19478,21 +19520,17 @@ def _run_plan(plan, args, problems, results, write_outputs):
             # WQ-068 review round 2: EVERY leg run with the SD Run log on gets
             # `sd_log_opened`, so a leg whose log failed to open is flagged (the
             # A/B leg already carries it through its fw39 key).
-            _rm = read_run_meta(item["csv"], child_launched_at(child)) or {}
-            if (((_rm.get("config") or {}).get("sd_log") or {}).get("enabled")
-                    and not any(c.get("name") == "sd_log_opened" for c in checks)):
-                _sdc = sd_log_opened_check(
-                    (_rm.get("results") or {}).get("sd_log"))
-                checks.append(_sdc)
-                passed = passed and _sdc["passed"]
             # WQ-070: every 22-byte-only leg gets `ff_path_clean` (absent on
-            # an 18-byte board and on a --pi-live run).
-            if (not getattr(args, "pi_live", False)
-                    and ff_path_clean_applies(_rm)):
-                _fpc = ff_path_clean_check(scan_ff_path_clean(item["csv"]))
-                if _fpc is not None:
-                    checks.append(_fpc)
-                    passed = passed and _fpc["passed"]
+            # an 18-byte board and on a --pi-live run). WQ-084: both checks
+            # apply only where the scenario can show them (see
+            # leg_log_and_path_checks()).
+            _rm = read_run_meta(item["csv"], child_launched_at(child)) or {}
+            _lp_checks, _lp_notes = leg_log_and_path_checks(
+                item["name"], _rm, item["csv"], checks,
+                pi_live=getattr(args, "pi_live", False))
+            for _c in _lp_checks:
+                checks.append(_c)
+                passed = passed and _c["passed"]
             if fw_m is not None:
                 metrics["fw39"] = fw_m
             if dr_m is not None:
@@ -19542,8 +19580,8 @@ def _run_plan(plan, args, problems, results, write_outputs):
                    "electrical_required": item["electrical_required"],
                    "description": item["description"], "duration_s": item["duration_s"],
                    "passed": passed, "checks": checks,
-                   "notes": (judge_drive_ripple(dr_spec, dr_m)[1]
-                             if dr_spec else []),
+                   "notes": ((judge_drive_ripple(dr_spec, dr_m)[1]
+                              if dr_spec else []) + _lp_notes),
                    "metrics": metrics, "events": events, "child": child,
                    # L7: the strategy the CHILD recorded, so the demonstration
                    # banner describes what ran rather than the registry default.
