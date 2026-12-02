@@ -133,6 +133,23 @@
  *   '?' / 'H' reply and after the header of the State-98 'S' dump. The boot banner is unchanged.
  *   Observation only: no control, fault, sequencing, telemetry, command, BLG or HIL-frame change.
  *   Record: docs/firmware-versions.md row 39 (WQ-078 block).
+ * fw v39 REV (WQ-073 Look-Ahead Fallback Unlatch, 2026-12-01, PENDING FLASH; FW_VERSION stays 39,
+ *   D-131; D-146 Look-Ahead Fallback Latch, D-149 Fallback A_ref Hold) - A SUSTAINED 22-BYTE
+ *   FALL-BACK ENDS THE LOOK-AHEAD LATCH. processPiCommandPacket() counts consecutive accepted
+ *   22-byte packets (each one starts a frame) in piLaFallbackRun; a valid 33-byte packet resets
+ *   the count and re-earns the latch. At PI_LA_FALLBACK_PACKETS 3 it clears driveFfLa_laSeen
+ *   (driveFfLa_seen stays true: the link is live) and sets driveFfLaFallbackHold. The D-551 mixed
+ *   stream (one 22-byte packet between 33-byte frames) never reaches 3. A running FFL-18 loop is
+ *   NOT reset by the clear (driveFfFallbackDeferred() in motorControl()): it keeps FFL-18 with
+ *   driveFf_aRef held at 0 (no inertial feedforward; v_traj, the Coulomb / viscous terms and the
+ *   delayed feedback reference keep running) until the next resetDriveControlState() or zero-
+ *   cutoff tick, which adopts the fw v38 law and ends the hold. Before, the latch survived the
+ *   fall-back and every Idle rest (the watchdog is armed in States 2/3 only), so every 22-byte
+ *   step after a 33-byte step of one boot ran the FINDING A hold rule (fw39-bench plan
+ *   2026-12-01: +12 A / -7.1 A at 50 Hz on ramps, RL0233 / RL0236 / RL0239-RL0241).
+ *   clearPiLookAheadLink() also zeroes the count. Pure 22-byte-only and 33-byte-only streams are
+ *   bit-identical to before. No wire, BLG or HIL-frame change. Records: docs/firmware-versions.md
+ *   row 39 (WQ-073 block), docs/drive_ff_prototype.md section 12.
  *
  * DRIVE REFERENCE FEEDFORWARD PROTOTYPE (2026-11-23, branch claude/drive-ff on fw v38; NOT A
  *   VERSION, default OFF). USE_DRIVE_FEEDFORWARD 1 adds a reference shaper (rate limit 2.0 m/s^2,
@@ -6315,6 +6332,9 @@ extern bool driveFfEnable;
 extern uint8_t driveFfLa_count;   // look-ahead receive state (UDP COMMUNICATION); cleared by
 extern bool    driveFfLa_seen;    // checkPiWatchdog() on a Pi timeout (WQ-008)
 extern bool    driveFfLa_laSeen;  // a valid 33-byte look-ahead packet since boot / the last timeout
+extern uint8_t piLaFallbackRun;   // WQ-073: consecutive frame-starting 22-byte packets (UDP COMMUNICATION)
+extern bool    driveFfLaFallbackHold;   // WQ-073: a_ref held at 0 until the next drive-loop reset
+extern bool    driveFf_seeded;    // WQ-073: read by driveFfFallbackDeferred() before its definition
 void  resetDriveControlState();
 float youlaController_Power(float setpoint, float alphaRaw, float rmin, float rmax);
 void setDroopMdac(float fc_gain, float bt_gain);
@@ -8772,11 +8792,16 @@ void detectFaults() {
 // driveFfLa_next are NOT cleared: with driveFfLa_seen false the next packet always restamps the
 // frame and its arrival, and driveFfLa_next is read only while driveFfLa_count == DRIVE_FF_LA_N.
 // The FFL-18 phase clock is controller state, cleared by resetDriveControlState(). The body is the
-// three stores checkPiWatchdog() made inline before WQ-071, unchanged.
+// three stores checkPiWatchdog() made inline before WQ-071, plus (WQ-073) the fall-back packet
+// count piLaFallbackRun, which is link state too: a new link starts its count at 0. The WQ-073
+// 3-packet fall-back clear does NOT call this helper: the link is still live there, so
+// driveFfLa_seen must stay true (the packet that clears the latch is itself a frame), and only
+// the latch and the count change (see processPiCommandPacket()).
 void clearPiLookAheadLink() {
     driveFfLa_count  = 0;
     driveFfLa_seen   = false;
     driveFfLa_laSeen = false;
+    piLaFallbackRun  = 0;   // WQ-073
 }
 
 void checkPiWatchdog() {
@@ -8823,7 +8848,8 @@ void checkPiWatchdog() {
 // The driveFfLa_* fields are read by the FFL-18 shaper in youlaController_DriveFF() (fw v39,
 // WQ-008). They are receive-side LINK state: resetDriveControlState() does not clear them (the
 // shaper seed reads driveFfLa_frame / driveFfLa_micros); checkPiWatchdog() clears driveFfLa_count,
-// driveFfLa_seen and driveFfLa_laSeen on a Pi timeout.
+// driveFfLa_seen and driveFfLa_laSeen on a Pi timeout; three consecutive 22-byte packets clear
+// driveFfLa_laSeen alone (WQ-073, see piLaFallbackRun).
 #define PI_CMD_PROTOCOL_VERSION 2   // command side only: 1 = 22 B, 2 = 22 B + 33 B look-ahead
 constexpr int DRIVE_FF_LA_N  = 2;    // future setpoints per frame
 constexpr int PI_CMD_SIZE    = 22;   // command packet without look-ahead
@@ -8843,8 +8869,20 @@ bool     driveFfLa_seen   = false;
 // WQ-008 (safety review MED-1): true once a 33-byte packet with a VALID look-ahead (N == 2, both
 // setpoints finite) has arrived since boot or since a Pi timeout. motorControl() runs FFL-18 only
 // on such a link, so a 22-byte-only stream keeps the fw v38 law (FINDING A at
-// driveFfPathSelected()). Cleared with driveFfLa_seen by checkPiWatchdog().
+// driveFfPathSelected()). Cleared with driveFfLa_seen by checkPiWatchdog(), and (WQ-073, D-146)
+// by PI_LA_FALLBACK_PACKETS consecutive frame-starting 22-byte packets (below).
 bool     driveFfLa_laSeen = false;
+// WQ-073 Look-Ahead Fallback Unlatch (D-146 Look-Ahead Fallback Latch, D-149): the number of
+// consecutive accepted 22-byte packets since the last VALID 33-byte packet (N == 2, both future
+// setpoints finite). Every accepted 22-byte packet starts a new setpoint frame (the frame rule
+// below: driveFfLa_frame += 1), so each one counts. A valid 33-byte packet resets the count; a
+// 33-byte packet with a rejected look-ahead, and any packet that fails sync or checksum, leaves it
+// unchanged. At PI_LA_FALLBACK_PACKETS (60 ms on the 20 ms frame grid) the latch clears. The
+// D-551 mixed stream (at most one 20 Hz 22-byte packet between two 50 Hz 33-byte frames) never
+// reaches the threshold. Link state: clearPiLookAheadLink() zeroes it. Counted only while the
+// latch is set, so it never exceeds PI_LA_FALLBACK_PACKETS.
+constexpr uint8_t PI_LA_FALLBACK_PACKETS = 3;
+uint8_t  piLaFallbackRun  = 0;
 // WQ-068: 33-byte packets accepted (sync and checksum good) since boot. Observation only (HIL
 // observation frame offset 40, 'S' dump); never cleared, wraps at 2^32.
 uint32_t piLaPacketsAccepted = 0;
@@ -8930,7 +8968,10 @@ static void processPiCommandPacket(int len) {
             else ok = false;
         }
         driveFfLa_count = ok ? DRIVE_FF_LA_N : 0;
-        if (ok) driveFfLa_laSeen = true;   // WQ-008: the link carries the look-ahead (latched)
+        if (ok) {
+            driveFfLa_laSeen = true;   // WQ-008: the link carries the look-ahead (latched)
+            piLaFallbackRun  = 0;      // WQ-073: a valid look-ahead ends a 22-byte run
+        }
         if (!driveFfLa_seen || frame != driveFfLa_frame) {   // WQ-008: the first packet is always new
             driveFfLa_frame = frame; driveFfLa_micros = micros();
         }
@@ -8938,6 +8979,15 @@ static void processPiCommandPacket(int len) {
         driveFfLa_count = 0;
         driveFfLa_frame++;
         driveFfLa_micros = micros();
+        // WQ-073 (D-146): a sustained 22-byte fall-back ends the look-ahead latch, so the FINDING A
+        // hold rule cannot run on every frame of a fall-back stream. The loop is NOT reset here:
+        // FFL-18 stays in use with a_ref held at 0 (driveFfLaFallbackHold) until the next drive-
+        // loop reset, where the path rule adopts the fw v38 law (see driveFfPathSelected()).
+        if (driveFfLa_laSeen && ++piLaFallbackRun >= PI_LA_FALLBACK_PACKETS) {
+            driveFfLa_laSeen      = false;
+            piLaFallbackRun       = 0;
+            driveFfLaFallbackHold = true;
+        }
     }
     driveFfLa_seen = true;
 
@@ -14736,6 +14786,9 @@ bool driveZeroCutActive = false;
 // Predicate: driveFfEnable && driveFfLa_seen && driveFfLa_laSeen && mainState != 98. Once the link
 // has sent one valid look-ahead packet it stays latched, so a mixed stream (the D-551 live 22-byte
 // packets between 33-byte frames) keeps FFL-18 and its 22-byte frames take the D-533 fallback.
+// WQ-073 (D-146): the latch clears after PI_LA_FALLBACK_PACKETS (3) consecutive frame-starting
+// 22-byte packets with no valid 33-byte packet between them (processPiCommandPacket()); the D-551
+// mixed stream never meets that test. A later valid 33-byte packet re-earns the latch.
 // A local frame clock for the frame-less sources was rejected (orchestrator ruling, WQ-008).
 // FINDING A (no look-ahead on a RAMP): the 22-byte Pi packet is the model's D-533 fallback and
 // keeps the hold rule unchanged here (model-matching): its future frames hold the present
@@ -14747,6 +14800,14 @@ bool driveZeroCutActive = false;
 // (the deployed Pi bridge before its `lookahead` parameter is True) on the fw v38 law; a 22-byte
 // packet inside a latched 33-byte stream still takes the hold rule. fw v39 is to be flashed only
 // after the Pi sends the 33-byte look-ahead stream (WQ-008 owner-verifiable line; WQ-053).
+// WQ-073: before WQ-073 the latch survived a fall-back to 22-byte packets, also across Idle (the
+// watchdog is armed in States 2/3 only), so every 22-byte step after a 33-byte step of the same
+// boot ran the hold rule (fw39-bench plan 2026-12-01, RL0233 / RL0236 / RL0239-RL0241: +12 A /
+// -7.1 A swings at 50 Hz). After the 3-packet clear the shaper still holds the setpoint on every
+// 22-byte frame (driveFfLa_count == 0), so the reference still steps once per frame; what ends is
+// the inertial a_ref pulse: the first two fall-back frames still carry it, and from the third
+// frame on driveFfLaFallbackHold holds a_ref at 0 until the next reset, after which the fw v38
+// law runs.
 // PATH SWITCH: both laws step the SAME Hanus state (driveControllerStep(e) is
 // driveControllerStepFF(e, 0)), but their outputs differ by the feedforward current and their
 // errors by the shaped, delayed reference, so a switch of a RUNNING loop steps the command by
@@ -14762,17 +14823,41 @@ bool driveZeroCutActive = false;
 // then the first valid 33-byte packet; or a first Pi packet while a bench build already runs the
 // loop) is DEFERRED: the loop keeps the fw v38 law until the next of those points (for a
 // drive cycle, the next stop below the cutoff).
-// An FFL-18 -> FEEDBACK change is applied at once, through resetDriveControlState(), because it
-// is reachable only with the loop at rest: the Pi watchdog clear latches ERR_PI_TIMEOUT in the
-// same call (State 99 commands 0 A and never calls motorControl()), and State 98 is entered from
-// Idle at 0 A with no velocity loop.
+// An FFL-18 -> FEEDBACK change is applied at once, through resetDriveControlState(), in exactly
+// these cases (driveFfFallbackDeferred() false), each reachable only with the loop at rest:
+//   * the Pi watchdog link clear (clearPiLookAheadLink(), driveFfLa_seen false): it latches
+//     ERR_PI_TIMEOUT in the same call (State 99 commands 0 A and never calls motorControl());
+//     the HIL warm reset clears the link before its own haltMotorOutput() reset;
+//   * State 98 (mainState == 98): entered from Idle at 0 A with no velocity loop;
+//   * a fall-back clear before the FFL-18 loop has stepped since its last reset (driveFf_seeded
+//     false: the reset state is untouched, so the reset changes nothing but the path);
+//   * driveFfEnable false (no runtime writer in the firmware; host tests only).
+// The one DEFERRED FFL-18 -> FEEDBACK change is WQ-073 (D-146, D-149): the 3-packet fall-back
+// clear reaches it WITH THE LOOP RUNNING (State 2 on a ramp). An immediate reset there would drop
+// the integrator and step the command by about i_ff, so the loop stays on the FFL-18 path, and
+// driveFfLaFallbackHold holds a_ref at 0 (no inertial feedforward; the shaped reference v_traj,
+// the Coulomb and viscous terms and the delayed feedback reference keep running, so the
+// reference stays continuous) until the next drive-loop reset or zero-cutoff tick, where
+// driveFfPathLast adopts driveFfPathSelected() and the hold ends. A latch re-earned by a valid
+// 33-byte packet meanwhile keeps the hold until that point (on a cruise without a stop, FFL-18
+// then runs without inertial feedforward until the next stop).
 bool driveFfPathLast = false;   // the path IN USE: true = FFL-18 (or the prototype FF); see above
+// WQ-073: set by the 3-packet fall-back clear (processPiCommandPacket()); cleared by
+// resetDriveControlState() and on every zero-cutoff tick (the controller is held reset there).
+// While set, youlaController_DriveFF() holds driveFf_aRef at 0. FFL-18 builds only in effect.
+bool driveFfLaFallbackHold = false;
 static inline bool driveFfPathSelected() {
 #if DRIVE_FF_PROTOTYPE
     return driveFfEnable;                    // the prototype needs no frames (never run; D-612)
 #else
     return driveFfEnable && driveFfLa_seen && driveFfLa_laSeen && mainState != 98;
 #endif
+}
+// WQ-073: true when an FFL-18 -> FEEDBACK change of the selection comes from the fall-back clear
+// alone while the FFL-18 loop is running (it has stepped since its last reset: driveFf_seeded).
+// Every other case keeps the immediate reset (the list in the PATH SWITCH note above).
+static inline bool driveFfFallbackDeferred() {
+    return driveFfLaFallbackHold && driveFf_seeded && driveFfEnable && driveFfLa_seen && mainState != 98;
 }
 
 void motorControl() {
@@ -14805,8 +14890,10 @@ void motorControl() {
         pi_motor_lastMicros = micros();
 #endif
         // WQ-008: the controller is held reset inside the cutoff, so the path in use follows the
-        // selection here (a deferred FEEDBACK -> FFL-18 change takes effect at a stop).
+        // selection here (a deferred FEEDBACK -> FFL-18 change takes effect at a stop). WQ-073: so
+        // does a deferred FFL-18 -> FEEDBACK change, and the a_ref hold ends with it.
         driveFfPathLast = driveFfPathSelected();
+        driveFfLaFallbackHold = false;
         targetMotorTorque = 0.0f;
         commandMotorCurrent(0.0f);
         return;
@@ -14822,9 +14909,11 @@ void motorControl() {
 #if DRIVE_FF_PROTOTYPE
     if (driveFfPathSelected() != driveFfPathLast) resetDriveControlState();   // adopts the path
 #else
-    // FFL-18 -> FEEDBACK at once (reachable only with the loop at rest, see above); a
+    // FFL-18 -> FEEDBACK at once (reachable only with the loop at rest, see above), except the
+    // WQ-073 fall-back clear of a running loop, which waits with a_ref held at 0; a
     // FEEDBACK -> FFL-18 change waits for the next reset or cutoff (driveFfPathLast unchanged).
-    if (driveFfPathLast && !driveFfPathSelected()) resetDriveControlState();   // adopts FEEDBACK
+    if (driveFfPathLast && !driveFfPathSelected() && !driveFfFallbackDeferred())
+        resetDriveControlState();   // adopts FEEDBACK
 #endif
     const bool useFf = driveFfPathLast;
     float i_cmd = useFf ? youlaController_DriveFF(v_setpoint, v_actual)
@@ -16920,7 +17009,10 @@ void resetDriveControlState() {
     // driveFf_hist and the frames are refilled with the seed on the next step; no clear needed.
     // WQ-008: every caller restarts the drive loop, so the path in use adopts the selection here
     // (the only place, besides the zero cutoff, where a FEEDBACK -> FFL-18 change takes effect).
+    // WQ-073: also where a deferred fall-back FFL-18 -> FEEDBACK change takes effect; the a_ref
+    // hold ends here (a re-earned latch then runs FFL-18 with its feedforward from this reset).
     driveFfPathLast = driveFfPathSelected();
+    driveFfLaFallbackHold = false;
     driveCtrl_lastSeq    = driveTickSeq - 1u;
     driveCtrl_lastMicros = micros() - (uint32_t)DRIVE_CTRL_TS_US;
 }
@@ -17142,6 +17234,14 @@ float youlaController_DriveFF(float v_sp, float v_meas) {
         //    (Prototype: the first-order DRIVE_FF_PROTO_TAU_REF_S filter, same expression.)
         const float vNew = driveFf_vRef + (TS_S / TAU_S) * (driveFf_vRl - driveFf_vRef);
         driveFf_aRef = (vNew - driveFf_vRef) / TS_S;
+#if !DRIVE_FF_PROTOTYPE
+        // WQ-073 (D-146, D-149): after the 3-packet fall-back clear, until the next drive-loop
+        // reset, the inertial feedforward is off. Only a_ref is held: v_traj keeps its rate-
+        // limited trajectory (at most DRIVE_FF_A_MAX * TS_S per tick, so it stays continuous) and
+        // still feeds the Coulomb / viscous terms and the delayed feedback reference. Holding
+        // v_traj instead would freeze the feedback reference against a moving setpoint.
+        if (driveFfLaFallbackHold) driveFf_aRef = 0.0f;
+#endif
         driveFf_vRef = vNew;
         // 3. History, and the reference delayed by the estimator delay.
         driveFf_histIdx = (uint8_t)((driveFf_histIdx + 1) % HN);

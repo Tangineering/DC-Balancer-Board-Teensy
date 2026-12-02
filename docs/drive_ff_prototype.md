@@ -855,3 +855,100 @@ The comparison uses one image with the two command streams, not the two `USE_DRI
 original item text: on fw v39 the 22-byte stream selects the fw v38 law (Section 10.5), so the FF-off runs exercise
 the same law as a `USE_DRIVE_FEEDFORWARD 0` build. The drive stimuli are those of fw v37 and the bench; the suite
 bands were not re-pinned.
+
+## 12. Look-ahead fall-back unlatch (WQ-073 Look-Ahead Fallback Unlatch)
+
+### 12.1 Rule
+
+This section records the fw v39 revision of WQ-073 Look-Ahead Fallback Unlatch under D-146
+Look-Ahead Fallback Latch and D-149 Fallback A_ref Hold. Before the revision, the look-ahead latch
+`driveFfLa_laSeen` of Section 10.4, item 3, was cleared only by the State-2/3 Pi watchdog. A Pi
+that fell back to 22-byte packets therefore kept FFL-18 selected, and every 22-byte frame took the
+hold rule of Section 10.5. The watchdog is armed in States 2 and 3 only, so the latch also
+survived every Idle rest. The fw39-bench plan of 2026-12-01 shows the consequence: every 22-byte
+step after a 33-byte step of the same boot logged `ff_bits` 31, and on 0.5 to 0.7 m/s^2 ramps the
+motor command swung between +12 A and -7.1 A at 50 Hz (RL0233, RL0236, RL0239 to RL0241).
+
+`processPiCommandPacket()` now counts the consecutive accepted 22-byte packets in
+`piLaFallbackRun`. Every accepted 22-byte packet starts a new setpoint frame, so every one
+counts. A valid 33-byte packet (N = 2, both future setpoints finite) resets the count and sets the
+latch. A 33-byte packet with a rejected look-ahead and a packet that fails the sync or checksum
+test leave the count unchanged. At `PI_LA_FALLBACK_PACKETS` = 3 (60 ms on the 20 ms frame grid)
+the latch clears and `driveFfLaFallbackHold` is set. The D-551 mixed stream sends at most one
+20 Hz 22-byte packet between two 50 Hz 33-byte frames, so it never reaches the threshold.
+
+The clear does not change the frame rule. The shaper still holds the present setpoint on every
+22-byte frame (`driveFfLa_count` 0), so the shaped reference still advances once per frame. The
+clear removes only the inertial a_ref pulse of that rule. The first two fall-back frames still
+carry the pulse; from the third frame on, the hold of Section 12.2 sets a_ref to 0 until the next
+reset, and the fw v38 law runs after that reset.
+
+Two residuals remain under D-146 Look-Ahead Fallback Latch. First, every fall-back episode runs
+two frames with the a_ref pulse before the clear. Second, a link that alternates 22, 22 and
+33-byte packets never reaches the count of 3, so two of every three frames take the pulse
+indefinitely. A leaky count would close the second residual, but it changes the D-146 rule; it is
+an open option for the owner.
+
+The 3-packet clear does not call `clearPiLookAheadLink()`, the helper of the Pi watchdog and the
+HIL warm reset. That helper also clears `driveFfLa_seen`, which marks the end of a link. At the
+fall-back the link is live, and the packet that clears the latch is itself a frame. The clear
+therefore changes only the latch and the count. `clearPiLookAheadLink()` now also sets
+`piLaFallbackRun` to 0, because the count is link state.
+
+### 12.2 Deferred path change and the a_ref hold
+
+With the 3-packet clear, a change from FFL-18 to the feedback-only law becomes reachable with the
+loop running. Section 10.4, item 4, applies such a change at once through
+`resetDriveControlState()`, which drops the integrator and steps the command by about i_ff. The
+change is therefore deferred to the next drive-loop reset or zero-cutoff tick, as the opposite
+change already is. `motorControl()` skips the immediate reset while `driveFfFallbackDeferred()` is
+true: the hold is set, the FFL-18 loop has stepped since its last reset (`driveFf_seeded`), the
+feedforward is enabled, the link is seen, and the state is not 98. The change stays immediate in
+four cases, in each of which no running loop is affected: the Pi watchdog link clear (State 99
+follows in the same call), State 98 (entered from Idle at 0 A), a clear before the first FFL-18
+step since the last reset, and `driveFfEnable` false (no runtime writer in the firmware).
+
+Until that reset, the FFL-18 path holds `driveFf_aRef` at 0, so the inertial feedforward
+M_EFF a_ref / K_F is 0. Only a_ref is held. The shaped reference v_traj keeps its trajectory
+through the B-spline and the tick rate limit, so it changes by at most `DRIVE_FF_A_MAX` Ts per
+tick and stays continuous. The Coulomb and viscous feedforward terms and the delayed feedback
+reference keep following v_traj. Two other choices were rejected. A held v_traj would freeze the
+feedback reference while the setpoint moves. A switch of the B-spline input to the raw setpoint
+would give the same frame staircase as the hold rule. With a_ref held, v_traj is no longer the
+integral of a_ref; the BLG field `ff_a_ref` reads 0 in this interval. Until a valid 33-byte
+packet re-earns the latch, the BLG record and the HIL observation frame show the interval as
+`ff_bits` bit0 set (FFL-18 in use) with bit3 clear (no latch); before WQ-073 that combination did
+not occur in State 2. After a re-earn, bit0 and bit3 are both set, as in normal FFL-18; the only
+trace of the hold is then `ff_a_ref` exactly 0 on a ramp.
+
+`resetDriveControlState()` and every zero-cutoff tick clear the hold. At that point the existing
+path rule adopts `driveFfPathSelected()`, which is false until a valid 33-byte packet re-earns the
+latch, and the fw v38 law runs. A latch re-earned while the hold is set keeps the hold until that
+reset or zero-cutoff tick, after which FFL-18 runs with its full feedforward. On a long cruise
+without a stop, FFL-18 therefore runs without inertial feedforward for the whole time between the
+re-earn and the next stop. A Pi that sends 22-byte packets in Idle
+clears the latch there, so a Run requested on 22-byte packets runs the fw v38 law from Run entry.
+
+### 12.3 Host tests
+
+`test/test_wq073.h` holds eight test groups, which run in the production, bench and HIL builds.
+The ramp test closes the loop around the feedforward model (M_EFF dv/dt = K_F i - F_C sgn(v) -
+B_EFF v) on a 0.6 m/s^2 ramp: 33-byte frames 0 to 49, then 22-byte frames. Table 12.1 gives the
+largest per-tick change of the motor command from the clear to the next zero cutoff.
+
+**Table 12.1.** Largest per-tick command change, frames 52 to 99 of the host ramp.
+
+| Run | Largest per-tick change (A) |
+|---|---|
+| FFL-18 with the a_ref hold (this revision) | 0.189 |
+| fw v38 law from the clear (immediate reset) | 1.556 |
+| fw v38 law on a 22-byte-only stream, steady on the ramp | 0.007 |
+| FFL-18 hold rule, frames 50 and 51 | 8.170 |
+
+The held run changes smoothly while the feedback takes over the acceleration current and recovers
+from the two hold-rule frames. Its largest change is 2.3 % of the hold-rule step and 12 % of the
+step of an immediate reset. After the zero cutoff, the command is bit-identical to the
+22-byte-only run. The other groups cover the D-551 mixed stream, the re-earned latch, the count
+reset by a valid 33-byte packet, the Idle fall-back before a Run on 22-byte packets, a clear before
+the first FFL-18 step, a clear inside the zero cutoff, and the three non-hold terms of `driveFfFallbackDeferred()` (State 98, the link clear, the feedforward disabled). These results come from the host model;
+the HIL and bench confirmations are listed in WQ-073.
