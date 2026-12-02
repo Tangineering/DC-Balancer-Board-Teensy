@@ -1630,10 +1630,44 @@ class SdLogController:
 SD_LOG_ROLES = {}
 
 
+# ── WQ-084 No-Run Leg Scoring: which legs reach Idle, which request Run ─────
+# THE RUN-REQUEST RULE: a scenario requests Run by design when it carries an
+# EMS strategy (`ems`; every EMS strategy hands the board a non-SAFE mode) or
+# a `pi_timeline` entry whose `mode_cmd` is not MODE_SAFE. Without either the
+# commander holds PiCommander's initial MODE_SAFE for the whole leg, so the
+# board never leaves Idle and a State-2 observation cannot exist. Derived from
+# the two keys that already define the command stream, so there is no second
+# hand-maintained list to drift. run_hil_suite.py uses it to decide whether
+# `ff_path_clean` applies.
+def scenario_requests_run(meta):
+    """True when the scenario's own command stream requests Run (see the
+    run-request rule above). A non-dict meta (replay, unknown) is False."""
+    if not isinstance(meta, dict):
+        return False
+    if meta.get("ems"):
+        return True
+    for entry in meta.get("pi_timeline") or ():
+        fields = entry[1] if len(entry) > 1 else {}
+        if "mode_cmd" in fields and int(fields["mode_cmd"]) != MODE_SAFE:
+            return True
+    return False
+
+
+# THE IDLE-REACH RULE: the scenario key `reaches_idle` (False) marks a leg that
+# latches State 99 during the State-0 bring-up by design, so it never reaches
+# State 1, where the WQ-068 Run log can open. Absent = True. Such a leg is not
+# armed for the Run log (resolve_sd_log) and run_hil_suite.py does not score
+# `sd_log_opened` on it.
+def scenario_reaches_idle(meta):
+    """False only when the scenario declares `reaches_idle: False`."""
+    return not (isinstance(meta, dict) and meta.get("reaches_idle") is False)
+
+
 def resolve_sd_log(cli_mode, meta, scenario=None):
     """WQ-068: (enabled, source).  An A/B role (SD_LOG_ROLES) wins over
-    everything; then `--sd-log on|off` over the scenario key `sd_log`; absent
-    all = off."""
+    everything; then (WQ-084) a scenario that never reaches Idle is not armed
+    (source "never-idle"); then `--sd-log on|off` over the scenario key
+    `sd_log`; absent all = off."""
     if scenario in SD_LOG_ROLES:
         role = SD_LOG_ROLES[scenario]
         if cli_mode in ("on", "off") and (cli_mode == "on") != role:
@@ -1641,6 +1675,12 @@ def resolve_sd_log(cli_mode, meta, scenario=None):
                   "of the A/B pair (fixed role)"
                   % (cli_mode, scenario, "ON" if role else "OFF"), file=sys.stderr)
         return role, "ab-role"
+    if not scenario_reaches_idle(meta):
+        if cli_mode == "on" or (meta or {}).get("sd_log"):
+            print("[hil] sd-log: NOT ARMED: %s latches State 99 in bring-up by "
+                  "design and never reaches State 1, where the Run log opens"
+                  % scenario, file=sys.stderr)
+        return False, "never-idle"
     if cli_mode in ("on", "off"):
         return cli_mode == "on", "cli"
     if meta and meta.get("sd_log") is not None:
@@ -9763,6 +9803,12 @@ def ems_frontier_eligible(strategy_name):
 #                exit, through the 8-byte HIL control frame.  ABSENT means off;
 #                `--sd-log on|off` overrides it.  See SdLogController and
 #                resolve_sd_log().
+#   reaches_idle : optional bool (WQ-084) — False marks a scenario that
+#                latches State 99 during the State-0 bring-up by design and so
+#                never reaches State 1.  It is never armed for the SD Run log
+#                (resolve_sd_log, even under `--sd-log on`) and the suite does
+#                not score `sd_log_opened` on it.  ABSENT means True.  See
+#                scenario_reaches_idle().
 #   warm_resets_expected : optional int — how many MID-RUN HIL warm resets
 #                (mainState 99 -> 0) this scenario legitimately produces.  Absent
 #                means zero, and run_hil_suite.py marks any run that shows one
@@ -10308,6 +10354,10 @@ SCENARIOS = {
         # trim convention asks for, so the duration does not move.
         "electrical": "hifi", "duration_s": 6.0,
         "vesc_cap_f": 0.9e-3,
+        # WQ-084: the OC_FC latch lands in State 0 (~0.72 s, inside bring-up
+        # P3), so the board never reaches State 1 and the WQ-068 Run log can
+        # never open: not armed under `--sd-log on`, `sd_log_opened` unscored.
+        "reaches_idle": False,
     },
 }
 
