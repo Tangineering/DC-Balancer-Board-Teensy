@@ -1,0 +1,164 @@
+{
+ "build_seen": "[BUILD] FW=1039 BENCH_TEST=1 HIL_SIM=0 USE_ETHERNET=1 USE_DRIVE_FEEDFORWARD=0 FC_CHARGE_ALLOWED=0",
+ "created_local": "2026-12-02T14:52:23-0800",
+ "created_time": 1796251943.1511905,
+ "definition": {
+  "id": "fw39-ffoff",
+  "required_build": {
+   "fw": 1039,
+   "use_drive_feedforward": 0
+  },
+  "rest_gap_s": 20.0,
+  "steps": [
+   {
+    "id": "ripple-ffoff",
+    "kind": "profile",
+    "lookahead": "on",
+    "profile": "hil:drive-ripple-meas-ff",
+    "purpose": "WQ-064: ripple and ramp criteria (FF 6.6) against the FF-off build",
+    "rate_every": 5.0,
+    "run_log": true
+   },
+   {
+    "id": "ftp75-ffoff",
+    "kind": "profile",
+    "lookahead": "on",
+    "profile": "cycle:FTP75_smoothed_50Hz_3.5mps",
+    "purpose": "WQ-064: FTP-75 smoothed against the FF-off build",
+    "run_log": true
+   },
+   {
+    "id": "step-22-ffoff",
+    "kind": "profile",
+    "profile": "step:2p0-1p2",
+    "purpose": "WQ-064 step 29 against the FF-off build",
+    "run_log": true
+   }
+  ],
+  "title": "fw v39 FF-off build (USE_DRIVE_FEEDFORWARD 0, fw 1039): WQ-064 references"
+ },
+ "ended_local": "2026-12-02T15:00:21-0800",
+ "format": 1,
+ "plan_id": "fw39-ffoff",
+ "required_build": {
+  "fw": 1039,
+  "use_drive_feedforward": 0
+ },
+ "rest_gap_s": 20.0,
+ "sessions": [
+  {
+   "started_local": "2026-12-02T14:52:23-0800",
+   "version": "1.2.0"
+  }
+ ],
+ "status": "complete",
+ "steps": [
+  {
+   "attempts": [
+    {
+     "blg_name": "RL0261.BLG",
+     "end_reason": "complete",
+     "ended_local": "2026-12-02T14:53:32-0800",
+     "run_folder": "01_ripple-ffoff_20261202_145223"
+    }
+   ],
+   "blg_closed": {
+    "dropped": 0,
+    "name": "RL0261.BLG",
+    "records": 57732
+   },
+   "blg_name": "RL0261.BLG",
+   "board_state_final": 1,
+   "end_reason": "complete",
+   "id": "ripple-ffoff",
+   "kind": "profile",
+   "number": 1,
+   "packet_rate_verdict": "FAIL",
+   "purpose": "WQ-064: ripple and ramp criteria (FF 6.6) against the FF-off build",
+   "rate_lines": [
+    "rate: dt=140219409us loops=238520 share=19 drive=11 | loop=1701.05Hz share=0.14Hz drive=0.08Hz",
+    "rate: dt=4995894us loops=8717 share=4359 drive=2498 | loop=1744.83Hz share=872.52Hz drive=500.01Hz",
+    "rate: dt=5015686us loops=8512 share=4256 drive=2508 | loop=1697.08Hz share=848.54Hz drive=500.03Hz",
+    "rate: dt=4989141us loops=8440 share=4220 drive=2495 | loop=1691.67Hz share=845.84Hz drive=500.09Hz",
+    "rate: dt=4999411us loops=8457 share=4228 drive=2499 | loop=1691.60Hz share=845.70Hz drive=499.86Hz",
+    "rate: dt=5012710us loops=8479 share=4240 drive=2507 | loop=1691.50Hz share=845.85Hz drive=500.13Hz",
+    "rate: dt=5004803us loops=8466 share=4233 drive=2502 | loop=1691.58Hz share=845.79Hz drive=499.92Hz",
+    "rate: dt=5000752us loops=8459 share=4229 drive=2501 | loop=1691.55Hz share=845.67Hz drive=500.12Hz",
+    "rate: dt=4998404us loops=8456 share=4228 drive=2499 | loop=1691.74Hz share=845.87Hz drive=499.96Hz",
+    "rate: dt=5000251us loops=8460 share=4230 drive=2500 | loop=1691.92Hz share=845.96Hz drive=499.97Hz",
+    "rate: dt=5015228us loops=8753 share=4377 drive=2508 | loop=1745.28Hz share=872.74Hz drive=500.08Hz",
+    "rate: dt=4995684us loops=8558 share=4279 drive=2497 | loop=1713.08Hz share=856.54Hz drive=499.83Hz",
+    "rate: dt=5011735us loops=8587 share=4293 drive=2506 | loop=1713.38Hz share=856.59Hz drive=500.03Hz",
+    "rate: dt=4560515us loops=7880 share=819 drive=469 | loop=1727.88Hz share=179.58Hz drive=102.84Hz"
+   ],
+   "rosbag": null,
+   "run_folder": "01_ripple-ffoff_20261202_145223",
+   "status": "done",
+   "teensy_ms_at_open": 137191
+  },
+  {
+   "attempts": [
+    {
+     "blg_name": "RL0262.BLG",
+     "end_reason": "complete",
+     "ended_local": "2026-12-02T14:59:37-0800",
+     "run_folder": "02_ftp75-ffoff_20261202_145352"
+    }
+   ],
+   "blg_closed": {
+    "dropped": 0,
+    "name": "RL0262.BLG",
+    "records": 292945
+   },
+   "blg_name": "RL0262.BLG",
+   "board_state_final": 1,
+   "end_reason": "complete",
+   "id": "ftp75-ffoff",
+   "kind": "profile",
+   "number": 2,
+   "packet_rate_verdict": "FAIL",
+   "purpose": "WQ-064: FTP-75 smoothed against the FF-off build",
+   "rate_lines": [],
+   "rosbag": null,
+   "run_folder": "02_ftp75-ffoff_20261202_145352",
+   "status": "done",
+   "teensy_ms_at_open": 226428
+  },
+  {
+   "attempts": [
+    {
+     "blg_name": "RL0263.BLG",
+     "end_reason": "complete",
+     "ended_local": "2026-12-02T15:00:21-0800",
+     "run_folder": "03_step-22-ffoff_20261202_145957"
+    }
+   ],
+   "blg_closed": {
+    "dropped": 0,
+    "name": "RL0263.BLG",
+    "records": 19420
+   },
+   "blg_name": "RL0263.BLG",
+   "board_state_final": 1,
+   "end_reason": "complete",
+   "id": "step-22-ffoff",
+   "kind": "profile",
+   "number": 3,
+   "packet_rate_verdict": "FAIL",
+   "purpose": "WQ-064 step 29 against the FF-off build",
+   "rate_lines": [],
+   "rosbag": null,
+   "run_folder": "03_step-22-ffoff_20261202_145957",
+   "status": "done",
+   "teensy_ms_at_open": 591372
+  }
+ ],
+ "steps_selected": [
+  1,
+  2,
+  3
+ ],
+ "title": "fw v39 FF-off build (USE_DRIVE_FEEDFORWARD 0, fw 1039): WQ-064 references",
+ "tool": "pi_emulator",
+ "version": "1.2.0"
+}

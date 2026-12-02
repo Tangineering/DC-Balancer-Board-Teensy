@@ -1,0 +1,4 @@
+step,id,purpose,status,end_reason,blg,run_folder,rosbag,packet_rate_verdict,first_rate_line,last_rate_line
+1,ripple-ffoff,WQ-064: ripple and ramp criteria (FF 6.6) against the FF-off build,done,complete,RL0261.BLG,01_ripple-ffoff_20261202_145223,,FAIL,rate: dt=140219409us loops=238520 share=19 drive=11 | loop=1701.05Hz share=0.14Hz drive=0.08Hz,rate: dt=4560515us loops=7880 share=819 drive=469 | loop=1727.88Hz share=179.58Hz drive=102.84Hz
+2,ftp75-ffoff,WQ-064: FTP-75 smoothed against the FF-off build,done,complete,RL0262.BLG,02_ftp75-ffoff_20261202_145352,,FAIL,,
+3,step-22-ffoff,WQ-064 step 29 against the FF-off build,done,complete,RL0263.BLG,03_step-22-ffoff_20261202_145957,,FAIL,,

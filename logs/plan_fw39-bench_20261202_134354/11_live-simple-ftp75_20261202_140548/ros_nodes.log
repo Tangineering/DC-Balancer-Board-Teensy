@@ -1,0 +1,36 @@
+[INFO] [1796249149.852458] [teensy_bridge_node]: H2: Faraday from stack current, N=14 cells (INFERRED), eta 0.9, purge 0.0 ml/min (UNMEASURED)
+[INFO] [1796249149.852486] [teensy_bridge_node]: SOC: EKF, 5.00 Ah, R0 0.05 ohm, 1-state (R only), sigma_v 20 mV
+[INFO] [1796249149.852494] [teensy_bridge_node]: SOC: soc_k_rest/soc_k_load are retained but UNUSED — the EKF derives its gain from the OCV slope and the covariances.
+[WARN] [1796249149.852531] [teensy_bridge_node]: pack_r_int_ohm is still the 0.050 placeholder. At 0.8 A that is 40 mV of IR, against ~23 mV of OCV swing across a run — absolute SOC is not trustworthy until this is measured.
+[INFO] [1796249149.853105] [teensy_bridge_node]: TeensyBridgeNode ready | Teensy=192.168.1.50 | rx=:5000 tx=:5001 | pub=50Hz | packet=v4 (58 bytes)
+[WARN] [1796249150.457923] [teensy_bridge_node]: No EMS command for 610ms -> SAFE mode sent to Teensy
+[WARN] [1796249150.553807] [teensy_bridge_node]: No EMS command for 703ms -> SAFE mode sent to Teensy
+[WARN] [1796249150.654490] [teensy_bridge_node]: No EMS command for 797ms -> SAFE mode sent to Teensy
+[WARN] [1796249150.754886] [teensy_bridge_node]: No EMS command for 906ms -> SAFE mode sent to Teensy
+[WARN] [1796249150.854404] [teensy_bridge_node]: No EMS command for 1000ms -> SAFE mode sent to Teensy
+[WARN] [1796249150.953498] [teensy_bridge_node]: No EMS command for 1094ms -> SAFE mode sent to Teensy
+[WARN] [1796249151.054089] [teensy_bridge_node]: No EMS command for 1203ms -> SAFE mode sent to Teensy
+[WARN] [1796249151.153703] [teensy_bridge_node]: No EMS command for 1297ms -> SAFE mode sent to Teensy
+[WARN] [1796249151.254388] [teensy_bridge_node]: No EMS command for 1406ms -> SAFE mode sent to Teensy
+[WARN] [1796249151.354139] [teensy_bridge_node]: No EMS command for 1500ms -> SAFE mode sent to Teensy
+[WARN] [1796249151.454980] [teensy_bridge_node]: No EMS command for 1594ms -> SAFE mode sent to Teensy
+[WARN] [1796249151.553401] [teensy_bridge_node]: No EMS command for 1703ms -> SAFE mode sent to Teensy
+[WARN] [1796249151.654303] [teensy_bridge_node]: No EMS command for 1797ms -> SAFE mode sent to Teensy
+[WARN] [1796249151.754164] [teensy_bridge_node]: No EMS command for 1906ms -> SAFE mode sent to Teensy
+[WARN] [1796249151.855600] [teensy_bridge_node]: No EMS command for 2000ms -> SAFE mode sent to Teensy
+[WARN] [1796249151.954127] [teensy_bridge_node]: No EMS command for 2094ms -> SAFE mode sent to Teensy
+[WARN] [1796249152.054678] [teensy_bridge_node]: No EMS command for 2203ms -> SAFE mode sent to Teensy
+[WARN] [1796249152.154528] [teensy_bridge_node]: No EMS command for 2297ms -> SAFE mode sent to Teensy
+[WARN] [1796249152.254389] [teensy_bridge_node]: No EMS command for 2406ms -> SAFE mode sent to Teensy
+[WARN] [1796249152.354412] [teensy_bridge_node]: No EMS command for 2500ms -> SAFE mode sent to Teensy
+[WARN] [1796249152.454238] [teensy_bridge_node]: No EMS command for 2594ms -> SAFE mode sent to Teensy
+[WARN] [1796249152.553892] [teensy_bridge_node]: No EMS command for 2703ms -> SAFE mode sent to Teensy
+[WARN] [1796249152.653722] [teensy_bridge_node]: No EMS command for 2797ms -> SAFE mode sent to Teensy
+[WARN] [1796249152.754005] [teensy_bridge_node]: No EMS command for 2906ms -> SAFE mode sent to Teensy
+[WARN] [1796249152.855230] [teensy_bridge_node]: No EMS command for 3000ms -> SAFE mode sent to Teensy
+[INFO] [1796249152.855313] [simple_ems_node]: SimpleEMSNode ready | 20Hz | SOC_LOW=0.32 (S-03) SOC_HIGH=0.78 (S-04) | packet=v4 (18-element /vehicle_state)
+[INFO] [1796249155.903791] [drive_cycle_node]: Drive cycle loaded: C:\Users\ricky\Downloads\PiEmulator_1.2.0\PiEmulator\_internal\pi_emulator\drive_cycles\FTP75_smoothed_50Hz_3.5mps.csv | duration=333.0s | v_max=3.50m/s
+[INFO] [1796249155.903944] [drive_cycle_node]: DriveCycleNode ready | mass=3.5kg | hz=20 | loop=False | start_delay=3.0s
+[INFO] [1796249157.956750] [simple_ems_node]: t=5s | SOC=0.837 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=0.0W
+[FATAL] [1796249158.905756] [drive_cycle]: node died: ValueError: not enough values to unpack (expected 3, got 2)
+[INFO] [1796249160.039099] [teensy_bridge_node]: Bridge shutdown — SAFE sent to Teensy

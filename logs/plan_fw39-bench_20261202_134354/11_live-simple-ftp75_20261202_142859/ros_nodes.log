@@ -1,0 +1,449 @@
+[INFO] [1796250541.018467] [teensy_bridge_node]: H2: Faraday from stack current, N=14 cells (INFERRED), eta 0.9, purge 0.0 ml/min (UNMEASURED)
+[INFO] [1796250541.018601] [teensy_bridge_node]: SOC: EKF, 5.00 Ah, R0 0.05 ohm, 1-state (R only), sigma_v 20 mV
+[INFO] [1796250541.018628] [teensy_bridge_node]: SOC: soc_k_rest/soc_k_load are retained but UNUSED — the EKF derives its gain from the OCV slope and the covariances.
+[WARN] [1796250541.018641] [teensy_bridge_node]: pack_r_int_ohm is still the 0.050 placeholder. At 0.8 A that is 40 mV of IR, against ~23 mV of OCV swing across a run — absolute SOC is not trustworthy until this is measured.
+[INFO] [1796250541.019131] [teensy_bridge_node]: TeensyBridgeNode ready | Teensy=192.168.1.50 | rx=:5000 tx=:5001 | pub=50Hz | packet=v4 (58 bytes)
+[WARN] [1796250541.619703] [teensy_bridge_node]: No EMS command for 594ms -> SAFE mode sent to Teensy
+[WARN] [1796250541.720795] [teensy_bridge_node]: No EMS command for 703ms -> SAFE mode sent to Teensy
+[WARN] [1796250541.819557] [teensy_bridge_node]: No EMS command for 797ms -> SAFE mode sent to Teensy
+[WARN] [1796250541.920445] [teensy_bridge_node]: No EMS command for 891ms -> SAFE mode sent to Teensy
+[WARN] [1796250542.020371] [teensy_bridge_node]: No EMS command for 1000ms -> SAFE mode sent to Teensy
+[WARN] [1796250542.120281] [teensy_bridge_node]: No EMS command for 1094ms -> SAFE mode sent to Teensy
+[WARN] [1796250542.220155] [teensy_bridge_node]: No EMS command for 1203ms -> SAFE mode sent to Teensy
+[WARN] [1796250542.319402] [teensy_bridge_node]: No EMS command for 1297ms -> SAFE mode sent to Teensy
+[WARN] [1796250542.420402] [teensy_bridge_node]: No EMS command for 1391ms -> SAFE mode sent to Teensy
+[WARN] [1796250542.520352] [teensy_bridge_node]: No EMS command for 1500ms -> SAFE mode sent to Teensy
+[WARN] [1796250542.620260] [teensy_bridge_node]: No EMS command for 1594ms -> SAFE mode sent to Teensy
+[WARN] [1796250542.720582] [teensy_bridge_node]: No EMS command for 1703ms -> SAFE mode sent to Teensy
+[WARN] [1796250542.820367] [teensy_bridge_node]: No EMS command for 1797ms -> SAFE mode sent to Teensy
+[WARN] [1796250542.920372] [teensy_bridge_node]: No EMS command for 1891ms -> SAFE mode sent to Teensy
+[WARN] [1796250543.019406] [teensy_bridge_node]: No EMS command for 2000ms -> SAFE mode sent to Teensy
+[WARN] [1796250543.120995] [teensy_bridge_node]: No EMS command for 2094ms -> SAFE mode sent to Teensy
+[WARN] [1796250543.219403] [teensy_bridge_node]: No EMS command for 2188ms -> SAFE mode sent to Teensy
+[WARN] [1796250543.319673] [teensy_bridge_node]: No EMS command for 2297ms -> SAFE mode sent to Teensy
+[WARN] [1796250543.420546] [teensy_bridge_node]: No EMS command for 2391ms -> SAFE mode sent to Teensy
+[WARN] [1796250543.520561] [teensy_bridge_node]: No EMS command for 2500ms -> SAFE mode sent to Teensy
+[WARN] [1796250543.620231] [teensy_bridge_node]: No EMS command for 2594ms -> SAFE mode sent to Teensy
+[WARN] [1796250543.720615] [teensy_bridge_node]: No EMS command for 2703ms -> SAFE mode sent to Teensy
+[WARN] [1796250543.819562] [teensy_bridge_node]: No EMS command for 2797ms -> SAFE mode sent to Teensy
+[WARN] [1796250543.920489] [teensy_bridge_node]: No EMS command for 2891ms -> SAFE mode sent to Teensy
+[INFO] [1796250544.018770] [simple_ems_node]: SimpleEMSNode ready | 20Hz | SOC_LOW=0.32 (S-03) SOC_HIGH=0.78 (S-04) | packet=v4 (18-element /vehicle_state)
+[WARN] [1796250544.019413] [teensy_bridge_node]: No EMS command for 3000ms -> SAFE mode sent to Teensy
+[INFO] [1796250547.064890] [drive_cycle_node]: Drive cycle loaded: C:\Users\ricky\Downloads\PiEmulator_1.2.0\PiEmulator\_internal\pi_emulator\drive_cycles\FTP75_smoothed_50Hz_3.5mps.csv | duration=333.0s | v_max=3.50m/s
+[INFO] [1796250547.065137] [drive_cycle_node]: DriveCycleNode ready | mass=3.5kg | hz=20 | loop=False | start_delay=3.0s
+[INFO] [1796250549.021596] [simple_ems_node]: t=5s | SOC=0.973 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=0.0W
+[INFO] [1796250551.067005] [drive_cycle_node]: Drive cycle: 1/333s (0%) | remaining=332s
+[INFO] [1796250552.066045] [drive_cycle_node]: Drive cycle: 2/333s (1%) | remaining=331s
+[INFO] [1796250553.066871] [drive_cycle_node]: Drive cycle: 3/333s (1%) | remaining=330s
+[INFO] [1796250554.019402] [simple_ems_node]: t=10s | SOC=0.973 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=0.0W
+[INFO] [1796250554.066727] [drive_cycle_node]: Drive cycle: 4/333s (1%) | remaining=329s
+[INFO] [1796250555.066212] [drive_cycle_node]: Drive cycle: 5/333s (2%) | remaining=328s
+[INFO] [1796250556.066895] [drive_cycle_node]: Drive cycle: 6/333s (2%) | remaining=327s
+[INFO] [1796250557.066788] [drive_cycle_node]: Drive cycle: 7/333s (2%) | remaining=326s
+[INFO] [1796250558.067761] [drive_cycle_node]: Drive cycle: 8/333s (2%) | remaining=325s
+[INFO] [1796250559.019557] [simple_ems_node]: t=15s | SOC=0.972 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=0.0W
+[INFO] [1796250559.065843] [drive_cycle_node]: Drive cycle: 9/333s (3%) | remaining=324s
+[INFO] [1796250560.067439] [drive_cycle_node]: Drive cycle: 10/333s (3%) | remaining=323s
+[INFO] [1796250561.067101] [drive_cycle_node]: Drive cycle: 11/333s (3%) | remaining=322s
+[INFO] [1796250562.022449] [teensy_bridge_node]: Comms: rx=1000 dropped=0 age=0ms link=OK
+[INFO] [1796250562.066435] [drive_cycle_node]: Drive cycle: 12/333s (4%) | remaining=321s
+[INFO] [1796250563.066413] [drive_cycle_node]: Drive cycle: 13/333s (4%) | remaining=320s
+[INFO] [1796250564.022637] [simple_ems_node]: t=20s | SOC=0.972 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=0.0W
+[INFO] [1796250564.066419] [drive_cycle_node]: Drive cycle: 14/333s (4%) | remaining=319s
+[INFO] [1796250565.066030] [drive_cycle_node]: Drive cycle: 15/333s (5%) | remaining=318s
+[INFO] [1796250566.066391] [drive_cycle_node]: Drive cycle: 16/333s (5%) | remaining=317s
+[INFO] [1796250567.067000] [drive_cycle_node]: Drive cycle: 17/333s (5%) | remaining=316s
+[INFO] [1796250568.066150] [drive_cycle_node]: Drive cycle: 18/333s (5%) | remaining=315s
+[INFO] [1796250569.020712] [simple_ems_node]: t=25s | SOC=0.971 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=0.0W
+[INFO] [1796250569.066998] [drive_cycle_node]: Drive cycle: 19/333s (6%) | remaining=314s
+[INFO] [1796250570.066654] [drive_cycle_node]: Drive cycle: 20/333s (6%) | remaining=313s
+[INFO] [1796250571.066741] [drive_cycle_node]: Drive cycle: 21/333s (6%) | remaining=312s
+[INFO] [1796250572.066813] [drive_cycle_node]: Drive cycle: 22/333s (7%) | remaining=311s
+[INFO] [1796250573.066384] [drive_cycle_node]: Drive cycle: 23/333s (7%) | remaining=310s
+[INFO] [1796250574.020319] [simple_ems_node]: t=30s | SOC=0.971 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=3.5W
+[INFO] [1796250574.067672] [drive_cycle_node]: Drive cycle: 24/333s (7%) | remaining=309s
+[INFO] [1796250575.067148] [drive_cycle_node]: Drive cycle: 25/333s (8%) | remaining=308s
+[INFO] [1796250576.067675] [drive_cycle_node]: Drive cycle: 26/333s (8%) | remaining=307s
+[INFO] [1796250577.067241] [drive_cycle_node]: Drive cycle: 27/333s (8%) | remaining=306s
+[INFO] [1796250578.066633] [drive_cycle_node]: Drive cycle: 28/333s (8%) | remaining=305s
+[INFO] [1796250579.022268] [simple_ems_node]: t=35s | SOC=0.971 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=6.4W
+[INFO] [1796250579.066472] [drive_cycle_node]: Drive cycle: 29/333s (9%) | remaining=304s
+[INFO] [1796250580.066634] [drive_cycle_node]: Drive cycle: 30/333s (9%) | remaining=303s
+[INFO] [1796250581.068620] [drive_cycle_node]: Drive cycle: 31/333s (9%) | remaining=302s
+[INFO] [1796250582.067397] [drive_cycle_node]: Drive cycle: 32/333s (10%) | remaining=301s
+[INFO] [1796250583.066802] [drive_cycle_node]: Drive cycle: 33/333s (10%) | remaining=300s
+[INFO] [1796250584.020866] [simple_ems_node]: t=40s | SOC=0.971 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=6.2W
+[INFO] [1796250584.065435] [drive_cycle_node]: Drive cycle: 34/333s (10%) | remaining=299s
+[INFO] [1796250585.066773] [drive_cycle_node]: Drive cycle: 35/333s (11%) | remaining=298s
+[INFO] [1796250586.066763] [drive_cycle_node]: Drive cycle: 36/333s (11%) | remaining=297s
+[INFO] [1796250587.066255] [drive_cycle_node]: Drive cycle: 37/333s (11%) | remaining=296s
+[INFO] [1796250588.067566] [drive_cycle_node]: Drive cycle: 38/333s (11%) | remaining=295s
+[INFO] [1796250589.022571] [simple_ems_node]: t=45s | SOC=0.971 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=4.2W
+[INFO] [1796250589.066257] [drive_cycle_node]: Drive cycle: 39/333s (12%) | remaining=294s
+[INFO] [1796250590.067264] [drive_cycle_node]: Drive cycle: 40/333s (12%) | remaining=293s
+[INFO] [1796250591.068092] [drive_cycle_node]: Drive cycle: 41/333s (12%) | remaining=292s
+[INFO] [1796250592.066417] [drive_cycle_node]: Drive cycle: 42/333s (13%) | remaining=291s
+[INFO] [1796250593.067564] [drive_cycle_node]: Drive cycle: 43/333s (13%) | remaining=290s
+[INFO] [1796250594.020132] [simple_ems_node]: t=50s | SOC=0.970 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=5.2W
+[INFO] [1796250594.066696] [drive_cycle_node]: Drive cycle: 44/333s (13%) | remaining=289s
+[INFO] [1796250595.066587] [drive_cycle_node]: Drive cycle: 45/333s (14%) | remaining=288s
+[INFO] [1796250596.066314] [drive_cycle_node]: Drive cycle: 46/333s (14%) | remaining=287s
+[INFO] [1796250597.066329] [drive_cycle_node]: Drive cycle: 47/333s (14%) | remaining=286s
+[INFO] [1796250598.067780] [drive_cycle_node]: Drive cycle: 48/333s (14%) | remaining=285s
+[INFO] [1796250599.022146] [simple_ems_node]: t=55s | SOC=0.970 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=6.6W
+[INFO] [1796250599.067054] [drive_cycle_node]: Drive cycle: 49/333s (15%) | remaining=284s
+[INFO] [1796250600.066964] [drive_cycle_node]: Drive cycle: 50/333s (15%) | remaining=283s
+[INFO] [1796250601.066896] [drive_cycle_node]: Drive cycle: 51/333s (15%) | remaining=282s
+[INFO] [1796250602.065783] [drive_cycle_node]: Drive cycle: 52/333s (16%) | remaining=281s
+[INFO] [1796250603.066072] [drive_cycle_node]: Drive cycle: 53/333s (16%) | remaining=280s
+[INFO] [1796250604.022079] [simple_ems_node]: t=60s | SOC=0.970 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=4.4W
+[INFO] [1796250604.023147] [teensy_bridge_node]: Comms: rx=3000 dropped=0 age=0ms link=OK
+[INFO] [1796250604.066312] [drive_cycle_node]: Drive cycle: 54/333s (16%) | remaining=279s
+[INFO] [1796250605.067999] [drive_cycle_node]: Drive cycle: 55/333s (17%) | remaining=278s
+[INFO] [1796250606.066925] [drive_cycle_node]: Drive cycle: 56/333s (17%) | remaining=277s
+[INFO] [1796250607.066990] [drive_cycle_node]: Drive cycle: 57/333s (17%) | remaining=276s
+[INFO] [1796250608.065815] [drive_cycle_node]: Drive cycle: 58/333s (17%) | remaining=275s
+[INFO] [1796250609.022052] [simple_ems_node]: t=65s | SOC=0.969 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=7.2W
+[INFO] [1796250609.066861] [drive_cycle_node]: Drive cycle: 59/333s (18%) | remaining=274s
+[INFO] [1796250610.068204] [drive_cycle_node]: Drive cycle: 60/333s (18%) | remaining=273s
+[INFO] [1796250611.066630] [drive_cycle_node]: Drive cycle: 61/333s (18%) | remaining=272s
+[INFO] [1796250612.066565] [drive_cycle_node]: Drive cycle: 62/333s (19%) | remaining=271s
+[INFO] [1796250613.068112] [drive_cycle_node]: Drive cycle: 63/333s (19%) | remaining=270s
+[INFO] [1796250614.019244] [simple_ems_node]: t=70s | SOC=0.969 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=7.2W
+[INFO] [1796250614.066598] [drive_cycle_node]: Drive cycle: 64/333s (19%) | remaining=269s
+[INFO] [1796250615.067628] [drive_cycle_node]: Drive cycle: 65/333s (20%) | remaining=268s
+[INFO] [1796250616.066179] [drive_cycle_node]: Drive cycle: 66/333s (20%) | remaining=267s
+[INFO] [1796250617.066296] [drive_cycle_node]: Drive cycle: 67/333s (20%) | remaining=266s
+[INFO] [1796250618.067014] [drive_cycle_node]: Drive cycle: 68/333s (20%) | remaining=265s
+[INFO] [1796250619.019333] [simple_ems_node]: t=75s | SOC=0.968 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=7.2W
+[INFO] [1796250619.068269] [drive_cycle_node]: Drive cycle: 69/333s (21%) | remaining=264s
+[INFO] [1796250620.066109] [drive_cycle_node]: Drive cycle: 70/333s (21%) | remaining=263s
+[INFO] [1796250621.065771] [drive_cycle_node]: Drive cycle: 71/333s (21%) | remaining=262s
+[INFO] [1796250622.066828] [drive_cycle_node]: Drive cycle: 72/333s (22%) | remaining=261s
+[INFO] [1796250623.068314] [drive_cycle_node]: Drive cycle: 73/333s (22%) | remaining=260s
+[INFO] [1796250624.020391] [simple_ems_node]: t=80s | SOC=0.968 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=7.5W
+[INFO] [1796250624.066909] [drive_cycle_node]: Drive cycle: 74/333s (22%) | remaining=259s
+[INFO] [1796250625.019561] [teensy_bridge_node]: Comms: rx=4000 dropped=0 age=16ms link=OK
+[INFO] [1796250625.066811] [drive_cycle_node]: Drive cycle: 75/333s (23%) | remaining=258s
+[INFO] [1796250626.066861] [drive_cycle_node]: Drive cycle: 76/333s (23%) | remaining=257s
+[INFO] [1796250627.066608] [drive_cycle_node]: Drive cycle: 77/333s (23%) | remaining=256s
+[INFO] [1796250628.066665] [drive_cycle_node]: Drive cycle: 78/333s (23%) | remaining=255s
+[INFO] [1796250629.019766] [simple_ems_node]: t=85s | SOC=0.967 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=7.7W
+[INFO] [1796250629.066846] [drive_cycle_node]: Drive cycle: 79/333s (24%) | remaining=254s
+[INFO] [1796250630.068085] [drive_cycle_node]: Drive cycle: 80/333s (24%) | remaining=253s
+[INFO] [1796250631.066096] [drive_cycle_node]: Drive cycle: 81/333s (24%) | remaining=252s
+[INFO] [1796250632.066549] [drive_cycle_node]: Drive cycle: 82/333s (25%) | remaining=251s
+[INFO] [1796250633.066374] [drive_cycle_node]: Drive cycle: 83/333s (25%) | remaining=250s
+[INFO] [1796250634.019970] [simple_ems_node]: t=90s | SOC=0.967 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=8.9W
+[INFO] [1796250634.066175] [drive_cycle_node]: Drive cycle: 84/333s (25%) | remaining=249s
+[INFO] [1796250635.066908] [drive_cycle_node]: Drive cycle: 85/333s (26%) | remaining=248s
+[INFO] [1796250636.067817] [drive_cycle_node]: Drive cycle: 86/333s (26%) | remaining=247s
+[INFO] [1796250637.066170] [drive_cycle_node]: Drive cycle: 87/333s (26%) | remaining=246s
+[INFO] [1796250638.066811] [drive_cycle_node]: Drive cycle: 88/333s (26%) | remaining=245s
+[INFO] [1796250639.019298] [simple_ems_node]: t=95s | SOC=0.966 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=9.4W
+[INFO] [1796250639.067049] [drive_cycle_node]: Drive cycle: 89/333s (27%) | remaining=244s
+[INFO] [1796250640.066726] [drive_cycle_node]: Drive cycle: 90/333s (27%) | remaining=243s
+[INFO] [1796250641.067235] [drive_cycle_node]: Drive cycle: 91/333s (27%) | remaining=242s
+[INFO] [1796250642.068269] [drive_cycle_node]: Drive cycle: 92/333s (28%) | remaining=241s
+[INFO] [1796250643.066568] [drive_cycle_node]: Drive cycle: 93/333s (28%) | remaining=240s
+[INFO] [1796250644.022444] [simple_ems_node]: t=100s | SOC=0.966 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=9.3W
+[INFO] [1796250644.067348] [drive_cycle_node]: Drive cycle: 94/333s (28%) | remaining=239s
+[INFO] [1796250645.066493] [drive_cycle_node]: Drive cycle: 95/333s (29%) | remaining=238s
+[INFO] [1796250646.019799] [teensy_bridge_node]: Comms: rx=5000 dropped=0 age=16ms link=OK
+[INFO] [1796250646.066265] [drive_cycle_node]: Drive cycle: 96/333s (29%) | remaining=237s
+[INFO] [1796250647.066968] [drive_cycle_node]: Drive cycle: 97/333s (29%) | remaining=236s
+[INFO] [1796250648.066142] [drive_cycle_node]: Drive cycle: 98/333s (29%) | remaining=235s
+[INFO] [1796250649.019794] [simple_ems_node]: t=105s | SOC=0.965 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=9.2W
+[INFO] [1796250649.066399] [drive_cycle_node]: Drive cycle: 99/333s (30%) | remaining=234s
+[INFO] [1796250650.066469] [drive_cycle_node]: Drive cycle: 100/333s (30%) | remaining=233s
+[INFO] [1796250651.066138] [drive_cycle_node]: Drive cycle: 101/333s (30%) | remaining=232s
+[INFO] [1796250652.066992] [drive_cycle_node]: Drive cycle: 102/333s (31%) | remaining=231s
+[INFO] [1796250653.066876] [drive_cycle_node]: Drive cycle: 103/333s (31%) | remaining=230s
+[INFO] [1796250654.019125] [simple_ems_node]: t=110s | SOC=0.964 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=9.4W
+[INFO] [1796250654.067117] [drive_cycle_node]: Drive cycle: 104/333s (31%) | remaining=229s
+[INFO] [1796250655.067623] [drive_cycle_node]: Drive cycle: 105/333s (32%) | remaining=228s
+[INFO] [1796250656.066880] [drive_cycle_node]: Drive cycle: 106/333s (32%) | remaining=227s
+[INFO] [1796250657.067201] [drive_cycle_node]: Drive cycle: 107/333s (32%) | remaining=226s
+[INFO] [1796250658.066024] [drive_cycle_node]: Drive cycle: 108/333s (32%) | remaining=225s
+[INFO] [1796250659.020379] [simple_ems_node]: t=115s | SOC=0.964 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=9.5W
+[INFO] [1796250659.066602] [drive_cycle_node]: Drive cycle: 109/333s (33%) | remaining=224s
+[INFO] [1796250660.066108] [drive_cycle_node]: Drive cycle: 110/333s (33%) | remaining=223s
+[INFO] [1796250661.066895] [drive_cycle_node]: Drive cycle: 111/333s (33%) | remaining=222s
+[INFO] [1796250662.066593] [drive_cycle_node]: Drive cycle: 112/333s (34%) | remaining=221s
+[INFO] [1796250663.067625] [drive_cycle_node]: Drive cycle: 113/333s (34%) | remaining=220s
+[INFO] [1796250664.021886] [simple_ems_node]: t=120s | SOC=0.963 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=9.8W
+[INFO] [1796250664.066426] [drive_cycle_node]: Drive cycle: 114/333s (34%) | remaining=219s
+[INFO] [1796250665.067018] [drive_cycle_node]: Drive cycle: 115/333s (35%) | remaining=218s
+[INFO] [1796250666.066924] [drive_cycle_node]: Drive cycle: 116/333s (35%) | remaining=217s
+[INFO] [1796250667.021721] [teensy_bridge_node]: Comms: rx=6000 dropped=0 age=16ms link=OK
+[INFO] [1796250667.066802] [drive_cycle_node]: Drive cycle: 117/333s (35%) | remaining=216s
+[INFO] [1796250668.066879] [drive_cycle_node]: Drive cycle: 118/333s (35%) | remaining=215s
+[INFO] [1796250669.019676] [simple_ems_node]: t=125s | SOC=0.962 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=5.3W
+[INFO] [1796250669.065565] [drive_cycle_node]: Drive cycle: 119/333s (36%) | remaining=214s
+[INFO] [1796250670.066288] [drive_cycle_node]: Drive cycle: 120/333s (36%) | remaining=213s
+[INFO] [1796250671.067160] [drive_cycle_node]: Drive cycle: 121/333s (36%) | remaining=212s
+[INFO] [1796250672.066103] [drive_cycle_node]: Drive cycle: 122/333s (37%) | remaining=211s
+[INFO] [1796250673.066603] [drive_cycle_node]: Drive cycle: 123/333s (37%) | remaining=210s
+[INFO] [1796250674.021817] [simple_ems_node]: t=130s | SOC=0.961 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=0.6W
+[INFO] [1796250674.067219] [drive_cycle_node]: Drive cycle: 124/333s (37%) | remaining=209s
+[INFO] [1796250675.065952] [drive_cycle_node]: Drive cycle: 125/333s (38%) | remaining=208s
+[INFO] [1796250676.068359] [drive_cycle_node]: Drive cycle: 126/333s (38%) | remaining=207s
+[INFO] [1796250677.067066] [drive_cycle_node]: Drive cycle: 127/333s (38%) | remaining=206s
+[INFO] [1796250678.066336] [drive_cycle_node]: Drive cycle: 128/333s (38%) | remaining=205s
+[INFO] [1796250679.019597] [simple_ems_node]: t=135s | SOC=0.960 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=0.0W
+[INFO] [1796250679.066790] [drive_cycle_node]: Drive cycle: 129/333s (39%) | remaining=204s
+[INFO] [1796250680.067161] [drive_cycle_node]: Drive cycle: 130/333s (39%) | remaining=203s
+[INFO] [1796250681.066589] [drive_cycle_node]: Drive cycle: 131/333s (39%) | remaining=202s
+[INFO] [1796250682.068352] [drive_cycle_node]: Drive cycle: 132/333s (40%) | remaining=201s
+[INFO] [1796250683.066619] [drive_cycle_node]: Drive cycle: 133/333s (40%) | remaining=200s
+[INFO] [1796250684.021624] [simple_ems_node]: t=140s | SOC=0.959 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=0.0W
+[INFO] [1796250684.066672] [drive_cycle_node]: Drive cycle: 134/333s (40%) | remaining=199s
+[INFO] [1796250685.066433] [drive_cycle_node]: Drive cycle: 135/333s (41%) | remaining=198s
+[INFO] [1796250686.065451] [drive_cycle_node]: Drive cycle: 136/333s (41%) | remaining=197s
+[INFO] [1796250687.066880] [drive_cycle_node]: Drive cycle: 137/333s (41%) | remaining=196s
+[INFO] [1796250688.019629] [teensy_bridge_node]: Comms: rx=7000 dropped=0 age=16ms link=OK
+[INFO] [1796250688.067845] [drive_cycle_node]: Drive cycle: 138/333s (41%) | remaining=195s
+[INFO] [1796250689.019564] [simple_ems_node]: t=145s | SOC=0.958 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=0.0W
+[INFO] [1796250689.066036] [drive_cycle_node]: Drive cycle: 139/333s (42%) | remaining=194s
+[INFO] [1796250690.066687] [drive_cycle_node]: Drive cycle: 140/333s (42%) | remaining=193s
+[INFO] [1796250691.065963] [drive_cycle_node]: Drive cycle: 141/333s (42%) | remaining=192s
+[INFO] [1796250692.066792] [drive_cycle_node]: Drive cycle: 142/333s (43%) | remaining=191s
+[INFO] [1796250693.065964] [drive_cycle_node]: Drive cycle: 143/333s (43%) | remaining=190s
+[INFO] [1796250694.021759] [simple_ems_node]: t=150s | SOC=0.957 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=0.0W
+[INFO] [1796250694.066586] [drive_cycle_node]: Drive cycle: 144/333s (43%) | remaining=189s
+[INFO] [1796250695.066622] [drive_cycle_node]: Drive cycle: 145/333s (44%) | remaining=188s
+[INFO] [1796250696.067486] [drive_cycle_node]: Drive cycle: 146/333s (44%) | remaining=187s
+[INFO] [1796250697.066449] [drive_cycle_node]: Drive cycle: 147/333s (44%) | remaining=186s
+[INFO] [1796250698.067234] [drive_cycle_node]: Drive cycle: 148/333s (44%) | remaining=185s
+[INFO] [1796250699.020592] [simple_ems_node]: t=155s | SOC=0.957 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=0.0W
+[INFO] [1796250699.067047] [drive_cycle_node]: Drive cycle: 149/333s (45%) | remaining=184s
+[INFO] [1796250700.066993] [drive_cycle_node]: Drive cycle: 150/333s (45%) | remaining=183s
+[INFO] [1796250701.066182] [drive_cycle_node]: Drive cycle: 151/333s (45%) | remaining=182s
+[INFO] [1796250702.066556] [drive_cycle_node]: Drive cycle: 152/333s (46%) | remaining=181s
+[INFO] [1796250703.066800] [drive_cycle_node]: Drive cycle: 153/333s (46%) | remaining=180s
+[INFO] [1796250704.021729] [simple_ems_node]: t=160s | SOC=0.956 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=0.0W
+[INFO] [1796250704.066667] [drive_cycle_node]: Drive cycle: 154/333s (46%) | remaining=179s
+[INFO] [1796250705.066951] [drive_cycle_node]: Drive cycle: 155/333s (47%) | remaining=178s
+[INFO] [1796250706.067089] [drive_cycle_node]: Drive cycle: 156/333s (47%) | remaining=177s
+[INFO] [1796250707.066560] [drive_cycle_node]: Drive cycle: 157/333s (47%) | remaining=176s
+[INFO] [1796250708.066256] [drive_cycle_node]: Drive cycle: 158/333s (47%) | remaining=175s
+[INFO] [1796250709.023062] [simple_ems_node]: t=165s | SOC=0.956 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=0.0W
+[INFO] [1796250709.024110] [teensy_bridge_node]: Comms: rx=8000 dropped=0 age=0ms link=OK
+[INFO] [1796250709.066803] [drive_cycle_node]: Drive cycle: 159/333s (48%) | remaining=174s
+[INFO] [1796250710.068094] [drive_cycle_node]: Drive cycle: 160/333s (48%) | remaining=173s
+[INFO] [1796250711.067422] [drive_cycle_node]: Drive cycle: 161/333s (48%) | remaining=172s
+[INFO] [1796250712.066558] [drive_cycle_node]: Drive cycle: 162/333s (49%) | remaining=171s
+[INFO] [1796250713.068186] [drive_cycle_node]: Drive cycle: 163/333s (49%) | remaining=170s
+[INFO] [1796250714.021630] [simple_ems_node]: t=170s | SOC=0.956 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=0.9W
+[INFO] [1796250714.066337] [drive_cycle_node]: Drive cycle: 164/333s (49%) | remaining=169s
+[INFO] [1796250715.066035] [drive_cycle_node]: Drive cycle: 165/333s (50%) | remaining=168s
+[INFO] [1796250716.066634] [drive_cycle_node]: Drive cycle: 166/333s (50%) | remaining=167s
+[INFO] [1796250717.066418] [drive_cycle_node]: Drive cycle: 167/333s (50%) | remaining=166s
+[INFO] [1796250718.067091] [drive_cycle_node]: Drive cycle: 168/333s (50%) | remaining=165s
+[INFO] [1796250719.020183] [simple_ems_node]: t=175s | SOC=0.956 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=6.4W
+[INFO] [1796250719.066710] [drive_cycle_node]: Drive cycle: 169/333s (51%) | remaining=164s
+[INFO] [1796250720.067804] [drive_cycle_node]: Drive cycle: 170/333s (51%) | remaining=163s
+[INFO] [1796250721.068440] [drive_cycle_node]: Drive cycle: 171/333s (51%) | remaining=162s
+[INFO] [1796250722.067244] [drive_cycle_node]: Drive cycle: 172/333s (52%) | remaining=161s
+[INFO] [1796250723.066769] [drive_cycle_node]: Drive cycle: 173/333s (52%) | remaining=160s
+[INFO] [1796250724.019890] [simple_ems_node]: t=180s | SOC=0.956 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=7.6W
+[INFO] [1796250724.066859] [drive_cycle_node]: Drive cycle: 174/333s (52%) | remaining=159s
+[INFO] [1796250725.066799] [drive_cycle_node]: Drive cycle: 175/333s (53%) | remaining=158s
+[INFO] [1796250726.066701] [drive_cycle_node]: Drive cycle: 176/333s (53%) | remaining=157s
+[INFO] [1796250727.065959] [drive_cycle_node]: Drive cycle: 177/333s (53%) | remaining=156s
+[INFO] [1796250728.067247] [drive_cycle_node]: Drive cycle: 178/333s (53%) | remaining=155s
+[INFO] [1796250729.019631] [simple_ems_node]: t=185s | SOC=0.956 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=7.6W
+[INFO] [1796250729.066825] [drive_cycle_node]: Drive cycle: 179/333s (54%) | remaining=154s
+[INFO] [1796250730.072414] [drive_cycle_node]: Drive cycle: 180/333s (54%) | remaining=153s
+[INFO] [1796250731.066380] [drive_cycle_node]: Drive cycle: 181/333s (54%) | remaining=152s
+[INFO] [1796250732.065878] [drive_cycle_node]: Drive cycle: 182/333s (55%) | remaining=151s
+[INFO] [1796250733.068386] [drive_cycle_node]: Drive cycle: 183/333s (55%) | remaining=150s
+[INFO] [1796250734.019923] [simple_ems_node]: t=190s | SOC=0.956 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=6.5W
+[INFO] [1796250734.066046] [drive_cycle_node]: Drive cycle: 184/333s (55%) | remaining=149s
+[INFO] [1796250735.066444] [drive_cycle_node]: Drive cycle: 185/333s (56%) | remaining=148s
+[INFO] [1796250736.067312] [drive_cycle_node]: Drive cycle: 186/333s (56%) | remaining=147s
+[INFO] [1796250737.066553] [drive_cycle_node]: Drive cycle: 187/333s (56%) | remaining=146s
+[INFO] [1796250738.066536] [drive_cycle_node]: Drive cycle: 188/333s (56%) | remaining=145s
+[INFO] [1796250739.020831] [simple_ems_node]: t=195s | SOC=0.955 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=5.5W
+[INFO] [1796250739.067128] [drive_cycle_node]: Drive cycle: 189/333s (57%) | remaining=144s
+[INFO] [1796250740.066240] [drive_cycle_node]: Drive cycle: 190/333s (57%) | remaining=143s
+[INFO] [1796250741.066865] [drive_cycle_node]: Drive cycle: 191/333s (57%) | remaining=142s
+[INFO] [1796250742.066488] [drive_cycle_node]: Drive cycle: 192/333s (58%) | remaining=141s
+[INFO] [1796250743.067886] [drive_cycle_node]: Drive cycle: 193/333s (58%) | remaining=140s
+[INFO] [1796250744.019267] [simple_ems_node]: t=200s | SOC=0.955 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=10.6W
+[INFO] [1796250744.067518] [drive_cycle_node]: Drive cycle: 194/333s (58%) | remaining=139s
+[INFO] [1796250745.065871] [drive_cycle_node]: Drive cycle: 195/333s (59%) | remaining=138s
+[INFO] [1796250746.066227] [drive_cycle_node]: Drive cycle: 196/333s (59%) | remaining=137s
+[INFO] [1796250747.066257] [drive_cycle_node]: Drive cycle: 197/333s (59%) | remaining=136s
+[INFO] [1796250748.066652] [drive_cycle_node]: Drive cycle: 198/333s (59%) | remaining=135s
+[INFO] [1796250749.019707] [simple_ems_node]: t=205s | SOC=0.955 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=13.8W
+[INFO] [1796250749.066143] [drive_cycle_node]: Drive cycle: 199/333s (60%) | remaining=134s
+[INFO] [1796250750.066224] [drive_cycle_node]: Drive cycle: 200/333s (60%) | remaining=133s
+[INFO] [1796250751.020032] [teensy_bridge_node]: Comms: rx=10000 dropped=0 age=16ms link=OK
+[INFO] [1796250751.067114] [drive_cycle_node]: Drive cycle: 201/333s (60%) | remaining=132s
+[INFO] [1796250752.066626] [drive_cycle_node]: Drive cycle: 202/333s (61%) | remaining=131s
+[INFO] [1796250753.067155] [drive_cycle_node]: Drive cycle: 203/333s (61%) | remaining=130s
+[INFO] [1796250754.021918] [simple_ems_node]: t=210s | SOC=0.955 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=16.1W
+[INFO] [1796250754.066498] [drive_cycle_node]: Drive cycle: 204/333s (61%) | remaining=129s
+[INFO] [1796250755.066544] [drive_cycle_node]: Drive cycle: 205/333s (62%) | remaining=128s
+[INFO] [1796250756.066360] [drive_cycle_node]: Drive cycle: 206/333s (62%) | remaining=127s
+[INFO] [1796250757.066894] [drive_cycle_node]: Drive cycle: 207/333s (62%) | remaining=126s
+[INFO] [1796250758.066924] [drive_cycle_node]: Drive cycle: 208/333s (62%) | remaining=125s
+[INFO] [1796250759.019391] [simple_ems_node]: t=215s | SOC=0.955 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=15.6W
+[INFO] [1796250759.065777] [drive_cycle_node]: Drive cycle: 209/333s (63%) | remaining=124s
+[INFO] [1796250760.066267] [drive_cycle_node]: Drive cycle: 210/333s (63%) | remaining=123s
+[INFO] [1796250761.066937] [drive_cycle_node]: Drive cycle: 211/333s (63%) | remaining=122s
+[INFO] [1796250762.065958] [drive_cycle_node]: Drive cycle: 212/333s (64%) | remaining=121s
+[INFO] [1796250763.066618] [drive_cycle_node]: Drive cycle: 213/333s (64%) | remaining=120s
+[INFO] [1796250764.022105] [simple_ems_node]: t=220s | SOC=0.955 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=15.8W
+[INFO] [1796250764.066807] [drive_cycle_node]: Drive cycle: 214/333s (64%) | remaining=119s
+[INFO] [1796250765.068230] [drive_cycle_node]: Drive cycle: 215/333s (65%) | remaining=118s
+[INFO] [1796250766.066721] [drive_cycle_node]: Drive cycle: 216/333s (65%) | remaining=117s
+[INFO] [1796250767.066833] [drive_cycle_node]: Drive cycle: 217/333s (65%) | remaining=116s
+[INFO] [1796250768.066629] [drive_cycle_node]: Drive cycle: 218/333s (65%) | remaining=115s
+[INFO] [1796250769.021967] [simple_ems_node]: t=225s | SOC=0.955 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=17.0W
+[INFO] [1796250769.067399] [drive_cycle_node]: Drive cycle: 219/333s (66%) | remaining=114s
+[INFO] [1796250770.067292] [drive_cycle_node]: Drive cycle: 220/333s (66%) | remaining=113s
+[INFO] [1796250771.066041] [drive_cycle_node]: Drive cycle: 221/333s (66%) | remaining=112s
+[INFO] [1796250772.020131] [teensy_bridge_node]: Comms: rx=11000 dropped=0 age=16ms link=OK
+[INFO] [1796250772.066350] [drive_cycle_node]: Drive cycle: 222/333s (67%) | remaining=111s
+[INFO] [1796250773.066501] [drive_cycle_node]: Drive cycle: 223/333s (67%) | remaining=110s
+[INFO] [1796250774.022350] [simple_ems_node]: t=230s | SOC=0.954 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=18.5W
+[INFO] [1796250774.066376] [drive_cycle_node]: Drive cycle: 224/333s (67%) | remaining=109s
+[INFO] [1796250775.066748] [drive_cycle_node]: Drive cycle: 225/333s (68%) | remaining=108s
+[INFO] [1796250776.066193] [drive_cycle_node]: Drive cycle: 226/333s (68%) | remaining=107s
+[INFO] [1796250777.067432] [drive_cycle_node]: Drive cycle: 227/333s (68%) | remaining=106s
+[INFO] [1796250778.066619] [drive_cycle_node]: Drive cycle: 228/333s (68%) | remaining=105s
+[INFO] [1796250779.022280] [simple_ems_node]: t=235s | SOC=0.954 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=19.1W
+[INFO] [1796250779.066796] [drive_cycle_node]: Drive cycle: 229/333s (69%) | remaining=104s
+[INFO] [1796250780.066632] [drive_cycle_node]: Drive cycle: 230/333s (69%) | remaining=103s
+[INFO] [1796250781.067855] [drive_cycle_node]: Drive cycle: 231/333s (69%) | remaining=102s
+[INFO] [1796250782.066356] [drive_cycle_node]: Drive cycle: 232/333s (70%) | remaining=101s
+[INFO] [1796250783.066914] [drive_cycle_node]: Drive cycle: 233/333s (70%) | remaining=100s
+[INFO] [1796250784.019530] [simple_ems_node]: t=240s | SOC=0.953 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=19.4W
+[INFO] [1796250784.067420] [drive_cycle_node]: Drive cycle: 234/333s (70%) | remaining=99s
+[INFO] [1796250785.067135] [drive_cycle_node]: Drive cycle: 235/333s (71%) | remaining=98s
+[INFO] [1796250786.066671] [drive_cycle_node]: Drive cycle: 236/333s (71%) | remaining=97s
+[INFO] [1796250787.066386] [drive_cycle_node]: Drive cycle: 237/333s (71%) | remaining=96s
+[INFO] [1796250788.065903] [drive_cycle_node]: Drive cycle: 238/333s (71%) | remaining=95s
+[INFO] [1796250789.021556] [simple_ems_node]: t=245s | SOC=0.953 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=19.9W
+[INFO] [1796250789.066849] [drive_cycle_node]: Drive cycle: 239/333s (72%) | remaining=94s
+[INFO] [1796250790.065952] [drive_cycle_node]: Drive cycle: 240/333s (72%) | remaining=93s
+[INFO] [1796250791.066702] [drive_cycle_node]: Drive cycle: 241/333s (72%) | remaining=92s
+[INFO] [1796250792.066439] [drive_cycle_node]: Drive cycle: 242/333s (73%) | remaining=91s
+[INFO] [1796250793.019989] [teensy_bridge_node]: Comms: rx=12000 dropped=0 age=0ms link=OK
+[INFO] [1796250793.067030] [drive_cycle_node]: Drive cycle: 243/333s (73%) | remaining=90s
+[INFO] [1796250794.021762] [simple_ems_node]: t=250s | SOC=0.952 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=19.7W
+[INFO] [1796250794.066406] [drive_cycle_node]: Drive cycle: 244/333s (73%) | remaining=89s
+[INFO] [1796250795.067398] [drive_cycle_node]: Drive cycle: 245/333s (74%) | remaining=88s
+[INFO] [1796250796.067612] [drive_cycle_node]: Drive cycle: 246/333s (74%) | remaining=87s
+[INFO] [1796250797.066842] [drive_cycle_node]: Drive cycle: 247/333s (74%) | remaining=86s
+[INFO] [1796250798.067104] [drive_cycle_node]: Drive cycle: 248/333s (74%) | remaining=85s
+[INFO] [1796250799.019372] [simple_ems_node]: t=255s | SOC=0.951 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=19.5W
+[INFO] [1796250799.066958] [drive_cycle_node]: Drive cycle: 249/333s (75%) | remaining=84s
+[INFO] [1796250800.066209] [drive_cycle_node]: Drive cycle: 250/333s (75%) | remaining=83s
+[INFO] [1796250801.066919] [drive_cycle_node]: Drive cycle: 251/333s (75%) | remaining=82s
+[INFO] [1796250802.067335] [drive_cycle_node]: Drive cycle: 252/333s (76%) | remaining=81s
+[INFO] [1796250803.066691] [drive_cycle_node]: Drive cycle: 253/333s (76%) | remaining=80s
+[INFO] [1796250804.021290] [simple_ems_node]: t=260s | SOC=0.950 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=18.6W
+[INFO] [1796250804.066789] [drive_cycle_node]: Drive cycle: 254/333s (76%) | remaining=79s
+[INFO] [1796250805.067984] [drive_cycle_node]: Drive cycle: 255/333s (77%) | remaining=78s
+[INFO] [1796250806.067346] [drive_cycle_node]: Drive cycle: 256/333s (77%) | remaining=77s
+[INFO] [1796250807.066047] [drive_cycle_node]: Drive cycle: 257/333s (77%) | remaining=76s
+[INFO] [1796250808.067722] [drive_cycle_node]: Drive cycle: 258/333s (77%) | remaining=75s
+[INFO] [1796250809.019693] [simple_ems_node]: t=265s | SOC=0.949 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=18.7W
+[INFO] [1796250809.067432] [drive_cycle_node]: Drive cycle: 259/333s (78%) | remaining=74s
+[INFO] [1796250810.066951] [drive_cycle_node]: Drive cycle: 260/333s (78%) | remaining=73s
+[INFO] [1796250811.066778] [drive_cycle_node]: Drive cycle: 261/333s (78%) | remaining=72s
+[INFO] [1796250812.066237] [drive_cycle_node]: Drive cycle: 262/333s (79%) | remaining=71s
+[INFO] [1796250813.067660] [drive_cycle_node]: Drive cycle: 263/333s (79%) | remaining=70s
+[INFO] [1796250814.022018] [simple_ems_node]: t=270s | SOC=0.948 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=18.0W
+[INFO] [1796250814.023201] [teensy_bridge_node]: Comms: rx=13000 dropped=0 age=16ms link=OK
+[INFO] [1796250814.066895] [drive_cycle_node]: Drive cycle: 264/333s (79%) | remaining=69s
+[INFO] [1796250815.066505] [drive_cycle_node]: Drive cycle: 265/333s (80%) | remaining=68s
+[INFO] [1796250816.066534] [drive_cycle_node]: Drive cycle: 266/333s (80%) | remaining=67s
+[INFO] [1796250817.067265] [drive_cycle_node]: Drive cycle: 267/333s (80%) | remaining=66s
+[INFO] [1796250818.066313] [drive_cycle_node]: Drive cycle: 268/333s (80%) | remaining=65s
+[INFO] [1796250819.020800] [simple_ems_node]: t=275s | SOC=0.947 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=17.6W
+[INFO] [1796250819.067327] [drive_cycle_node]: Drive cycle: 269/333s (81%) | remaining=64s
+[INFO] [1796250820.065907] [drive_cycle_node]: Drive cycle: 270/333s (81%) | remaining=63s
+[INFO] [1796250821.066469] [drive_cycle_node]: Drive cycle: 271/333s (81%) | remaining=62s
+[INFO] [1796250822.066077] [drive_cycle_node]: Drive cycle: 272/333s (82%) | remaining=61s
+[INFO] [1796250823.066382] [drive_cycle_node]: Drive cycle: 273/333s (82%) | remaining=60s
+[INFO] [1796250824.022080] [simple_ems_node]: t=280s | SOC=0.946 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=18.3W
+[INFO] [1796250824.066339] [drive_cycle_node]: Drive cycle: 274/333s (82%) | remaining=59s
+[INFO] [1796250825.068454] [drive_cycle_node]: Drive cycle: 275/333s (83%) | remaining=58s
+[INFO] [1796250826.066577] [drive_cycle_node]: Drive cycle: 276/333s (83%) | remaining=57s
+[INFO] [1796250827.066234] [drive_cycle_node]: Drive cycle: 277/333s (83%) | remaining=56s
+[INFO] [1796250828.066551] [drive_cycle_node]: Drive cycle: 278/333s (83%) | remaining=55s
+[INFO] [1796250829.021015] [simple_ems_node]: t=285s | SOC=0.946 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=19.5W
+[INFO] [1796250829.066432] [drive_cycle_node]: Drive cycle: 279/333s (84%) | remaining=54s
+[INFO] [1796250830.066937] [drive_cycle_node]: Drive cycle: 280/333s (84%) | remaining=53s
+[INFO] [1796250831.066977] [drive_cycle_node]: Drive cycle: 281/333s (84%) | remaining=52s
+[INFO] [1796250832.066771] [drive_cycle_node]: Drive cycle: 282/333s (85%) | remaining=51s
+[INFO] [1796250833.066418] [drive_cycle_node]: Drive cycle: 283/333s (85%) | remaining=50s
+[INFO] [1796250834.020906] [simple_ems_node]: t=290s | SOC=0.945 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=19.2W
+[INFO] [1796250834.066234] [drive_cycle_node]: Drive cycle: 284/333s (85%) | remaining=49s
+[INFO] [1796250835.022317] [teensy_bridge_node]: Comms: rx=14000 dropped=0 age=0ms link=OK
+[INFO] [1796250835.066555] [drive_cycle_node]: Drive cycle: 285/333s (86%) | remaining=48s
+[INFO] [1796250836.066516] [drive_cycle_node]: Drive cycle: 286/333s (86%) | remaining=47s
+[INFO] [1796250837.067131] [drive_cycle_node]: Drive cycle: 287/333s (86%) | remaining=46s
+[INFO] [1796250838.066625] [drive_cycle_node]: Drive cycle: 288/333s (86%) | remaining=45s
+[INFO] [1796250839.022134] [simple_ems_node]: t=295s | SOC=0.944 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=17.5W
+[INFO] [1796250839.066353] [drive_cycle_node]: Drive cycle: 289/333s (87%) | remaining=44s
+[INFO] [1796250840.066644] [drive_cycle_node]: Drive cycle: 290/333s (87%) | remaining=43s
+[INFO] [1796250841.067995] [drive_cycle_node]: Drive cycle: 291/333s (87%) | remaining=42s
+[INFO] [1796250842.066293] [drive_cycle_node]: Drive cycle: 292/333s (88%) | remaining=41s
+[INFO] [1796250843.066715] [drive_cycle_node]: Drive cycle: 293/333s (88%) | remaining=40s
+[INFO] [1796250844.021672] [simple_ems_node]: t=300s | SOC=0.943 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=16.9W
+[INFO] [1796250844.066457] [drive_cycle_node]: Drive cycle: 294/333s (88%) | remaining=39s
+[INFO] [1796250845.067219] [drive_cycle_node]: Drive cycle: 295/333s (89%) | remaining=38s
+[INFO] [1796250846.066953] [drive_cycle_node]: Drive cycle: 296/333s (89%) | remaining=37s
+[INFO] [1796250847.066116] [drive_cycle_node]: Drive cycle: 297/333s (89%) | remaining=36s
+[INFO] [1796250848.067153] [drive_cycle_node]: Drive cycle: 298/333s (89%) | remaining=35s
+[INFO] [1796250849.021617] [simple_ems_node]: t=305s | SOC=0.942 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=16.6W
+[INFO] [1796250849.067414] [drive_cycle_node]: Drive cycle: 299/333s (90%) | remaining=34s
+[INFO] [1796250850.066998] [drive_cycle_node]: Drive cycle: 300/333s (90%) | remaining=33s
+[INFO] [1796250851.066541] [drive_cycle_node]: Drive cycle: 301/333s (90%) | remaining=32s
+[INFO] [1796250852.067088] [drive_cycle_node]: Drive cycle: 302/333s (91%) | remaining=31s
+[INFO] [1796250853.067391] [drive_cycle_node]: Drive cycle: 303/333s (91%) | remaining=30s
+[INFO] [1796250854.022709] [simple_ems_node]: t=310s | SOC=0.941 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=15.3W
+[INFO] [1796250854.067214] [drive_cycle_node]: Drive cycle: 304/333s (91%) | remaining=29s
+[INFO] [1796250855.067619] [drive_cycle_node]: Drive cycle: 305/333s (92%) | remaining=28s
+[INFO] [1796250856.019683] [teensy_bridge_node]: Comms: rx=15000 dropped=0 age=16ms link=OK
+[INFO] [1796250856.067546] [drive_cycle_node]: Drive cycle: 306/333s (92%) | remaining=27s
+[INFO] [1796250857.066808] [drive_cycle_node]: Drive cycle: 307/333s (92%) | remaining=26s
+[INFO] [1796250858.066391] [drive_cycle_node]: Drive cycle: 308/333s (92%) | remaining=25s
+[INFO] [1796250859.019886] [simple_ems_node]: t=315s | SOC=0.940 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=12.9W
+[INFO] [1796250859.066002] [drive_cycle_node]: Drive cycle: 309/333s (93%) | remaining=24s
+[INFO] [1796250860.066782] [drive_cycle_node]: Drive cycle: 310/333s (93%) | remaining=23s
+[INFO] [1796250861.067291] [drive_cycle_node]: Drive cycle: 311/333s (93%) | remaining=22s
+[INFO] [1796250862.066648] [drive_cycle_node]: Drive cycle: 312/333s (94%) | remaining=21s
+[INFO] [1796250863.066512] [drive_cycle_node]: Drive cycle: 313/333s (94%) | remaining=20s
+[INFO] [1796250864.019594] [simple_ems_node]: t=320s | SOC=0.939 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=10.0W
+[INFO] [1796250864.066700] [drive_cycle_node]: Drive cycle: 314/333s (94%) | remaining=19s
+[INFO] [1796250865.066695] [drive_cycle_node]: Drive cycle: 315/333s (95%) | remaining=18s
+[INFO] [1796250866.066498] [drive_cycle_node]: Drive cycle: 316/333s (95%) | remaining=17s
+[INFO] [1796250867.066813] [drive_cycle_node]: Drive cycle: 317/333s (95%) | remaining=16s
+[INFO] [1796250868.066549] [drive_cycle_node]: Drive cycle: 318/333s (95%) | remaining=15s
+[INFO] [1796250869.019960] [simple_ems_node]: t=325s | SOC=0.938 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=8.7W
+[INFO] [1796250869.066855] [drive_cycle_node]: Drive cycle: 319/333s (96%) | remaining=14s
+[INFO] [1796250870.066751] [drive_cycle_node]: Drive cycle: 320/333s (96%) | remaining=13s
+[INFO] [1796250871.066179] [drive_cycle_node]: Drive cycle: 321/333s (96%) | remaining=12s
+[INFO] [1796250872.066577] [drive_cycle_node]: Drive cycle: 322/333s (97%) | remaining=11s
+[INFO] [1796250873.067514] [drive_cycle_node]: Drive cycle: 323/333s (97%) | remaining=10s
+[INFO] [1796250874.018951] [simple_ems_node]: t=330s | SOC=0.937 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=5.4W
+[INFO] [1796250874.066302] [drive_cycle_node]: Drive cycle: 324/333s (97%) | remaining=9s
+[INFO] [1796250875.066398] [drive_cycle_node]: Drive cycle: 325/333s (98%) | remaining=8s
+[INFO] [1796250876.066849] [drive_cycle_node]: Drive cycle: 326/333s (98%) | remaining=7s
+[INFO] [1796250877.019663] [teensy_bridge_node]: Comms: rx=16000 dropped=0 age=16ms link=OK
+[INFO] [1796250877.066530] [drive_cycle_node]: Drive cycle: 327/333s (98%) | remaining=6s
+[INFO] [1796250878.067328] [drive_cycle_node]: Drive cycle: 328/333s (98%) | remaining=5s
+[INFO] [1796250879.021732] [simple_ems_node]: t=335s | SOC=0.936 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=2.9W
+[INFO] [1796250879.066445] [drive_cycle_node]: Drive cycle: 329/333s (99%) | remaining=4s
+[INFO] [1796250880.066716] [drive_cycle_node]: Drive cycle: 330/333s (99%) | remaining=3s
+[INFO] [1796250881.066288] [drive_cycle_node]: Drive cycle: 331/333s (99%) | remaining=2s
+[INFO] [1796250882.065329] [drive_cycle_node]: Drive cycle: 332/333s (100%) | remaining=1s
+[INFO] [1796250883.066944] [drive_cycle_node]: Drive cycle complete
+[INFO] [1796250884.019979] [simple_ems_node]: t=340s | SOC=0.935 | share=0.000 | mode=BATT | P_fc=0.0W P_batt=0.0W
+[INFO] [1796250887.172076] [teensy_bridge_node]: Bridge shutdown — SAFE sent to Teensy

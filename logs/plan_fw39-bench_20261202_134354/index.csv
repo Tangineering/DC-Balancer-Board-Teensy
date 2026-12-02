@@ -1,0 +1,22 @@
+folder,tag_hex,profile,blg_name,teensy_ms_log_open,teensy_ms_first,teensy_ms_last,end_reason,laptop_start_local
+01_idle-rates-nolog_20261202_134354,0x5710FCA4,idle:rates,,,132286,163849,complete,2026-12-02T13:43:55-0800
+02_idle-rates-log_20261202_134446,0x38D90FCD,idle:rates,RL0242.BLG,185163,185017,216747,complete,2026-12-02T13:44:47-0800
+03_exact-tick-log_20261202_134539,0xDBB2C09D,hil:exact-tick,RL0243.BLG,238076,237915,264962,complete,2026-12-02T13:45:40-0800
+04_exact-tick-nolog_20261202_134628,0x9FAE9751,hil:exact-tick,,,286130,312947,complete,2026-12-02T13:46:29-0800
+05_ripple-ff_20261202_134716,0xA812D7B5,hil:drive-ripple-meas-ff,RL0244.BLG,334275,334115,402180,complete,2026-12-02T13:47:17-0800
+06_ripple-fb_20261202_134845,0x87AC3F7B,hil:drive-ripple-meas-ff,RL0245.BLG,423493,423348,491355,complete,2026-12-02T13:48:46-0800
+07_ftp75-ff_20261202_135014,0x48636806,cycle:FTP75_smoothed_50Hz_3.5mps,RL0246.BLG,512745,512544,856345,complete,2026-12-02T13:50:15-0800
+08_ftp75-drop10_20261202_135619,0x6AF6DAEE,cycle:FTP75_smoothed_50Hz_3.5mps,RL0247.BLG,877618,877450,1221225,complete,2026-12-02T13:56:20-0800
+09_step-22_20261202_140224,0x1183CD73,step:2p0-1p2,RL0248.BLG,1242593,1242414,1265190,complete,2026-12-02T14:02:25-0800
+10_la-fallback_20261202_140308,0xD29CADD1,hil:lookahead-fallback,RL0249.BLG,1286557,1286379,1315170,complete,2026-12-02T14:03:09-0800
+11_live-simple-ftp75_20261202_140358,0xED852871,live:simple+FTP75_smoothed_50Hz_3.5mps,RL0250.BLG,1336684,1336422,1347332,"stopped: Pi node stopped: drive_cycle (ValueError: not enough values to unpack (expected 3, got 2))",2026-12-02T14:03:59-0800
+11_live-simple-ftp75_20261202_140419,0xFBA1CB66,live:simple+FTP75_smoothed_50Hz_3.5mps,RL0251.BLG,1358282,1358105,1368951,"stopped: Pi node stopped: drive_cycle (ValueError: not enough values to unpack (expected 3, got 2))",2026-12-02T14:04:21-0800
+11_live-simple-ftp75_20261202_140502,0x74AA4998,live:simple+FTP75_smoothed_50Hz_3.5mps,RL0252.BLG,1401273,1401102,1411892,"stopped: Pi node stopped: drive_cycle (ValueError: not enough values to unpack (expected 3, got 2))",2026-12-02T14:05:04-0800
+11_live-simple-ftp75_20261202_140548,0xF0136582,live:simple+FTP75_smoothed_50Hz_3.5mps,RL0253.BLG,1446887,1446668,1457470,"stopped: Pi node stopped: drive_cycle (ValueError: not enough values to unpack (expected 3, got 2))",2026-12-02T14:05:49-0800
+11_live-simple-ftp75_20261202_140710,0x803BCD9B,live:simple+FTP75_smoothed_50Hz_3.5mps,RL0254.BLG,1529174,1528996,1539774,"stopped: Pi node stopped: drive_cycle (ValueError: not enough values to unpack (expected 3, got 2))",2026-12-02T14:07:11-0800
+11_live-simple-ftp75_20261202_140729,0xD2CA26FC,live:simple+FTP75_smoothed_50Hz_3.5mps,RL0255.BLG,1547384,1547250,1557995,"stopped: Pi node stopped: drive_cycle (ValueError: not enough values to unpack (expected 3, got 2))",2026-12-02T14:07:30-0800
+11_live-simple-ftp75_20261202_140802,0x7C72DACB,live:simple+FTP75_smoothed_50Hz_3.5mps,RL0256.BLG,1580648,1580486,1591225,"stopped: Pi node stopped: drive_cycle (ValueError: not enough values to unpack (expected 3, got 2))",2026-12-02T14:08:03-0800
+11_live-simple-ftp75_20261202_140958,0xE012ADA7,live:simple+FTP75_smoothed_50Hz_3.5mps,RL0257.BLG,1697030,1696855,1707628,"stopped: Pi node stopped: drive_cycle (ValueError: not enough values to unpack (expected 3, got 2))",2026-12-02T14:09:59-0800
+11_live-simple-ftp75_20261202_142859,0x3CDE3F8D,live:simple+FTP75_smoothed_50Hz_3.5mps,RL0258.BLG,46635,46426,393179,complete,2026-12-02T14:29:00-0800
+12_live-sweep_20261202_143507,0x620FBC5E,live:sweep+none,RL0259.BLG,414539,414368,535780,complete,2026-12-02T14:35:08-0800
+13_live-sdp-ftp75_20261202_143730,0x0DCC5890,live:sdp+FTP75_smoothed_50Hz_3.5mps,RL0260.BLG,557169,556987,903700,complete,2026-12-02T14:37:31-0800
