@@ -8,6 +8,7 @@
 #                                      program itself; a onefile build runs it as a child
 #                                      of an unpacking parent process). No Python needed.
 #   PiEmulator\Start Pi Emulator.cmd   the launcher the desktop shortcut opens
+#   PiEmulator\Collect Logs.cmd        plan-collect with a card-folder prompt (default D:\)
 #   PiEmulator\laptop_setup.ps1        the one-time setup script (run as administrator)
 #   PiEmulator\LAPTOP_PI_EMULATOR.md   the operator checklist
 #   PiEmulator\fallback\               the same code as a stdlib script (Python 3.8+)
@@ -116,6 +117,7 @@ if (-not (Test-Path $Exe)) { Write-Host "ERROR: $Exe not found"; exit 1 }
 # --- 2. Release folder --------------------------------------------------------
 Copy-Item (Join-Path $PkgDir "laptop_setup.ps1") $Release
 Copy-Item (Join-Path $PkgDir "Start Pi Emulator.cmd") $Release
+Copy-Item (Join-Path $PkgDir "Collect Logs.cmd") $Release
 Copy-Item (Join-Path $RepoRoot "docs\LAPTOP_PI_EMULATOR.md") $Release
 $Fb = Join-Path $Release "fallback"
 $FbPkg = Join-Path $Fb "pi_emulator"

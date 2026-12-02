@@ -181,6 +181,12 @@ the topic counts, the bridge datagram count and the frames where the share, the 
 | Topics not recorded | none | `/parameter_events`, `/events/write_split` |
 | Hung bridge or EMS | board watchdog latches PI_TIMEOUT after 500 ms | SAFE after 0.3 s, run stops, no fault |
 | Telemetry into the bridge | one packet about every 21 ms | in bursts, once per emulator loop (about 10 ms) |
+| `time.monotonic()` in the nodes | Linux clock, ns resolution | `time.perf_counter()` (since 1.2.1) |
+
+NOTE: Before 1.2.1 the nodes saw Windows Python 3.12's `time.monotonic()`, which steps every 15.6 ms. The drive-cycle
+node then read an elapsed time of exactly 0.0 at playback start and died ("not enough values to unpack (expected 3,
+got 2)"), which stopped the live steps of a plan. The node defect is real but latent on the Pi; it is reported in
+`docs/pi_drive_cycle_change_request_20261202.md`.
 
 NOTE: The bridge's SoC EKF and H2 integrators take dt from `time.monotonic()` between packets. In a burst one packet
 gets the whole gap and the others about 0 s, so the integrated coulombs and grams are kept, but the dt of one sample
@@ -291,7 +297,9 @@ while the window closed is done again.
 1. Find the plan folder `runs\plan_<plan id>_<date>_<time>\`. It holds `plan.json` and one run folder per step, for
    example `03_exact-tick-log_<date>_<time>\`.
 2. Pull the SD card and put it in the laptop.
-3. Run `PiEmulator.exe plan-collect --card <card folder>`. Without `--plan` it uses the newest plan folder.
+3. Double-click `Collect Logs.cmd` in the emulator folder (desktop shortcut "Pi Emulator - Collect Logs"). It asks
+   for the card folder (Enter keeps `D:\`) and the plan folder (Enter keeps the newest plan). The command line form
+   is `.\PiEmulator.exe plan-collect --card <card folder> [--plan <plan folder>]`; PowerShell needs the `.\`.
 4. Read `summary.txt` in the plan folder: the end reason, the `RLnnnn.BLG` name, the rosbag folder, the packet-rate
    verdict and the first and last `#` rate line of each step.
 5. Make sure that each step that has a Run log shows its `RLnnnn.BLG` name.

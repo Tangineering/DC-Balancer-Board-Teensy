@@ -24,6 +24,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -107,6 +108,59 @@ def test_the_shim_covers_every_ros_call_of_the_node_files():
 
 
 # ── rosshim semantics ─────────────────────────────────────────────────────────
+def test_nodes_see_a_fine_monotonic_clock():
+    # fw39-bench step 11, 2026-12-01 and 2026-12-02: drive_cycle_node_newbuild.py
+    # dies when its first playback tick reads elapsed == 0.0 exactly, because
+    # _get_current()'s t <= 0 exit returns two values to a three-value unpack.
+    # The Pi's clock never reads exactly 0.0 there; Python 3.12's Windows
+    # monotonic() (15.6 ms steps) did on most runs. The node file stays a byte
+    # copy (D-102, D-148): the emulator gives every node perf_counter().
+    rosshim.install_modules()
+    for key in ("drive_cycle", "simple", "sweep", "bridge"):
+        mod = L.load_node_module(key)
+        assert mod.time.monotonic is time.perf_counter, key
+        assert mod.time.sleep is time.sleep, key
+    assert time.monotonic is not time.perf_counter      # the real module is untouched
+
+
+def test_drive_cycle_node_still_dies_at_elapsed_exactly_zero():
+    # Pins the Pi-side defect the clock above works around (change request
+    # docs/pi_drive_cycle_change_request_20261202.md). When the Pi code is
+    # fixed and re-copied, this test fails: drop it and keep the clock.
+    rosshim.install_modules()
+    mod = L.load_node_module("drive_cycle")
+
+    class _Pub(object):
+        def publish(self, msg):
+            pass
+
+    class _Self(object):
+        _times = [0.0, 1.0, 2.0]
+        _speeds = [0.0, 1.0, 0.0]
+        _mass = 3.5
+        _total_s = 2.0
+        _loop = False
+        _done = False
+        _pub_dc = _Pub()
+
+        def _get_current(self, t):
+            return mod.DriveCycleNode._get_current(self, t)
+    s = _Self()
+    s._start_t = 100.0
+    real = mod.time
+    try:
+        mod.time = types.SimpleNamespace(monotonic=lambda: 100.0)   # elapsed == 0.0
+        try:
+            mod.DriveCycleNode._publish(s)
+            raise AssertionError("the node no longer dies at elapsed 0.0: drop this test")
+        except ValueError as exc:
+            assert "not enough values to unpack" in str(exc)
+        mod.time = types.SimpleNamespace(monotonic=lambda: 100.0 + 1e-6)
+        mod.DriveCycleNode._publish(s)                               # 1 us later: fine
+    finally:
+        mod.time = real
+
+
 def test_ros_args_and_the_parameter_type_rule():
     assert rosshim.parse_ros_args(["--ros-args", "-p", "a:=20", "-p", "b:=20.0", "-p",
                                    "c:=true", "-p", "d:=staircase", "-p", "e:=1e-9"]) == {

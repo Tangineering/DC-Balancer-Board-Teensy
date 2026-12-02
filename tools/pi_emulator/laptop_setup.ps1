@@ -19,7 +19,8 @@
 #      when its network-access prompt is cancelled)
 #   5. the laptop's Python version, if any (information only: the exe needs none)
 #   6. PiEmulator.exe self-test (offline: 127.0.0.1 and a fake Teensy)
-#   7. desktop shortcut "Pi Emulator" -> "Start Pi Emulator.cmd"
+#   7. desktop shortcuts "Pi Emulator" -> "Start Pi Emulator.cmd" and
+#      "Pi Emulator - Collect Logs" -> "Collect Logs.cmd"
 #
 # -DryRun prints what each step would change and changes nothing; it does
 #   not run the executable either.
@@ -279,7 +280,13 @@ if (-not $NoShortcut) {
             $s.TargetPath = $target
             $s.WorkingDirectory = $Here
             $s.Save()
-            Report "7 desktop shortcut" "PASS" $lnk
+            # Collect Logs.cmd: plan-collect with a card-folder prompt (default D:\).
+            $lnk2 = Join-Path $desk "Pi Emulator - Collect Logs.lnk"
+            $s2 = $ws.CreateShortcut($lnk2)
+            $s2.TargetPath = Join-Path $Here "Collect Logs.cmd"
+            $s2.WorkingDirectory = $Here
+            $s2.Save()
+            Report "7 desktop shortcut" "PASS" ($lnk + "; " + $lnk2)
         } catch {
             Report "7 desktop shortcut" "FAIL" $_.Exception.Message
         }

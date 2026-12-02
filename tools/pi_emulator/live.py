@@ -83,6 +83,7 @@ import socket as _socket
 import sys
 import threading
 import time
+import types
 
 try:
     import queue
@@ -193,7 +194,32 @@ def load_node_module(key):
     spec = importlib.util.spec_from_file_location(mod_name, path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    if isinstance(getattr(mod, "time", None), types.ModuleType):
+        mod.time = pi_time_module()
     return mod
+
+
+def pi_time_module():
+    """The `time` module a node file sees: the real one, except that
+    monotonic() is perf_counter() (sub-microsecond, like the Pi's Linux clock).
+
+    Before Python 3.13, time.monotonic() on Windows is GetTickCount64 and
+    advances in ~15.6 ms steps. drive_cycle_node_newbuild.py sets
+    `_start_t = monotonic() + 3.0` and its 20 Hz timer's 60th tick falls a few
+    ms after that, inside the same clock step, so `elapsed` read exactly 0.0 and
+    reached `_get_current()`'s `t <= 0` exit, which returns two values to a
+    three-value unpack: the node died at playback start (fw39-bench step 11,
+    2026-12-01 and 2026-12-02; Pi change request
+    docs/pi_drive_cycle_change_request_20261202.md). On the Pi `elapsed` is a
+    few microseconds positive and the exit is never reached. The node files stay
+    byte copies (D-102, D-148); the emulator supplies the Pi's clock resolution.
+    perf_counter() is monotonic on every platform, and each node keeps its own
+    epoch, so no node compares it with another clock."""
+    m = types.ModuleType("time")
+    m.__dict__.update(time.__dict__)
+    m.monotonic = time.perf_counter
+    m.monotonic_ns = time.perf_counter_ns
+    return m
 
 
 # ── parameters ────────────────────────────────────────────────────────────────
