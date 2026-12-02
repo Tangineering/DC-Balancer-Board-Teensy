@@ -43,6 +43,8 @@ The emulator's strict `packet_rate_verdict` reads FAIL on every non-fault step; 
    - Each event blocks `detectFaults()` for 51 ms and loses about 25 drive ticks.
    - On FFL-18 each event resets the phase clock (|e| 2.2-2.5 frame) and gives a one-tick I_cmd doublet of up to +6.15 A.
    - This is the only reason D-623 and the WQ-080 owner line fail on steps 05 and 07.
+   - **Correction:** the Ag105 was removed for these runs, and nothing is attached to the bus apart from the MB 10 kOhm pull-ups. Every poll addresses an absent device. A normal poll NACKs fast; the rare 51 ms passes are bus-busy or arbitration timeouts on the open lines (noise pickup plausible, unverified).
+   - The blocking-Wire defect class carries into WQ-043 (FR-07 already requires a non-blocking I2C engine).
    - The mechanism has medium-high confidence: two agents derived the timing independently, and the duration matches the library constant. What holds the bus is unverified.
 2. **WQ-073 works on hardware, and the vibration is gone.**
    - Every 22-byte step after a 33-byte step cleared the latch at the third packet (in Idle, or 40.7 ms into the step-10 window).
@@ -83,7 +85,7 @@ The emulator's strict `packet_rate_verdict` reads FAIL on every non-fault step; 
 
 | Item | Route |
 |---|---|
-| `pollAg105()` I2C stall | new firmware queue item: skip the poll while `chargerHasPower()` is false and/or bound the Wire timeout; add a Wire error counter (firmware orchestration) |
+| `pollAg105()` I2C stall | firmware orchestration: on fw v39 skip the Ag105 poll while it cannot answer (absent / no power path) and bound the Wire timeout; make the WQ-043 non-blocking I2C engine (FR-07) the permanent fix and add a Wire error counter |
 | WQ-073, WQ-080 owner halves | owner acceptance met for WQ-073; WQ-080 met on the SD mechanism, with RL0246 failing on the I2C stall (firmware orchestration to rule and archive) |
 | WQ-049 | figures unchanged within 0.05 %; add the 2026-12-02 rows and the 64 MiB open cost to `docs/loop_period_measurement.md` |
 | WQ-064 | FF against FF-off results to `docs/drive_ff_prototype.md` and the thesis modeling session; D-138 launch step; ramp and ripple criteria on estimated speed |

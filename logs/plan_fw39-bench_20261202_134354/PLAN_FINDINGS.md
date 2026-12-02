@@ -68,6 +68,20 @@ RL0263  complete  10  1039  0x10  19420  disarm  0  0  22.54  1.138  879  15.77 
 
 ## 1 Agent findings
 
+**Correction (operator, 2026-12-02): the Ag105 was removed from the board for every run of both plans, and the new
+charger is not yet fitted.** The Ag105 pads on the MB connect to nothing. Pins 18 and 19 see only the MB pull-ups
+RSDA/RSCL (10 kOhm to the Teensy 3V3, `docs/charger_bq25798_wiring_design_2026-11-05.md`) and the open Ag105 traces.
+
+- Each poll addresses an absent device. The normal outcome is a fast NACK: the telemetry-slot passes carry only about
+  200 us extra.
+- The rare 51 ms passes are therefore not the charger holding SCL. The master most likely saw the bus busy, or lost
+  arbitration, after a glitch on the lightly loaded lines, then waited out the 50 ms Wire timeout. Noise pickup on the
+  open stub is a plausible source; this is unverified.
+- The "charger unpowered" wording in sections 1.1 and 1.3 means "charger absent".
+- The defect class (a blocking Wire call with a 50 ms timeout inside the main loop) is independent of the charger part.
+  It carries into the BQ25798 round (WQ-043), whose design already requires one non-blocking I2C engine with a
+  transaction cap (FR-07, `docs/charger_bq25798_wiring_design_2026-11-05.md` r1-12). The firmware sets no Wire timeout today.
+
 ### 1.1 WQ-049 loop, share and drive-tick rates; WQ-080 (all Run logs; Sonnet agent A1)
 
 Scripts and `fig_stalls.png` are in scratchpad `a1_rates/`.
