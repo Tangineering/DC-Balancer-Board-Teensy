@@ -29,7 +29,7 @@ How to use it:
   owner. Rules in `work-queue-add`, "Field rules".
 
 ```yaml
-next_id: WQ-084
+next_id: WQ-085
 updated: 2026-12-02
 ```
 
@@ -49,6 +49,7 @@ updated: 2026-12-02
 | WQ-080 | Run Log Preallocation | Stop Run-log file growth from stalling the loop past the 32 MiB preallocation | P1 | M | blocked:owner-machine | — | firmware |
 | WQ-073 | Look-Ahead Fallback Unlatch | Clear the FFL-18 look-ahead latch after a sustained 22-byte fall-back | P1 | M | blocked:owner-machine | — | firmware |
 | WQ-083 | Lookahead Fallback Ramp Leg | Add a HIL leg that drops to 22-byte packets mid-ramp and scores the WQ-073 clear | P1 | M | claimed:round-20261202-1 | — | hil |
+| WQ-084 | No-Run Leg Scoring | Stop two fw39 checks failing legs that never enter Run or Idle by design | P1 | S | claimed:round-20261202-1 | — | hil |
 | WQ-081 | Emulator Node Clock | Give the live-EMS nodes a fine clock and record emulator process stalls | P1 | S | queued | — | tooling |
 | WQ-082 | Bench Plan Validity | Make bench plans run each step on the intended drive law and score timing correctly | P1 | M | queued | — | tooling |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
@@ -1481,6 +1482,49 @@ WQ-071, `HIL Results/hil_report_20261130_225210`).
   leg against a pre-WQ-073 image (fw v39 at c24e4ca, optional) shows the FINDING A swing the bound excludes.
 
 **Verification.** Test counts verbatim; the leg's report row and its `ff_bits` transition list.
+
+---
+
+### WQ-084 No-Run Leg Scoring — Stop two fw39 checks failing legs that never enter Run or Idle by design
+
+- **Status:** claimed:round-20261202-1 · **Priority:** P1 · **Size:** S · **Track:** hil · **Env:** any
+- **Added:** 2026-12-02 by orchestration session, round-20261202-1 (campaign `HIL Results/hil_report_20261202_072837_fw39r2`)
+- **Depends on:** — · **Blocks:** —
+
+**Context.** The first fw39-plan campaign that ran every leg in one invocation with `--sd-log on` (main `acebc17`,
+51/60 PASS) failed six legs on scoring alone; none of them had a board finding.
+- `ff_path_clean` (WQ-070, `ff_path_clean_check()` in `tools/run_hil_suite.py`, about line 15606) FAILs with "no
+  State-2 frame in the run" on `steady`, `step-load`, `sag`, `v-bus-sense-offset`, `comm-loss`, `bringup` and
+  `scp-inrush`. These legs never request Run (or latch before it), so a 22-byte drive path cannot be observed. The
+  check was added after Block A of the WQ-062 campaign, so this is its first run on those legs. The n_run_frames == 0
+  FAIL exists to stop a vacuous PASS on a leg that should have run; it must keep doing that for legs that request Run.
+- `sd_log_opened` (WQ-068, `sd_log_opened_check()`, about line 15708; applied to every logged leg at about line 19484)
+  FAILs on `scp-inrush` with "NOT OPENED". The leg latches State 99 at 0.744 s (state transitions 99 -> 0 at 0.50 s ->
+  99 at 0.744 s), so the board never reaches State 1, where a Run log can open (WQ-068: the log opens only in Idle).
+  `--sd-log on` forces the arm on every scenario leg.
+
+**Scope.**
+- `ff_path_clean`: decide applicability from the scenario, not from the observed frames. A leg that by design never
+  enters State 2 gets no `ff_path_clean` check (state why in the run's notes, or as an INFORMATIONAL line); a leg that
+  requests Run and shows no State-2 frame still FAILs. Use whatever the scenario registry already says about Run entry
+  (read `SCENARIOS` in `tools/hil_plant_sim.py` and `FAULT_EXPECTATIONS` in `tools/run_hil_suite.py` first; do not add
+  a second hand-maintained list if an existing field determines it). Name the rule in a comment.
+- `sd_log_opened` under `--sd-log on`: a leg that by design never reaches State 1 is not armed (or its check is
+  skipped with a reason). Prefer not arming: the arm frame is pointless on such a leg. Keep the A/B pair and
+  `--sd-log scenario` behaviour unchanged.
+- Tests in `tools/test_*.py` next to the existing WQ-068 / WQ-070 tests: a no-Run leg gets no failing check; a Run leg
+  with zero State-2 frames still FAILs `ff_path_clean`; a logged Run leg whose log does not open still FAILs
+  `sd_log_opened`; `scp-inrush` under `--sd-log on` is not armed (or skipped), with negatives just outside the rule.
+- Out of scope: the firmware; the standing classified FAILs (`comm-loss` OC_FC, `ems-dp-replay`,
+  `drive-ripple-force-ff` ripple_step_settle).
+
+**Acceptance.**
+- Agent-verifiable: the stdlib and numpy tool suites pass; re-judging the campaign folder above with the fixed judge
+  (offline, whatever re-score path the suite has, or a test fixture built from its sidecars) clears those seven
+  `ff_path_clean` FAILs and the `scp-inrush` `sd_log_opened` FAIL and changes no other verdict.
+- Owner-verifiable: none (a later campaign shows it).
+
+**Verification.** Test counts verbatim; the before/after verdict list for the campaign's 60 legs.
 
 ---
 
