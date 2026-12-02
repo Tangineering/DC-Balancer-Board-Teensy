@@ -46,8 +46,8 @@ updated: 2026-12-01
 | WQ-079 | Bench Test Plans | Run a whole bench test plan from the laptop emulator, one step after another | P1 | M | blocked:owner-machine | — | tooling |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
-| WQ-080 | Run Log Preallocation | Stop Run-log file growth from stalling the loop past the 32 MiB preallocation | P1 | M | queued | — | firmware |
-| WQ-073 | Look-Ahead Fallback Unlatch | Clear the FFL-18 look-ahead latch after a sustained 22-byte fall-back | P1 | M | queued | — | firmware |
+| WQ-080 | Run Log Preallocation | Stop Run-log file growth from stalling the loop past the 32 MiB preallocation | P1 | M | claimed:round-20261201-2 | — | firmware |
+| WQ-073 | Look-Ahead Fallback Unlatch | Clear the FFL-18 look-ahead latch after a sustained 22-byte fall-back | P1 | M | claimed:round-20261201-2 | — | firmware |
 | WQ-081 | Emulator Node Clock | Give the live-EMS nodes a fine clock and record emulator process stalls | P1 | S | queued | — | tooling |
 | WQ-082 | Bench Plan Validity | Make bench plans run each step on the intended drive law and score timing correctly | P1 | M | queued | — | tooling |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
@@ -1010,7 +1010,7 @@ outputs are committed; the cause is stated with the commit that introduced it.
 
 ### WQ-073 Look-Ahead Fallback Unlatch — Clear the FFL-18 look-ahead latch after a sustained 22-byte fall-back
 
-- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
+- **Status:** claimed:round-20261201-2 · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
 - **Added:** 2026-12-01 by orchestration session (D-146 Look-Ahead Fallback Latch, answering Q-31) · **Updated:** 2026-12-01 by fw39-bench plan analysis session (P2 -> P1: the latch is not a rare mid-run case on the bench; it survives Idle, so every 22-byte step after a 33-byte step of the same boot ran the hold rule; bench evidence and an Idle test case added)
 - **Depends on:** — (WQ-071 archived) · **Blocks:** —
 
@@ -1305,7 +1305,7 @@ output, and the loopback `plan.json` in the completion entry.
 
 ### WQ-080 Run Log Preallocation — Stop Run-log file growth from stalling the loop past the 32 MiB preallocation
 
-- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any (build and tests), bench (verification)
+- **Status:** claimed:round-20261201-2 · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any (build and tests), bench (verification)
 - **Added:** 2026-12-01 by fw39-bench plan analysis session
 - **Depends on:** — · **Blocks:** —
 
