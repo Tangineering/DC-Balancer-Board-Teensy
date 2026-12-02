@@ -145,6 +145,91 @@ def find_blg_by_tag(card_dir, tag):
             if h is not None and h["hil_run"] and h["tag"] == tag]
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# WQ-083 Lookahead Fallback Ramp Leg: the a_ref hold from the card log.
+#
+# The observation frame carries no a_ref, so the D-149 hold (driveFf_aRef held
+# at 0 from the WQ-073 clear to the next drive-loop reset) is scored from the
+# leg's HLnnnn.BLG (BLG v10 `ff_a_ref`), self-contained in the log:
+#   start  the first record whose `ff_la_lookahead_seen` (ff_bits bit3) is 0
+#          after a record where it was 1, with |v_sp| >= the zero cutoff: the
+#          third 22-byte packet arrived. The scored span begins at the first
+#          record after it whose `drive_tick_seq` has moved: the record taken
+#          between the packet and the next drive tick still carries the a_ref
+#          that tick computed before the clear.
+#   end    the first later record with |v_sp| < V_SP_ZERO_THRESH (0.07 m/s,
+#          the zero cutoff that ends the hold), exclusive.
+# PASS when every record in the span has ff_a_ref == 0.0 exactly, the span
+# has at least AREF_HOLD_MIN_RECORDS records, and v_sp moved by at least
+# AREF_HOLD_MIN_DV over it (a span on a constant setpoint has a_ref 0 without
+# the hold, so it proves nothing).
+# ─────────────────────────────────────────────────────────────────────────────
+V_SP_ZERO_THRESH = 0.07       # teensy_controller.ino V_SP_ZERO_THRESH
+AREF_HOLD_MIN_RECORDS = 100
+AREF_HOLD_MIN_DV = 0.1        # m/s of setpoint movement inside the span
+
+
+def score_aref_hold(records):
+    """`records`: an iterable of dicts with float/int `v_sp`,
+    `ff_la_lookahead_seen`, `drive_tick_seq` and `ff_a_ref` (the decoded BLG v10
+    columns). Returns a dict with `passed`, `detail` and the measured span."""
+    recs = list(records)
+    i_clr = None
+    for i in range(1, len(recs)):
+        if (int(recs[i - 1]["ff_la_lookahead_seen"]) == 1
+                and int(recs[i]["ff_la_lookahead_seen"]) == 0
+                and abs(float(recs[i]["v_sp"])) >= V_SP_ZERO_THRESH):
+            i_clr = i
+            break
+    if i_clr is None:
+        return {"passed": False, "span": None,
+                "detail": ("no latch clear in motion: no record where "
+                           "ff_la_lookahead_seen goes 1 -> 0 with |v_sp| >= "
+                           "%.2f m/s" % V_SP_ZERO_THRESH)}
+    seq0 = int(recs[i_clr]["drive_tick_seq"])
+    i0 = i_clr
+    while i0 < len(recs) and int(recs[i0]["drive_tick_seq"]) == seq0:
+        i0 += 1
+    i1 = i0
+    while i1 < len(recs) and abs(float(recs[i1]["v_sp"])) >= V_SP_ZERO_THRESH:
+        i1 += 1
+    span = recs[i0:i1]
+    bad = [k for k, r in enumerate(span) if float(r["ff_a_ref"]) != 0.0]
+    vs = [float(r["v_sp"]) for r in span]
+    dv = (max(vs) - min(vs)) if vs else 0.0
+    ok = (not bad and len(span) >= AREF_HOLD_MIN_RECORDS
+          and dv >= AREF_HOLD_MIN_DV and i1 < len(recs))
+    detail = ("records %d..%d (clear at record %d, first drive tick after it "
+              "at %d; zero cutoff at %s): %d records, v_sp %.3f..%.3f m/s, "
+              "%d with ff_a_ref != 0%s"
+              % (i0, i1 - 1, i_clr, i0,
+                 ("record %d" % i1) if i1 < len(recs) else "NOT REACHED",
+                 len(span), min(vs) if vs else 0.0, max(vs) if vs else 0.0,
+                 len(bad),
+                 ("; first at record %d (ff_a_ref %s)"
+                  % (i0 + bad[0], span[bad[0]]["ff_a_ref"])) if bad else ""))
+    if not ok and not bad:
+        detail += ("; REFUSED: needs >= %d records, v_sp movement >= %.2f m/s "
+                   "and the zero cutoff inside the log"
+                   % (AREF_HOLD_MIN_RECORDS, AREF_HOLD_MIN_DV))
+    return {"passed": ok, "detail": detail, "span": (i0, i1),
+            "n_records": len(span), "n_nonzero": len(bad)}
+
+
+def decoded_records(path):
+    """The decoded rows of a BLG v10 file as dicts (decode_benchlog)."""
+    import decode_benchlog as dbl
+    with open(path, "rb") as fh:
+        res = dbl.decode_blg(fh.read())
+    cols = res.csv_header.split(",")
+    for needed in ("v_sp", "ff_a_ref", "ff_la_lookahead_seen", "drive_tick_seq"):
+        if needed not in cols:
+            raise ValueError("%s: no %s column (BLG v%s; WQ-083 needs v10)"
+                             % (os.path.basename(path), needed,
+                                res.header.get("version")))
+    return [dict(zip(cols, line.split(","))) for line in res.csv_rows]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -159,7 +244,35 @@ def main(argv=None):
     lg.add_argument("--card", default=None, help="a card folder to search")
     tg = sub.add_parser("tag", help="print the run tag of a leg CSV path")
     tg.add_argument("csv_path")
+    ah = sub.add_parser("aref-hold",
+                        help="WQ-083: score ff_a_ref == 0 from the WQ-073 "
+                             "clear to the zero cutoff in a leg's HL log")
+    ah.add_argument("report_dir")
+    ah.add_argument("leg", nargs="?", default="lookahead-fallback-ramp")
+    ah.add_argument("--card", required=True, help="the pulled card folder")
     args = ap.parse_args(argv)
+
+    if args.cmd == "aref-hold":
+        rec = leg_record(args.report_dir, args.leg)
+        if rec is None:
+            print("no SD Run log recorded for leg %r in %s (run it with "
+                  "--sd-log on)" % (args.leg, args.report_dir))
+            return 1
+        hits = find_blg_by_tag(args.card, rec["tag"])
+        if len(hits) != 1:
+            print("leg %s: tag 0x%08X matches %d files on %s (need exactly 1)"
+                  % (args.leg, rec["tag"], len(hits), args.card))
+            return 1
+        try:
+            rows = decoded_records(hits[0]["path"])
+        except (OSError, ValueError) as exc:
+            print("leg %s: %s" % (args.leg, exc))
+            return 1
+        res = score_aref_hold(rows)
+        print("la_fallback_aref_hold %s: %s (%s)"
+              % ("PASS" if res["passed"] else "FAIL", res["detail"],
+                 hits[0]["name"]))
+        return 0 if res["passed"] else 1
 
     if args.cmd == "tag":
         t = run_tag(args.csv_path)

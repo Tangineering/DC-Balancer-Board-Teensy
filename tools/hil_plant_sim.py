@@ -159,6 +159,9 @@ RLOG_ERR_NAMES = {0: "none", 1: "refused (state)", 2: "no card",
                   5: "preallocation full"}   # WQ-080 RUNLOG_ERR_FULL (D-150)
 # ff_bits (BLG v10 ff_bits; bit0 = FFL-18 is the path in use).
 FF_BIT_PATH_FFL18 = 0x01
+# WQ-083: bit3 = driveFfLa_laSeen, the look-ahead latch (decode_benchlog
+# FF_BITS_LA_LOOKAHEAD_SEEN); WQ-073 clears it after 3 consecutive 22-byte packets.
+FF_BIT_LA_LOOKAHEAD_SEEN = 0x08
 
 # WQ-068 HIL CONTROL FRAME, host -> Teensy, 8 bytes (.ino HIL_CTL_SIZE): sync
 # 0xB7, cmd (1 arm / 2 close the HIL Run log), u32 run tag, reserved 0, XOR of
@@ -12979,6 +12982,51 @@ SCENARIOS["lookahead-fallback"] = {
     "pi_lookahead_faults": {"drop_every": 10, "late_every": 5, "late_ms": 8.0,
                             "fallback_from_s": LOOKAHEAD_FALLBACK_WINDOW[0],
                             "fallback_until_s": LOOKAHEAD_FALLBACK_WINDOW[1]},
+}
+
+# ── lookahead-fallback-ramp: the WQ-073 clear and a_ref hold on a ramp ───────
+# WQ-083 Lookahead Fallback Ramp Leg. `lookahead-fallback` keeps its 22-byte
+# window inside a constant hold, where a_ref is 0 with or without WQ-073. This
+# leg puts the window on a RAMP, where the pre-WQ-073 hold rule gives the
+# WQ-008 FINDING A pulses (a_ref ~ a_max on every 22-byte frame, the inertial
+# feedforward M_EFF * 2.0 / K_F ~ 9.4 A at 50 Hz). Since WQ-073 (D-146 /
+# D-149) the third consecutive 22-byte packet clears driveFfLa_laSeen
+# (ff_bits bit3), FFL-18 stays the path in use (bit0) and a_ref is held at 0
+# until the next drive-loop reset, here the zero cutoff at
+# LA_FALLBACK_RAMP_ZERO_T. The first two 22-byte frames still carry the
+# hold-rule pulse (drive_ff_prototype.md section 12.1); the scored no-step
+# window starts after them. The 33-byte frames return after the ramp and
+# re-earn the latch; the hold stays until the cutoff. No drop or late-frame
+# faults (they are `lookahead-fallback`'s subject). FF on.
+#    0.0- 3.0  standstill, SAFE -> HYBRID at 3.0 (hold-5050)
+#    3.0- 7.0  ramp 0 -> 2.0 m/s (0.5 m/s^2)
+#    5.0- 9.0  22-byte window: starts mid-ramp (1.0 m/s), ends 2 s after it
+#    7.0-14.0  HOLD 2.0 m/s; 33-byte frames again from 9.0
+#   14.0       setpoint 0: the zero cutoff ends the a_ref hold, coast
+#   17.0       ems_run_exit_s (MODE_SAFE); 20.0 end
+LA_FALLBACK_RAMP_SPAN = (3.0, 7.0)
+LA_FALLBACK_RAMP_V = 2.0
+LA_FALLBACK_RAMP_WINDOW = (5.0, 9.0)
+LA_FALLBACK_RAMP_ZERO_T = 14.0
+LA_FALLBACK_RAMP_EXIT_T = 17.0
+SCENARIOS["lookahead-fallback-ramp"] = {
+    "description": ("20 s FF-on run: a 0 -> 2.0 m/s ramp at 0.5 m/s^2 with a "
+                    "22-byte window 5-9 s that starts mid-ramp, then 33-byte "
+                    "frames, a 2.0 m/s hold and a stop at 14 s. Scores the "
+                    "WQ-073 latch clear (ff_bits bit3) within 3 frames, "
+                    "FFL-18 kept in use (bit0) to the zero cutoff, and no "
+                    "FINDING A current pulse after the clear."),
+    "electrical": "any", "duration_s": 20.0,
+    "ems": "hold-5050",
+    "ems_v_profile": [(0.0, 0.0), (LA_FALLBACK_RAMP_SPAN[0], 0.0),
+                      (LA_FALLBACK_RAMP_SPAN[1], LA_FALLBACK_RAMP_V),
+                      (LA_FALLBACK_RAMP_ZERO_T, LA_FALLBACK_RAMP_V),
+                      (LA_FALLBACK_RAMP_ZERO_T, 0.0), (20.0, 0.0)],
+    "ems_run_exit_s": LA_FALLBACK_RAMP_EXIT_T,
+    "pi_lookahead": True,
+    "pi_lookahead_faults": {
+        "fallback_from_s": LA_FALLBACK_RAMP_WINDOW[0],
+        "fallback_until_s": LA_FALLBACK_RAMP_WINDOW[1]},
 }
 
 # ── share-step: 0.5 -> 0.7 at 5 s into a 10 s hold at 2.7 m/s ────────────────
