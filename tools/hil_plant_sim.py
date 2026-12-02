@@ -984,6 +984,9 @@ CONSTANTS_EXCLUDE_PREFIXES = (
     # WQ-068: protocol constants of the control frame, the observation tail
     # and the Run log (not model values; they must not move constants_hash).
     "HIL_CTL_", "RLOG_", "FF_BIT_", "OBS_EXT_", "SD_LOG_",
+    # WQ-083: the lookahead-fallback-ramp leg's stimulus shape (ramp, 22-byte
+    # window, zero cutoff, Run exit); not model values.
+    "LA_FALLBACK_RAMP_",
 )
 
 
