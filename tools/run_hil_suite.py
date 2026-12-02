@@ -8594,8 +8594,9 @@ FAULT_EXPECTATIONS["lookahead-fallback"] = {
 #   la_fallback_bits  ff_bits bit3 (driveFfLa_laSeen) is set on the last
 #       State-2 frame before the window, clears no later than
 #       LA_FB_RAMP_CLEAR_WITHIN_S after the window start (the third 22-byte
-#       packet is due at +40 ms; +60 ms = 3 frames leaves the 20 ms of the
-#       round trip and host tick phase), and stays clear on every frame to the
+#       packet is due at +40 ms; the bound +80 ms = 3 frames plus one frame of
+#       host phase, so host send jitter, the round trip and the observation
+#       cadence have 40 ms over the third packet), and stays clear on every frame to the
 #       window end; bit0 (driveFfPathLast, FFL-18 in use) is set on every
 #       State-2 frame from the window start to the zero cutoff (the deferred
 #       path change of driveFfFallbackDeferred()).
@@ -8618,7 +8619,10 @@ FAULT_EXPECTATIONS["lookahead-fallback"] = {
 # 11.22 A in the same span (a_ref ~ a_max on every 22-byte frame, the inertial
 # feedforward M_EFF * 2.0 / K_F ~ 9.4 A, the current at the 12 A rail),
 # 45x the bound. PROVISIONAL until the first board run.
-LA_FB_RAMP_CLEAR_WITHIN_S = 0.06       # 3 frames of 20 ms
+# 3 frames of 20 ms plus one frame of host phase (send jitter, round trip,
+# observation cadence; the grid re-anchors only after a stall of a full period
+# or more). Design value, board-unmeasured.
+LA_FB_RAMP_CLEAR_WITHIN_S = 3 * 0.02 + 0.02
 LA_FB_RAMP_RECOVER_S = 0.10            # clear (+40 ms) + 60 ms
 _LA_FB_RAMP_MAX_A = 0.25
 _LA_FB_RAMP_FINDING_A_A = 9.4          # M_EFF * 2.0 / K_F, the FINDING A pulse
@@ -16153,14 +16157,15 @@ def judge_fw39(spec, m):
         checks.append({
             "name": ns["name"], "passed": ok,
             "detail": ("%s: largest row-to-row `current` change %s over %d "
-                       "State-2 rows in %s, bound %.2f A (PROVISIONAL)"
+                       "State-2 rows in %s, bound %.2f A%s"
                        % (ns.get("label", ns["name"]),
                           "n/a" if md is None else "%.4f A" % md,
                           r.get("n_rows", 0), tuple(ns["t_window"]),
-                          float(ns["max_delta_a"])))
-                      # WQ-083: a per-spec provisional_note rides the detail.
-                      + (("  [PROVISIONAL: %s]" % ns["provisional_note"])
-                         if ns.get("provisional_note") else "")})
+                          float(ns["max_delta_a"]),
+                          # WQ-083: a per-spec provisional_note replaces the
+                          # generic qualifier, so PROVISIONAL is printed once.
+                          ("  [PROVISIONAL: %s]" % ns["provisional_note"])
+                          if ns.get("provisional_note") else " (PROVISIONAL)"))})
     if spec.get("la_fallback_bits"):
         checks.extend(judge_la_fallback_bits(spec["la_fallback_bits"],
                                              m.get("la_fallback_bits")))

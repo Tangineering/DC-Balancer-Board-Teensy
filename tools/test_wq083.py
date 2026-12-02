@@ -158,7 +158,7 @@ def test_expectation_is_clean_and_survives_to_the_hold():
 def test_expectation_windows_follow_the_stimulus():
     assert BITS_SPEC["window"] == (W0, W1)
     assert BITS_SPEC["path_until_s"] == TZ
-    assert BITS_SPEC["clear_within_s"] == pytest.approx(3 * 0.02)
+    assert BITS_SPEC["clear_within_s"] == pytest.approx(3 * 0.02 + 0.02)
     assert NS["t_window"][0] == pytest.approx(W0 + rhs.LA_FB_RAMP_RECOVER_S)
     assert NS["t_window"][1] == pytest.approx(W1 + 0.5)
     assert NS["provisional_note"]
@@ -299,13 +299,13 @@ def test_bits_pass_on_the_expected_shape(tmp_path):
     assert "0x1F->0x17" in c["la_fallback_latch_clears"]["detail"]
 
 
-def test_clear_just_inside_the_3_frame_bound_passes(tmp_path):
-    c, _ = _judge(tmp_path, tc=W0 + 0.060)
+def test_clear_just_inside_the_clear_bound_passes(tmp_path):
+    c, _ = _judge(tmp_path, tc=W0 + 0.080)
     assert c["la_fallback_latch_clears"]["passed"]
 
 
-def test_clear_just_outside_the_3_frame_bound_fails(tmp_path):
-    c, _ = _judge(tmp_path, tc=W0 + 0.061)
+def test_clear_just_outside_the_clear_bound_fails(tmp_path):
+    c, _ = _judge(tmp_path, tc=W0 + 0.081)
     assert not c["la_fallback_latch_clears"]["passed"]
 
 
@@ -400,6 +400,14 @@ def test_step_at_the_span_end_fails(tmp_path):
 def test_no_step_detail_carries_the_provisional_note(tmp_path):
     c, _ = _judge(tmp_path)
     assert "[PROVISIONAL: first registration (WQ-083)" in c[NS["name"]]["detail"]
+    assert c[NS["name"]]["detail"].count("PROVISIONAL") == 1
+
+
+def test_no_step_without_a_note_keeps_the_generic_qualifier():
+    spec = {"no_step": [dict(NS, provisional_note=None)]}
+    m = {"no_step": [{"name": NS["name"], "n_rows": 500, "max_delta_a": 0.01}]}
+    d = rhs.judge_fw39(spec, m)[0]["detail"]
+    assert d.endswith("(PROVISIONAL)") and d.count("PROVISIONAL") == 1
 
 
 # ─────────────────────────────────────────────────────────────────────────
