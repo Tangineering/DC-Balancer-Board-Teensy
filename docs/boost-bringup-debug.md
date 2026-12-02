@@ -1681,6 +1681,79 @@ checks: D-BT-SQ orientation, the Ag105 VBat- to GND continuity; (4) a staged `G`
 the scope on the boost outputs before anything else is powered, to confirm both boosts survived;
 (5) on the next engagement, scope V_chg and the charger's VBAT+ node and clamp the VBAT+ lead.
 
+### Staged `G` bring-up on fw v39 with and without the VESC (PASS, a ~5 s VESC start-up period and a quiet sound traced to the VESC, 2026-12-01; SD logs `ML0228` / `ML0229`, no scope)
+
+**Source:** operator observation (sound, the FC bench supply's current display) + two 1 kHz `'K 1'`
+logs taken in State 98 across the `G` press. `ML0228` was written by the card as `ML0226` (the card
+no longer holds the 2026-11-04 `ML0226`/`ML0227`, so its counter restarted at 0226) and was renamed
+**on the card** to `ML0228`; the card's highest index is now 0229, so the next file of any prefix is
+0230. Decoded under `logs/ML0228/` and `logs/ML0229/` (BLG v10, fw 39, 0 dropped records).
+
+**Conditions (both runs):** fw v39 from main `d624f86` with the bench flags set locally (`BENCH_TEST 1`,
+`HIL_SIM 0`, `USE_ETHERNET 1`; not yet committed at the time). State 98, `'K 1'`, then `G`. FC terminal:
+the bench DC supply standing in for the H-20, V_fc 10.02 V (current limit not recorded). BT terminal:
+V_batt 7.40 V (pack not recorded). **The Ag105 is removed from the board; the replacement charger is
+not fitted.** Charger paths stay open throughout (`REGEN_ENABLE`, `FC_CHARGE_ENABLE` LOW). Motor
+command 0 A throughout (`I_cmd` 0, no profile). **Single variable between the two runs: the VESC
+connected (`ML0228`) vs unplugged (`ML0229`).**
+
+**Observed - the bring-up (identical in both runs):**
+
+| Event (log time) | `ML0228` | `ML0229` |
+|---|---|---|
+| `G`: FC_BUS + BT_BUS close (switch_state 0x03) | 3100.5 ms | 3495.6 ms |
+| P0 pre-charge, BT_SEQ closes (0x23); V_bus | +40.1 ms; 9.51 V | +39.7 ms; 9.50 V |
+| P3 MOT_PWR closes (0x27); V_bus | +92.8 ms; 15.94 V | +92.5 ms; 15.95 V |
+| V_bus afterwards (min / max) | 15.92 / 15.94 V | 15.93 / 15.94 V |
+
+No fault bit set in either log. V_rgn settles at 13.66-13.68 V against V_bus 15.94 V, which is the
+known 0.85x V_rgn under-read (2026-11-04 review), not a gap on the motor node. The motor-node
+connect costs ~2.8 W averaged over the 100 ms after P3 (the 470 uF charge) in `ML0228`.
+
+**Observed - after the bring-up:**
+- **VESC connected (`ML0228`):** bus-side power (I_fc + I_batt) x V_bus is **~0.10 W from P3 to
+  ~8.3 s** (about 5.1 s), then **rises over ~200 ms to ~0.36 W** and holds there to the end of the
+  log (15.3 s). Operator: a **quiet cycling sound** for a few seconds after `G`, stopping when the FC
+  supply's display rose from **9-12 mA to 39 mA** (at 10 V: ~0.1 W and ~0.39 W, consistent with the
+  log). After `Q` the display read **1 mA** (the State-98 exit opens MOT_PWR, so the VESC loses power;
+  the boosts and the bus stay up).
+- **VESC unplugged (`ML0229`):** bus power **0.001-0.004 W** for the whole 8 s after P3 (below one
+  ADC count), **no step**, and the operator heard **no sound**.
+- The firmware sends the VESC nothing in that window: in State 98 with no profile or manual mode
+  the only VESC command is the `setCurrent(0)` in `haltMotorOutput()` at the `G` key press, BEFORE
+  MOT_PWR closes, while the VESC is unpowered. No switch, fault or command changes at the step.
+
+**Conclusion (observed, not inferred):** the ~5 s low-draw period, the step to ~0.36 W and the sound
+are the **VESC's own power-up behaviour on its own clock**; the board's bring-up is unchanged and
+clean. Current resolution: one ADC count is 8.06 mA on each INA253 channel (A1, 0.1 V/A, 12-bit),
+and the 0-referenced sensors floor at 0, so the FC/BT split of these tens-of-mA loads is not
+readable; only the total is used here.
+
+**Open - is it new? UNCONFIRMED.** The operator does not recall the period from the last bench
+session (2026-11-04 or earlier). None of the 215 earlier decoded logs captures a VESC power-up (every
+one starts after the bring-up), so the logs cannot say. Candidates, in order:
+1. The VESC's firmware or configuration changed during the 2026-09..11 Pi-era sessions (RegenTest and
+   the bag runs involved VESC work). Newer VESC firmware can run a current-sensor offset calibration
+   at every boot, which drives the motor phases briefly (audible) and takes a few seconds - general
+   VESC knowledge, `TODO(verify: VESC Tool - firmware version and the boot offset-calibration
+   setting)`.
+2. It was always present and went unnoticed (~30 mA on the supply display, only visible when watching
+   it right after `G`).
+3. Board rework: not supported - with the VESC unplugged the board draws nothing and is silent, and
+   the removed Ag105 sits behind the open REGEN switch.
+
+**Measurements that close this entry:** (1) VESC Tool on USB: the firmware version and the boot
+offset-calibration setting, compared with any earlier record; (2) power the VESC from a bench supply
+at ~16 V off the board and see whether the same ~5 s period, sound and ~0.25 W step appear (rules the
+board out entirely).
+
+**Unchanged open item from the entry above:** the FC channel actually sourcing current after the
+2026-11-04 `J` incident is NOT confirmed by these logs - the loads are below one ADC count, so
+I_fc ~ 0 here says nothing. Still needs I_fc > 0 under a real load.
+
+**No safety rule or firmware assumption changes.** Not a blocker for the fw39-bench emulator plan:
+the bus is regulated and fault-free, and the VESC has booted long before any Run request.
+
 ## Scope-metrology conventions (adopted 2026-08-03, review BOOST-R1-N6)
 
 Two transcription errors survived into this log during the OV investigation (a 3.9× current
