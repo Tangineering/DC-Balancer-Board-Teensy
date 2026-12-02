@@ -569,6 +569,10 @@ static void reset_test_state() {
     runLogLastDropped  = 0;
     runLogOpenMs       = 0;
     runLogCloseMs      = 0;
+    // WQ-080 review: the open file's record cap (boot default) and the two cap-notice flags.
+    logPreallocMaxRecords = LOG_PREALLOC_PROFILE_MAX_RECORDS;
+    runLogCapAckPending   = false;
+    runLogFullBeforeRun   = false;
     hilCtlAccepted     = 0;
     hilCtlRejected     = 0;
     hilCtlForeign      = 0;
@@ -21211,11 +21215,12 @@ static void test_fw28r5_blg_v9_sizing_and_chunk_packing() {
     check(drainPerTick > 2u * LOG_REC_SIZE,
           "BLG v10: the drain out-runs the fill by more than the 2.0x a 512 B cap would give");
 
-    // Preallocation: unchanged at 32 MB, which is now ~195 s of 1 kHz logging.
-    check(LOG_PREALLOC_BYTES == 32u * 1024u * 1024u,
-          "BLG v10: LOG_PREALLOC_BYTES is unchanged -- it is a contiguity reservation");
-    check(LOG_PREALLOC_BYTES / (LOG_REC_SIZE * 1000u) == 195u,
-          "BLG v10: 33554432 / 172000 = 195 s of coverage at 1 kHz (was 289 s at v9's 116 B)");
+    // Preallocation: WQ-080 re-pin (D-136; parameter change 32 -> 64 MiB, D-150). 64 MiB is
+    // ~390 s of 1 kHz logging (the HIL rate); test_wq080.h pins the record cap.
+    check(LOG_PREALLOC_BYTES == 64u * 1024u * 1024u,
+          "BLG v10: LOG_PREALLOC_BYTES is 64 MiB (WQ-080; was 32 MiB) -- a contiguity reservation");
+    check(LOG_PREALLOC_BYTES / (LOG_REC_SIZE * 1000u) == 390u,
+          "BLG v10: 67108864 / 172000 = 390 s of coverage at 1 kHz (was 195 s at 32 MiB)");
 }
 
 // The four appended fields, end to end: the firmware sources are copied verbatim (except the flip
@@ -31626,6 +31631,7 @@ static void test_wq59_second_cause_same_pass() {
 #include "test_wq074.h"   // WQ-074: loop / share / drive execution counters and the # rate line
 #include "test_wq078.h"   // WQ-078: the [BUILD] line in the Idle '?' reply and the 'S' dump
 #include "test_wq073.h"   // WQ-073: the 3-packet look-ahead fall-back unlatch and the a_ref hold
+#include "test_wq080.h"   // WQ-080: Run-log preallocation end, 64 MiB, failed preAllocate()
 
 int main() {
     printf("teensy_controller.ino — unit tests\n");
@@ -32390,6 +32396,14 @@ int main() {
     test_wq073_clear_before_first_step_is_immediate();
     test_wq073_clear_inside_cutoff_then_reearn();
     test_wq073_deferral_terms();
+    // WQ-080 Run Log Preallocation (every build).
+    test_wq080_constants_and_probe();
+    test_wq080_run_log_cap_in_run();
+    test_wq080_manual_log_cap_in_state98();
+    test_wq080_prealloc_failure_refuses_log();
+    test_wq080_short_run_log_unchanged();
+    test_wq080_profile_log_32mib_and_fault_override();
+    test_wq080_run_log_cap_in_idle_is_reported();
 
     printf("\n===================================\n");
     printf("Results: %d passed, %d failed\n", g_tests_passed, g_tests_failed);

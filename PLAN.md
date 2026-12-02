@@ -2160,3 +2160,27 @@ in Idle press `L` (the console prints `[SD] Run log open in N ms`); start the Pi
 card and decode the `RLnnnn.BLG` with `tools/decode_benchlog.py`. In Run the records with `ff_bits`
 bit0 set are FFL-18 records; read `ff_ph_err` at each change of `ff_frame`.
 
+
+## WQ-080 Run Log Preallocation (2026-12-01, fw v39 revision)
+
+This block supersedes the 32 MB preallocation figures in the BLG lifecycle text above (and adds
+close reason 9 to its trailer list). The Run logs (RL / HL) and the manual `K 1` log reserve
+`LOG_PREALLOC_BYTES` = 64 MiB at open; the State-98 profile logs keep 32 MiB
+(`LOG_PREALLOC_PROFILE_BYTES`, cap 195082 records). No write extends a file past its reservation
+(D-150 Log Preallocation End).
+
+- **Cap.** `logSampleTick()` stores at most `LOG_PREALLOC_MAX_RECORDS` = 390166 records (header +
+  records + trailer = 67108756 B). At the cap it requests the close with trailer close reason 9
+  (`LOG_CLOSE_PREALLOC_FULL`, decoder name `prealloc_full`), and sampling stops. That is 456.9 s at
+  the measured 854 records/s (one record every second 565-600 us pass) and 390.2 s at the HIL's
+  1000 records/s.
+- **Finish.** The existing rules apply: a Run log finishes at the first pass outside States 2/3, a
+  State-98 profile or `K 1` log as soon as its ring is empty.
+- **Visibility.** A capped Run log sets `rlog_err` 5 (`RUNLOG_ERR_FULL`); the `K` line prints it, a
+  cap reached in Idle prints one warning at the next Run entry, and the next `L` in Idle
+  acknowledges the cap instead of arming. A later fault replaces reason 9 with 5.
+- **Run-exit finish.** The close deadline restarts at Run exit, so the finish is busy-gated.
+- **Failed preAllocate().** The open refuses the log (close and remove the empty file; Run log
+  `RUNLOG_ERR_OPEN`), so no log grows cluster by cluster.
+- **Open and close time.** `TODO(measure)` with 64 MiB (32-79 ms measured with 32 MiB); both stay
+  outside Run for a Run log. Record: `docs/loop_period_measurement.md` section 6.
