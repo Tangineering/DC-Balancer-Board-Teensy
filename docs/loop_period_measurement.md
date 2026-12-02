@@ -200,3 +200,23 @@ after the first second of Run and a mean drive tick of 2000 us +- 0.05 us
 (`tools/benchlog_analysis/scout_batch.py`, then the `pi-emulator-plan-analysis` skill). The
 decoder must know close reason 9 before a capped log is decoded (`tools/decode_benchlog.py`
 `CLOSE_REASONS`).
+
+### 6.5 Review changes
+
+The review of the change added the following rules.
+
+- Only the Run logs and the manual `K 1` log reserve 64 MiB. The State-98 profile logs keep
+  32 MiB (cap 195082 records, 228 s at 854 records/s), because the `R` profile start opens the
+  file with a live motor command and the longest profile lasts 40 s.
+- A Run log armed in Idle for longer than its cap (456.9 s at 854 records/s) ends in Idle, and
+  the Run that follows is not logged. The firmware reports this condition: `rlog_err` 5
+  (`RUNLOG_ERR_FULL`) in the HIL observation frame, `err=5 (preallocation full ...)` on the `K`
+  line and one warning at the next Run entry. The next `L` in Idle acknowledges the cap and does
+  not arm a new log.
+- The close deadline of a Run log restarts at Run exit, so the finish after a long Run waits for
+  a non-busy card like any other finish in Idle.
+- A fault after the cap replaces trailer reason 9 with 5. A drain write failure after the cap
+  replaces it with 6.
+- A failed `preAllocate()` refuses a log that ran with stalls before this change. Log to a freshly
+  formatted card that has contiguous free space.
+- The HIL cap is 390.2 s at 1000 records/s, 40 s above the 350 s FTP-75 legs.

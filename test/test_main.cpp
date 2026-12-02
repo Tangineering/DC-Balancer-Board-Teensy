@@ -567,6 +567,10 @@ static void reset_test_state() {
     runLogLastDropped  = 0;
     runLogOpenMs       = 0;
     runLogCloseMs      = 0;
+    // WQ-080 review: the open file's record cap (boot default) and the two cap-notice flags.
+    logPreallocMaxRecords = LOG_PREALLOC_PROFILE_MAX_RECORDS;
+    runLogCapAckPending   = false;
+    runLogFullBeforeRun   = false;
     hilCtlAccepted     = 0;
     hilCtlRejected     = 0;
     hilCtlForeign      = 0;
@@ -32386,6 +32390,8 @@ int main() {
     test_wq080_manual_log_cap_in_state98();
     test_wq080_prealloc_failure_refuses_log();
     test_wq080_short_run_log_unchanged();
+    test_wq080_profile_log_32mib_and_fault_override();
+    test_wq080_run_log_cap_in_idle_is_reported();
 
     printf("\n===================================\n");
     printf("Results: %d passed, %d failed\n", g_tests_passed, g_tests_failed);

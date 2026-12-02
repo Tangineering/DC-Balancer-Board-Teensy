@@ -85,6 +85,7 @@ struct MockSdState {
     int  writes_past_prealloc = 0;
     int  prealloc_calls       = 0;
     bool fail_next_prealloc   = false;
+    int  remove_calls         = 0;   // SdFs::remove() calls (the refusal/cleanup paths)
 
     void reset() {
         card_present    = true;
@@ -103,6 +104,7 @@ struct MockSdState {
         writes_past_prealloc = 0;
         prealloc_calls       = 0;
         fail_next_prealloc   = false;
+        remove_calls         = 0;
         g_sd_hook_open  = nullptr;
         g_sd_hook_close = nullptr;
     }
@@ -239,6 +241,7 @@ public:
 
     // Delete a file (the header-write-failure cleanup path). Returns false if it wasn't there.
     bool remove(const char* name) {
+        g_sd_state.remove_calls++;   // WQ-080 review: lets a test assert the cleanup ran
         if (name == nullptr) return false;
         return g_sd_state.files.erase(std::string(name)) > 0;
     }

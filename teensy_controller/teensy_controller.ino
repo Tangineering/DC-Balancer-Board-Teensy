@@ -63,8 +63,10 @@
  *   bumps again). Ring 118784 -> 176128 B in DMAMEM (512 x 344); the drain chunk is now
  *   LOG_CHUNK_RECORDS 3 = 516 B (512 floored at 172 B would be 2 records, 2.0x), reduced by one
  *   record when a write would program two card sectors (file offset % 512 == 508), so every drain
- *   write programs at most one sector; the mean drain/fill ratio is 2.98x at one record per
- *   ~1136 us loop and the ring covers ~1.16 s of card stall.
+ *   write programs at most one sector; the mean drain is 2.98 records per non-busy pass. (WQ-080
+ *   correction: the sampler stores one record every SECOND 565-600 us pass, ~854 records/s, so
+ *   the drain/fill ratio is ~6x per record interval and the ring covers ~1.2 s of card stall; the
+ *   "one record per ~1136 us loop, ~1.16 s" reading took the record spacing for the loop.)
  *   No control path reads any new state; telemetry v4, the HIL frames and the 22/33-byte command
  *   parse are unchanged. Decoder: tools/decode_benchlog.py (v10 columns appended at the END of the
  *   CSV row). Records: docs/firmware-versions.md row 39 (WQ-005 block), PLAN.md section 9g.
@@ -139,13 +141,19 @@
  *   (SdFat addCluster() inside a drain write). (1) LOG_PREALLOC_BYTES 32 -> 64 MiB: 390166 records
  *   (LOG_PREALLOC_MAX_RECORDS) = 456.9 s at the measured ~854 records/s (vehicle; the sampler fires
  *   every second 565-600 us pass) and 390.2 s at the HIL's 1000/s, against the 350 s FTP-75 Run
- *   log. (2) PREALLOCATION END: logSampleTick() stores no record past LOG_PREALLOC_MAX_RECORDS; it
- *   requests the close (flag only) with the new trailer reason LOG_CLOSE_PREALLOC_FULL 9, and the
- *   existing finish rules apply (a Run log finishes after Run exit). (3) A failed preAllocate() now
- *   refuses the log (close + remove) instead of logging into an unreserved, growing file. Same rule
- *   for the State-98 profile and 'K 1' logs (one open path). Record-rate comments corrected. No
- *   record, header or packet layout change; LOG_FORMAT_VERSION stays 10. Record:
- *   docs/firmware-versions.md row 39 (WQ-080 block).
+ *   log. The 64 MiB is for the Run logs and 'K 1' only; the State-98 profile logs keep 32 MiB
+ *   (LOG_PREALLOC_PROFILE_BYTES, cap 195082) because the 'R' profile start opens with a live
+ *   motor command; the cap in use is logPreallocMaxRecords, set at open. (2) PREALLOCATION END:
+ *   logSampleTick() stores no record past that cap; it requests the close (flag only) with the
+ *   new trailer reason LOG_CLOSE_PREALLOC_FULL 9 (a later fault replaces 9 with 5), and the
+ *   existing finish rules apply (a Run log finishes after Run exit, on the busy-gated path: its
+ *   close deadline is re-stamped while the finish is held off). A capped Run log sets rlog_err
+ *   RUNLOG_ERR_FULL 5 (existing byte), the 'K' line says so, a warning prints at the next Run
+ *   entry when the cap came in Idle, and the next bench 'L' acknowledges instead of arming.
+ *   (3) A failed preAllocate() now refuses the log (close + remove) instead of logging into an
+ *   unreserved, growing file. Same rules for the State-98 profile and 'K 1' logs (one open path).
+ *   Record-rate comments corrected. No record, header or packet layout change; LOG_FORMAT_VERSION
+ *   stays 10. Record: docs/firmware-versions.md row 39 (WQ-080 block).
  *
  * DRIVE REFERENCE FEEDFORWARD PROTOTYPE (2026-11-23, branch claude/drive-ff on fw v38; NOT A
  *   VERSION, default OFF). USE_DRIVE_FEEDFORWARD 1 adds a reference shaper (rate limit 2.0 m/s^2,
@@ -6536,7 +6544,10 @@ extern bool     driveFfPathLast;
                                                 // assumed one record per pass). The cap binds only
                                                 // while the ring catches up; in steady state the
                                                 // drain writes the ONE pending record on the pass
-                                                // after the sampler stores it. TODO(measure): the drain-tick duration with
+                                                // that stores it (logDrainTick() runs after the
+                                                // sampler in loop()), and the next pass finds the
+                                                // ring empty because the 1000 us gate fires only
+                                                // every second 565-600 us pass. TODO(measure): the drain-tick duration with
                                                 // a 516 B write against v9's 464 B is unmeasured;
                                                 // read it from the first bench log (WQ-049). The
                                                 // RING stays block-aligned
@@ -6567,10 +6578,22 @@ extern bool     driveFfPathLast;
                                                 // the reservation now: the sampler stops at
                                                 // LOG_PREALLOC_MAX_RECORDS and the file closes with
                                                 // LOG_CLOSE_PREALLOC_FULL (D-150).
-// WQ-080: the largest record count whose header + records + trailer fit the preallocation. The
-// sampler (logSampleTick()) stores no record past it, so no drain or trailer write extends the file.
+                                                // WQ-080 review (safety M1): 64 MiB is the
+                                                // reservation of the RUN logs (RL / HL) and the
+                                                // manual 'K 1' log only. The State-98 profile logs
+                                                // (PS / TP / DC / YP / WP) keep 32 MiB
+                                                // (LOG_PREALLOC_PROFILE_BYTES): their open runs at
+                                                // a profile-start keypress, the 'R' start with a
+                                                // live motor command, so it must not grow, and the
+                                                // longest profile is the 40 s 'Y' (32 MiB = 228 s).
+#define LOG_PREALLOC_PROFILE_BYTES (32u * 1024u * 1024u)   // State-98 profile logs (see above)
+// WQ-080: the largest record count whose header + records + trailer fit each reservation. The
+// sampler (logSampleTick()) stores no record past the OPEN file's count (logPreallocMaxRecords,
+// set at open), so no drain or trailer write extends the file.
 #define LOG_PREALLOC_MAX_RECORDS \
-    ((LOG_PREALLOC_BYTES - LOG_HEADER_BYTES - LOG_REC_SIZE) / LOG_REC_SIZE)
+    ((LOG_PREALLOC_BYTES - LOG_HEADER_BYTES - LOG_REC_SIZE) / LOG_REC_SIZE)           // 390166
+#define LOG_PREALLOC_PROFILE_MAX_RECORDS \
+    ((LOG_PREALLOC_PROFILE_BYTES - LOG_HEADER_BYTES - LOG_REC_SIZE) / LOG_REC_SIZE)   // 195082
 #define LOG_HEADER_BYTES    32u                 // the self-describing file header (logOpenForProfile())
 #define LOG_SD_SECTOR_BYTES 512u                // card sector size (SdFat bytesPerSector())
                                                 // Contiguous allocation keeps per-chunk latency in
@@ -6949,6 +6972,14 @@ static_assert((uint64_t)LOG_HEADER_BYTES + ((uint64_t)LOG_PREALLOC_MAX_RECORDS +
                   LOG_REC_SIZE > (uint64_t)LOG_PREALLOC_BYTES,
               "LOG_PREALLOC_MAX_RECORDS must be the largest count that fits");
 static_assert((uint64_t)LOG_PREALLOC_BYTES < (1ULL << 32), "preAllocate() on FAT32 needs < 4 GiB");
+static_assert((uint64_t)LOG_HEADER_BYTES + (uint64_t)LOG_PREALLOC_PROFILE_MAX_RECORDS * LOG_REC_SIZE +
+                  LOG_REC_SIZE <= (uint64_t)LOG_PREALLOC_PROFILE_BYTES,
+              "header + capped records + trailer must fit the profile-log preallocation");
+static_assert((uint64_t)LOG_HEADER_BYTES + ((uint64_t)LOG_PREALLOC_PROFILE_MAX_RECORDS + 1u) * LOG_REC_SIZE +
+                  LOG_REC_SIZE > (uint64_t)LOG_PREALLOC_PROFILE_BYTES,
+              "LOG_PREALLOC_PROFILE_MAX_RECORDS must be the largest count that fits");
+static_assert(LOG_PREALLOC_PROFILE_BYTES <= LOG_PREALLOC_BYTES,
+              "the profile reservation is the smaller one (the default cap must never exceed a file)");
 
 #define LOG_PHASE_NONE 0xFFu   // "this profile was not running for this sample"
 
@@ -6989,7 +7020,12 @@ bool     logRunOwned       = false;
 // WQ-068: a drain write failed while the finish was held off. Further writes are skipped and the
 // file is finished (ok = false) at the first tick the hold-off allows. Cleared by logFinishFile().
 bool     logIoFailed       = false;
-uint32_t logOpenRunTag     = 0;       // WQ-068: run tag written to header bytes 28-31 by the next
+// WQ-080 review (safety M1): the record cap of the OPEN file, set by logOpenForProfile() from the
+// file's own reservation (LOG_PREALLOC_MAX_RECORDS for RL / HL / ML, LOG_PREALLOC_PROFILE_MAX_RECORDS
+// for the State-98 profiles). The default is the smaller count, so a log armed by any other route
+// can never be allowed past a 32 MiB reservation.
+uint32_t logPreallocMaxRecords = LOG_PREALLOC_PROFILE_MAX_RECORDS;
+uint32_t logOpenRunTag     = 0;      // WQ-068: run tag written to header bytes 28-31 by the next
                                       // logOpenForProfile() of a LOG_TYPE_HILRUN file (else 0)
 uint8_t  logCloseReason    = 0;
 uint32_t logCloseRequestMs = 0;       // millis() at the request, for LOG_CLOSE_DEADLINE_MS
@@ -7020,6 +7056,9 @@ uint32_t logRingCount      = 0;       // records pending in the ring
 #define RUNLOG_ERR_OPEN      3u   // the open failed (directory scan, create, header write or a
                                   // busy card behind a previous file); the console says which
 #define RUNLOG_ERR_IO        4u   // a drain write failed mid-log (card full / I/O error)
+#define RUNLOG_ERR_FULL      5u   // WQ-080 review: the Run log reached its preallocation cap and
+                                  // ended (trailer reason 9); a later Run is NOT logged until the
+                                  // next arm. A value in the existing rlog_err byte, no layout change.
 // rlog_flags bits (HIL observation frame byte 44).
 #define RUNLOG_F_PENDING     0x01u   // an arm is waiting for the open (State 0: waits for Idle)
 #define RUNLOG_F_ACTIVE      0x02u   // a Run log is open and sampling
@@ -7041,6 +7080,15 @@ uint32_t runLogLastRecords  = 0;      // records written / dropped by the last F
 uint32_t runLogLastDropped  = 0;
 uint16_t runLogOpenMs       = 0;      // duration of the last Run-log open (saturating u16 ms)
 uint16_t runLogCloseMs      = 0;      // duration of the last Run-log finish (saturating u16 ms)
+// WQ-080 review (safety L2): a Run log ended at its cap and the bench 'L' key has not acknowledged
+// it yet. The next 'L' in Idle prints the cap notice and does NOT arm (so an end-of-step 'L' meant
+// as "close" cannot open a stray RL file). Cleared by that 'L' and by runLogArm().
+bool     runLogCapAckPending = false;
+// WQ-080 review (correctness M-2 / safety L4): the cap was reached in State 0/1, so the Run that
+// follows is not logged. runLogTick() prints one warning at the next Run entry. Cleared by that
+// print, runLogArm() and hilWarmReset().
+bool     runLogFullBeforeRun = false;
+#define RUNLOG_FULL_WARN_TX_RESERVE 128   // the warning line is 107 B incl. CRLF
 
 // HIL_SIM: freeze the injection-link age across a blocking card operation in State 0/1.
 // WHY: updateSensors() measures the link age (millis() - hilLastFrameMs) BEFORE receiveCommands()
@@ -7235,7 +7283,7 @@ static void logFinishFile(bool ok) {
         // WQ-080: say why a long log ended (the trailer carries the same reason, 9).
         if (logCloseReason == LOG_CLOSE_PREALLOC_FULL) {
             Serial.print(" (preallocation full: logging stopped at ");
-            Serial.print((uint32_t)LOG_PREALLOC_MAX_RECORDS);
+            Serial.print(logPreallocMaxRecords);
             Serial.print(" records)");
         }
         Serial.println();
@@ -7372,14 +7420,24 @@ void logOpenForProfile(uint8_t typeMask) {
     // loop stall this item removes. The empty file is closed and removed (no clusters were
     // claimed: both preAllocate() implementations fail before they allocate, or remove() frees
     // what a failed sync() left), so its name does not feed the index scan.
-    if (!logFile.preAllocate(LOG_PREALLOC_BYTES)) {
-        Serial.print("[SD] preAllocate(64 MiB) failed (");
+    //
+    // WQ-080 review (safety M1): the reservation is per log type. Only the Run logs and 'K 1' take
+    // 64 MiB; a State-98 profile keeps 32 MiB, so its open (the 'R' start runs with a live motor
+    // command) costs what it did before WQ-080.
+    const bool     bigLog       = (typeMask & (LOG_TYPE_RUN | LOG_TYPE_HILRUN | LOG_TYPE_MANUAL)) != 0;
+    const uint32_t preallocB    = bigLog ? (uint32_t)LOG_PREALLOC_BYTES : (uint32_t)LOG_PREALLOC_PROFILE_BYTES;
+    if (!logFile.preAllocate(preallocB)) {
+        Serial.print("[SD] preAllocate(");
+        Serial.print(preallocB / (1024u * 1024u));
+        Serial.print(" MiB) failed (");
         Serial.print(name);
         Serial.println(") — no contiguous space; this run is NOT logged");
         logFile.close();
         sd.remove(name);
         return;
     }
+    logPreallocMaxRecords = bigLog ? (uint32_t)LOG_PREALLOC_MAX_RECORDS
+                                   : (uint32_t)LOG_PREALLOC_PROFILE_MAX_RECORDS;
 
     // 32-byte self-describing header: magic, format version, record size, profile bitmask, and the
     // millis/micros timebase the records' t_us is relative to.
@@ -7491,7 +7549,14 @@ void logRequestClose(uint8_t reason) {
     if (!logActive && !logCloseRequested) return;   // nothing open — no-op, so every exit path can
                                                     // call this unconditionally (same discipline as
                                                     // cancelPlotArm())
-    if (logCloseRequested) return;                  // first requester's reason wins
+    if (logCloseRequested) {                        // first requester's reason wins, with ONE
+        // exception (WQ-080 review, safety L3): a fault after the preallocation cap must not be
+        // hidden behind reason 9, so LOG_CLOSE_FAULT replaces LOG_CLOSE_PREALLOC_FULL (the trailer
+        // then carries reason 5 and error_code). No other pair is overridden.
+        if (reason == LOG_CLOSE_FAULT && logCloseReason == LOG_CLOSE_PREALLOC_FULL)
+            logCloseReason = LOG_CLOSE_FAULT;
+        return;
+    }
     logActive         = false;
     logCloseRequested = true;
     logCloseReason    = reason;
@@ -7516,8 +7581,15 @@ void logSampleTick() {
     // (logFinishHeldOff()), a State-98 log as soon as the ring is empty, like an operator stop.
     // The trailer carries LOG_CLOSE_PREALLOC_FULL. Checked before the ring-full drop so a full
     // file is not counted as a card stall.
-    if (logRecordCount >= LOG_PREALLOC_MAX_RECORDS) {
+    if (logRecordCount >= logPreallocMaxRecords) {
         logRequestClose(LOG_CLOSE_PREALLOC_FULL);
+        if (logRunOwned) {
+            // WQ-080 review: make the end visible (rlog_err, the 'K' line, the 'L' key, and a
+            // warning at the next Run entry when the cap came before Run). Flag stores only.
+            runLogErr           = RUNLOG_ERR_FULL;
+            runLogCapAckPending = true;
+            if (mainState == 0 || mainState == 1) runLogFullBeforeRun = true;
+        }
         return;
     }
 
@@ -7768,6 +7840,14 @@ void logDrainTick() {
         return;
     }
 
+    // WQ-080 review (safety L1): while a Run log's finish is held off (States 2/3) its close
+    // deadline does not run; it is re-stamped every held-off tick, so the 2 s count starts at Run
+    // exit. Otherwise a close requested early in Run (the preallocation cap, a deferred-close
+    // timing) reaches Idle with the deadline already expired and logFinishFile() would run on the
+    // timedOut branch below, ahead of the isBusy() guard; now the finish after Run exit takes the
+    // busy-gated path, like a disarm in Idle. A wedged card still closes 2 s after Run exit.
+    if (logCloseRequested && logFinishHeldOff()) logCloseRequestMs = millis();
+
     bool timedOut = logCloseRequested &&
                     ((uint32_t)(millis() - logCloseRequestMs) >= LOG_CLOSE_DEADLINE_MS);
     // WQ-068: a Run log's deadline close waits for Run exit like its normal finish; the drain
@@ -7883,6 +7963,7 @@ void printSdStatus() {
     Serial.print(runLogIsHil ? "HL" : "RL");
     Serial.print(runLogFileIdx);
     Serial.print(" err=");      Serial.print(runLogErr);
+    if (runLogErr == RUNLOG_ERR_FULL) Serial.print(" (preallocation full: next Run NOT logged until 'L')");
     Serial.print(" openMs=");   Serial.print(runLogOpenMs);
     Serial.print(" closeMs=");  Serial.println(runLogCloseMs);
     Serial.println("=================");
@@ -7936,6 +8017,8 @@ void runLogArm(uint8_t type, uint32_t tag) {
         return;
     }
     runLogOpenPending  = true;
+    runLogCapAckPending = false;   // WQ-080 review: a new arm supersedes the cap notice
+    runLogFullBeforeRun = false;
     runLogPendingType  = type;
     runLogPendingTag   = tag;
     runLogClosePending = false;
@@ -7979,6 +8062,15 @@ void runLogTick() {
         runLogClosePending = false;
         if (logRunOwned && logActive) logRequestClose(LOG_CLOSE_TEST_ENTRY);
         return;
+    }
+    // WQ-080 review (correctness M-2 / safety L4): a Run log that reached its cap in Idle has
+    // ended, so this Run is not logged. Say so once at Run entry. The line waits for TX room
+    // (WQ-074's guard pattern), so the print can never block a Run pass.
+    if (runLogFullBeforeRun && mainState == 2 &&
+        Serial.availableForWrite() >= RUNLOG_FULL_WARN_TX_RESERVE) {
+        runLogFullBeforeRun = false;
+        Serial.println("[SD] WARNING: the Run log ended at its preallocation cap before Run "
+                       "(rlog_err 5) - this Run is NOT logged");
     }
     // A close that arrived during Run is applied at the first pass outside States 2/3.
     if (runLogClosePending && mainState != 2 && mainState != 3) {
@@ -9467,6 +9559,14 @@ void doState1() {
             if (logRunOwned && logActive) {
                 runLogDisarm();
                 Serial.println("Run log: close requested (drains, then closes in Idle)");
+            } else if (runLogCapAckPending) {
+                // WQ-080 review (safety L2): the Run log already ended at its preallocation cap
+                // (closing now, or closed). This 'L' is taken as the close the operator meant and
+                // does NOT arm a new log; the next 'L' arms as usual.
+                runLogCapAckPending = false;
+                Serial.println((logRunOwned && logCloseRequested)
+                               ? "Run log: already closing (preallocation full); 'L' again arms a new log"
+                               : "Run log: already closed (preallocation full); 'L' again arms a new log");
             } else if (runLogOpenPending) {
                 // Review round 2: an arm still pending (waiting for another log to finish
                 // closing) is CANCELLED by 'L', never re-armed.
@@ -9689,6 +9789,7 @@ void hilWarmReset() {
     logRunOwned        = false;
     runLogOpenPending  = false;
     runLogClosePending = false;
+    runLogFullBeforeRun = false;   // WQ-080 review: the Run-entry warning belongs to the dropped run
     state99Phase       = 0;   // doState99()'s function-static phaseStart is re-stamped by case 0
                               // on the next entry, so it needs no separate reset.
 
