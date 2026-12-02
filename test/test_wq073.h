@@ -396,6 +396,44 @@ static void test_wq073_clear_inside_cutoff_then_reearn() {
     driveFfEnable = (USE_DRIVE_FEEDFORWARD != 0);
 }
 
+// (8) driveFfFallbackDeferred(): each of its non-hold terms turns the deferral off. A seeded
+// FFL-18 loop with the hold set (a real 3-packet clear mid-ramp) then sees, in turn, State 98, a
+// link clear, or the feedforward disabled; the next motorControl() resets at once to the fw v38
+// law and the reset ends the hold.
+enum W73Term { W73_STATE98, W73_LINK_CLEAR, W73_FF_DISABLED };
+
+static void w73_held_running_loop() {
+    w73_fixture();
+    w73_send33_ramp(0);
+    w73_enter_run(w73_ramp(0));
+    int f = 0;
+    for (; f < 10; f++) { if (f > 0) w73_send33_ramp(f); for (int k = 0; k < W73_TPF; k++) w73_tick(w73_vact(f, k)); }
+    for (; f < 13; f++) { w73_send22(w73_ramp(f)); for (int k = 0; k < W73_TPF; k++) w73_tick(w73_vact(f, k)); }
+}
+
+static void w73_term_case(W73Term term, const char* name) {
+    w73_held_running_loop();
+    char msg[200];
+    snprintf(msg, sizeof(msg), "WQ-073 (setup, %s): held, seeded FFL-18 loop, deferral active", name);
+    check(driveFfLaFallbackHold && driveFf_seeded && driveFfPathLast && driveFfFallbackDeferred(), msg);
+    switch (term) {
+        case W73_STATE98:     mainState = 98; break;
+        case W73_LINK_CLEAR:  clearPiLookAheadLink(); break;
+        case W73_FF_DISABLED: driveFfEnable = false; break;
+    }
+    w73_tick(w73_vact(13, 0));
+    snprintf(msg, sizeof(msg), "WQ-073 (%s): motorControl() resets at once to the fw v38 law and ends the hold", name);
+    check(!driveFfPathLast && !driveFfLaFallbackHold, msg);
+    driveFfEnable = (USE_DRIVE_FEEDFORWARD != 0);
+}
+
+static void test_wq073_deferral_terms() {
+    test_group("WQ-073: driveFfFallbackDeferred() terms: State 98, link clear, feedforward disabled each reset at once");
+    w73_term_case(W73_STATE98, "State 98");               // Catches: no mainState != 98 term
+    w73_term_case(W73_LINK_CLEAR, "link clear");          // Catches: no driveFfLa_seen term
+    w73_term_case(W73_FF_DISABLED, "feedforward off");    // Catches: no driveFfEnable term
+}
+
 // (6) A clear that arrives before the FFL-18 loop has stepped since its reset (no running loop to
 // protect) adopts the fw v38 law at once rather than holding.
 static void test_wq073_clear_before_first_step_is_immediate() {

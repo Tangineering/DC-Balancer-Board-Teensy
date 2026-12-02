@@ -14803,8 +14803,11 @@ bool driveZeroCutActive = false;
 // WQ-073: before WQ-073 the latch survived a fall-back to 22-byte packets, also across Idle (the
 // watchdog is armed in States 2/3 only), so every 22-byte step after a 33-byte step of the same
 // boot ran the hold rule (fw39-bench plan 2026-12-01, RL0233 / RL0236 / RL0239-RL0241: +12 A /
-// -7.1 A swings at 50 Hz). After the 3-packet clear at most the first two fall-back frames take
-// the hold rule.
+// -7.1 A swings at 50 Hz). After the 3-packet clear the shaper still holds the setpoint on every
+// 22-byte frame (driveFfLa_count == 0), so the reference still steps once per frame; what ends is
+// the inertial a_ref pulse: the first two fall-back frames still carry it, and from the third
+// frame on driveFfLaFallbackHold holds a_ref at 0 until the next reset, after which the fw v38
+// law runs.
 // PATH SWITCH: both laws step the SAME Hanus state (driveControllerStep(e) is
 // driveControllerStepFF(e, 0)), but their outputs differ by the feedforward current and their
 // errors by the shaped, delayed reference, so a switch of a RUNNING loop steps the command by
@@ -14820,19 +14823,24 @@ bool driveZeroCutActive = false;
 // then the first valid 33-byte packet; or a first Pi packet while a bench build already runs the
 // loop) is DEFERRED: the loop keeps the fw v38 law until the next of those points (for a
 // drive cycle, the next stop below the cutoff).
-// An FFL-18 -> FEEDBACK change caused by the Pi watchdog clear or by State 98 is applied at once,
-// through resetDriveControlState(), because it is reachable only with the loop at rest: the Pi
-// watchdog clear latches ERR_PI_TIMEOUT in the same call (State 99 commands 0 A and never calls
-// motorControl()), and State 98 is entered from Idle at 0 A with no velocity loop.
-// WQ-073 (D-146, D-149): the 3-packet fall-back clear makes an FFL-18 -> FEEDBACK change
-// reachable WITH THE LOOP RUNNING (State 2 on a ramp). An immediate reset there would drop the
-// integrator and step the command by about i_ff, so this change is DEFERRED like the opposite
-// one: the loop stays on the FFL-18 path, and driveFfLaFallbackHold holds a_ref at 0 (no inertial
-// feedforward; the shaped reference v_traj, the Coulomb and viscous terms and the delayed
-// feedback reference keep running, so the reference stays continuous) until the next drive-loop
-// reset or zero-cutoff tick, where driveFfPathLast adopts driveFfPathSelected() (now false) and
-// the fw v38 law runs. driveFfFallbackDeferred() is the condition; when it is false (no running
-// FFL-18 step since the last reset, the link dropped, or State 98) the change stays immediate.
+// An FFL-18 -> FEEDBACK change is applied at once, through resetDriveControlState(), in exactly
+// these cases (driveFfFallbackDeferred() false), each reachable only with the loop at rest:
+//   * the Pi watchdog link clear (clearPiLookAheadLink(), driveFfLa_seen false): it latches
+//     ERR_PI_TIMEOUT in the same call (State 99 commands 0 A and never calls motorControl());
+//     the HIL warm reset clears the link before its own haltMotorOutput() reset;
+//   * State 98 (mainState == 98): entered from Idle at 0 A with no velocity loop;
+//   * a fall-back clear before the FFL-18 loop has stepped since its last reset (driveFf_seeded
+//     false: the reset state is untouched, so the reset changes nothing but the path);
+//   * driveFfEnable false (no runtime writer in the firmware; host tests only).
+// The one DEFERRED FFL-18 -> FEEDBACK change is WQ-073 (D-146, D-149): the 3-packet fall-back
+// clear reaches it WITH THE LOOP RUNNING (State 2 on a ramp). An immediate reset there would drop
+// the integrator and step the command by about i_ff, so the loop stays on the FFL-18 path, and
+// driveFfLaFallbackHold holds a_ref at 0 (no inertial feedforward; the shaped reference v_traj,
+// the Coulomb and viscous terms and the delayed feedback reference keep running, so the
+// reference stays continuous) until the next drive-loop reset or zero-cutoff tick, where
+// driveFfPathLast adopts driveFfPathSelected() and the hold ends. A latch re-earned by a valid
+// 33-byte packet meanwhile keeps the hold until that point (on a cruise without a stop, FFL-18
+// then runs without inertial feedforward until the next stop).
 bool driveFfPathLast = false;   // the path IN USE: true = FFL-18 (or the prototype FF); see above
 // WQ-073: set by the 3-packet fall-back clear (processPiCommandPacket()); cleared by
 // resetDriveControlState() and on every zero-cutoff tick (the controller is held reset there).
@@ -14847,8 +14855,7 @@ static inline bool driveFfPathSelected() {
 }
 // WQ-073: true when an FFL-18 -> FEEDBACK change of the selection comes from the fall-back clear
 // alone while the FFL-18 loop is running (it has stepped since its last reset: driveFf_seeded).
-// Every other cause of the change (link dropped, State 98, feedforward disabled) or a loop that
-// has not stepped yet keeps the immediate reset.
+// Every other case keeps the immediate reset (the list in the PATH SWITCH note above).
 static inline bool driveFfFallbackDeferred() {
     return driveFfLaFallbackHold && driveFf_seeded && driveFfEnable && driveFfLa_seen && mainState != 98;
 }

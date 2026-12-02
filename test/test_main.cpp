@@ -32389,6 +32389,7 @@ int main() {
     test_wq073_idle_fallback_then_run_on_22();
     test_wq073_clear_before_first_step_is_immediate();
     test_wq073_clear_inside_cutoff_then_reearn();
+    test_wq073_deferral_terms();
 
     printf("\n===================================\n");
     printf("Results: %d passed, %d failed\n", g_tests_passed, g_tests_failed);
