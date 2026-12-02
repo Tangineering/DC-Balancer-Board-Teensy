@@ -29,7 +29,7 @@ How to use it:
   owner. Rules in `work-queue-add`, "Field rules".
 
 ```yaml
-next_id: WQ-083
+next_id: WQ-084
 updated: 2026-12-01
 ```
 
@@ -46,8 +46,9 @@ updated: 2026-12-01
 | WQ-079 | Bench Test Plans | Run a whole bench test plan from the laptop emulator, one step after another | P1 | M | blocked:owner-machine | — | tooling |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
-| WQ-080 | Run Log Preallocation | Stop Run-log file growth from stalling the loop past the 32 MiB preallocation | P1 | M | claimed:round-20261201-2 | — | firmware |
-| WQ-073 | Look-Ahead Fallback Unlatch | Clear the FFL-18 look-ahead latch after a sustained 22-byte fall-back | P1 | M | claimed:round-20261201-2 | — | firmware |
+| WQ-080 | Run Log Preallocation | Stop Run-log file growth from stalling the loop past the 32 MiB preallocation | P1 | M | blocked:owner-machine | — | firmware |
+| WQ-073 | Look-Ahead Fallback Unlatch | Clear the FFL-18 look-ahead latch after a sustained 22-byte fall-back | P1 | M | blocked:owner-machine | — | firmware |
+| WQ-083 | Lookahead Fallback Ramp Leg | Add a HIL leg that drops to 22-byte packets mid-ramp and scores the WQ-073 clear | P1 | M | queued | — | hil |
 | WQ-081 | Emulator Node Clock | Give the live-EMS nodes a fine clock and record emulator process stalls | P1 | S | queued | — | tooling |
 | WQ-082 | Bench Plan Validity | Make bench plans run each step on the intended drive law and score timing correctly | P1 | M | queued | — | tooling |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
@@ -1010,8 +1011,8 @@ outputs are committed; the cause is stated with the commit that introduced it.
 
 ### WQ-073 Look-Ahead Fallback Unlatch — Clear the FFL-18 look-ahead latch after a sustained 22-byte fall-back
 
-- **Status:** claimed:round-20261201-2 · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
-- **Added:** 2026-12-01 by orchestration session (D-146 Look-Ahead Fallback Latch, answering Q-31) · **Updated:** 2026-12-01 by fw39-bench plan analysis session (P2 -> P1: the latch is not a rare mid-run case on the bench; it survives Idle, so every 22-byte step after a 33-byte step of the same boot ran the hold rule; bench evidence and an Idle test case added)
+- **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any
+- **Added:** 2026-12-01 by orchestration session (D-146 Look-Ahead Fallback Latch, answering Q-31) · **Updated:** 2026-12-01 by fw39-bench plan analysis session (P2 -> P1: the latch is not a rare mid-run case on the bench; it survives Idle, so every 22-byte step after a 33-byte step of the same boot ran the hold rule; bench evidence and an Idle test case added) · **Updated:** 2026-12-01 by orchestration session, round-20261201-2 (agent-verifiable half landed, PENDING FLASH, fw v39 revision, `FW_VERSION` stays 39: b6dc484 + review fixes 09e3404, merged in 8ba4666; tool comments 51bf76c. Opus implementer; Opus safety lens and Sonnet correctness lens, no HIGH; accepted: three deferral-term tests, two comment corrections, the residuals written into D-149 Fallback A_ref Hold and `docs/drive_ff_prototype.md` section 12; rejected: a leaky count (changes the D-146 rule) and a new `ff_bits` bit (BLG bit semantics, deferred). Combined main after both round items: run_tests 6490 / run_tests_bench 932 / run_tests_hil 6773 / encoder 51, 0 failed, 0 warnings; Teensy 4.1 0 warnings, HIL flags code 338792 B, bench flags code 322344 B. Owner still runs: (1) flash the HIL Teensy and run WQ-083 Lookahead Fallback Ramp Leg (the mid-ramp HIL leg of this item's Acceptance; tooling first); (2) on the bench Teensy, a `fw39-bench` plan with a 22-byte step after a 33-byte step on one boot: the 22-byte step logs `ff_bits` without bit0 (`tools/pi_emulator_analysis/scout_plan.py`)
 - **Depends on:** — (WQ-071 archived) · **Blocks:** —
 
 **Context.** In fw v39 a Pi link that has sent one valid 33-byte look-ahead packet keeps FFL-18 selected
@@ -1305,8 +1306,8 @@ output, and the loopback `plan.json` in the completion entry.
 
 ### WQ-080 Run Log Preallocation — Stop Run-log file growth from stalling the loop past the 32 MiB preallocation
 
-- **Status:** claimed:round-20261201-2 · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any (build and tests), bench (verification)
-- **Added:** 2026-12-01 by fw39-bench plan analysis session
+- **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any (build and tests), bench (verification)
+- **Added:** 2026-12-01 by fw39-bench plan analysis session · **Updated:** 2026-12-01 by orchestration session, round-20261201-2 (agent-verifiable half landed, PENDING FLASH, fw v39 revision: 7531155 + review fixes b883f33, merged in 77d3856; decoder close reason 9 f7c8ed5; HIL error name in the round close commit. Opus implementer; Opus safety lens and Sonnet correctness lens, no HIGH; accepted fixes: 64 MiB for Run and 'K 1' logs only, 32 MiB kept for the State-98 profile logs (the 'R' start opens with a live motor command); busy-gated finish after Run exit; 'L' acknowledges a cap instead of arming a stray log; a fault replaces close reason 9; `rlog_err` 5 RUNLOG_ERR_FULL plus a 'K' note and a Run-entry warning when the cap came in Idle. D-150 Log Preallocation End (Claude (proposed)). A failed preAllocate() now refuses the log: use a freshly formatted card. Test counts as in WQ-073's Updated line. Owner still runs: after the bench flash, a logged FTP-75 replay (about 345 s, `fw39-bench` step `ftp75-ff`): `loop_period_max_us` below 1 ms after the first second of Run and a mean drive tick of 2000 us +- 0.05 us; read the 64 MiB open time from the 'K' `openMs` (still `TODO(measure)`)
 - **Depends on:** — · **Blocks:** —
 
 **Context.** On the fw39-bench plan of 2026-12-01 (`logs/plan_fw39-bench_20261201_203437/PLAN_FINDINGS.md` sections
@@ -1398,7 +1399,7 @@ folder holds nothing that attributes it.
 ### WQ-082 Bench Plan Validity — Make bench plans run each step on the intended drive law and score timing correctly
 
 - **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** tooling · **Env:** any (build), owner-machine (laptop check)
-- **Added:** 2026-12-01 by fw39-bench plan analysis session
+- **Added:** 2026-12-01 by fw39-bench plan analysis session · **Updated:** 2026-12-01 by orchestration session, round-20261201-2 (WQ-073 landed on main, PENDING FLASH, as a fw v39 revision: `FW_VERSION` and the `[BUILD]` line stay `fw=39`, so neither tells an image with the unlatch from one without it; the plan warning needs another rule, for example the operator's answer to a prompt or a behavioural probe, and must say which)
 - **Depends on:** — · **Blocks:** —
 
 **Context.** The fw39-bench plan (`logs/plan_fw39-bench_20261201_203437/PLAN_SUMMARY.md`) produced two kinds of
@@ -1441,11 +1442,58 @@ next plan run.
 
 ---
 
+### WQ-083 Lookahead Fallback Ramp Leg — Add a HIL leg that drops to 22-byte packets mid-ramp and scores the WQ-073 clear
+
+- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** hil · **Env:** any (build and tests), hil-rig (run)
+- **Added:** 2026-12-01 by orchestration session, round-20261201-2 (WQ-073 follow-up (a))
+- **Depends on:** — · **Blocks:** —
+
+**Context.** WQ-073 Look-Ahead Fallback Unlatch (merged 8ba4666, PENDING FLASH) clears the FFL-18 look-ahead latch
+after 3 consecutive frame-starting 22-byte packets (D-146 Look-Ahead Fallback Latch) and holds `driveFf_aRef` at 0 until
+the next drive-loop reset (D-149 Fallback A_ref Hold). Its owner-verifiable Acceptance needs "a HIL leg that drops to
+22-byte packets mid-ramp" with no OC fault and no a_ref swing. The existing `lookahead-fallback` leg cannot show it: its
+22-byte window (12.0-16.0 s, `LOOKAHEAD_FALLBACK_WINDOW` in `tools/hil_plant_sim.py`) sits inside a constant 1.5 m/s
+hold on purpose, where a_ref is 0 with or without the fix. Before WQ-073 the same stream on a ramp gave the WQ-008
+FINDING A pulses (about a_max, M_EFF * 2.0 / K_F ~ 9.4 A at 50 Hz; `ems-y-b30-v3` latched OC_FC on fw v39 before
+WQ-071, `HIL Results/hil_report_20261130_225210`).
+
+**Scope.**
+- Add a scenario `lookahead-fallback-ramp` next to `lookahead-fallback` in `tools/hil_plant_sim.py`: FF on, 33-byte
+  frames, a ramp (for example 0 -> 2.0 m/s at 0.5 m/s^2 from 3 s) with a 22-byte window that starts mid-ramp and ends
+  after the ramp, then 33-byte frames again, a hold, setpoint 0 and Run exit. No drop or late-frame faults (they are
+  `lookahead-fallback`'s subject). State the window and ramp constants as module constants.
+- Register it in `tools/run_hil_suite.py` (the fw39 plan and `FAULT_EXPECTATIONS`) with checks the observation frame
+  supports: no fault (`allow_only` 0, survive to the hold); `ff_bits` bit3 (the look-ahead latch) clears within 3
+  frames of the window start and stays clear to the window end, bit0 (FFL-18 in use) stays set until the next zero
+  cutoff; the largest row-to-row motor-current change inside the window stays below a bound derived from
+  `drive_ripple.simulate_profile()` with the a_ref hold modelled, with the FINDING A pulse amplitude stated beside it.
+  Mark the bound PROVISIONAL until the first board run.
+- When the leg runs with `--sd-log`, score `ff_a_ref` == 0 from the third 22-byte frame to the next zero cutoff from the
+  HL card log (`tools/hil_sd_log.py`), or state why that is not possible.
+- Tests in `tools/test_*.py` beside the existing `lookahead-fallback` tests: the stimulus shape (one assertion per
+  boundary), and each check's PASS and FAIL on synthetic frames, with negatives placed just outside each bound.
+- Out of scope: the firmware (WQ-073, done); the leaky count and a hold bit in `ff_bits` (parking lot).
+
+**Acceptance.**
+- Agent-verifiable: the stdlib and numpy tool suites pass with the new tests; `run_hil_suite.py --list --plan fw39`
+  shows the leg.
+- Owner-verifiable: after the HIL Teensy is flashed with main at or after 8ba4666, the leg PASSes, and a run of the same
+  leg against a pre-WQ-073 image (fw v39 at c24e4ca, optional) shows the FINDING A swing the bound excludes.
+
+**Verification.** Test counts verbatim; the leg's report row and its `ff_bits` transition list.
+
+---
+
 ## Parking lot
 
 Ideas noted but not yet turned into items (an exploratory session may
 promote one with `work-queue-add`):
 
+- **Leaky Fallback Count** (2026-12-01, from WQ-073 review): under D-146 a link that alternates 22, 22, 33-byte packets never reaches the count of 3, so two of every three frames take the FINDING A hold rule indefinitely; a leaky count (decrement on a valid 33-byte packet instead of reset) closes it but changes the D-146 rule. Owner's call; recorded in D-149 and `docs/drive_ff_prototype.md` section 12.
+- **Fallback Hold Observability** (2026-12-01, from WQ-073): give `driveFfLaFallbackHold` its own `ff_bits` bit (bits 6-7 are written 0) in the next BLG / HIL-frame revision; after a re-earned latch the hold is visible only as `ff_a_ref` 0 on a ramp.
+- **Drive Tick Comment Rates** (2026-12-01, from WQ-080): the `.ino` comments in the rateLimitDue / deadline / FFL-18 drive area still give a ~1136 us loop pass (measured 565-600 us, `docs/loop_period_measurement.md`); WQ-080 corrected only the logging comments.
+- **Emulator Cap Reply Lines** (2026-12-01, from WQ-080): `tools/pi_emulator/usb.py` `RE_RUNLOG` does not classify the two new State-1 'L' replies "Run log: already closing / already closed (preallocation full)" (harmless today: the end-of-step 'L' gets the acknowledgement and the next step's 'L' arms); `fake_teensy.py` does not model the cap.
+- **HIL Run Log Cap Margin** (2026-12-01, from WQ-080): the 64 MiB Run-log cap is 390.2 s at the HIL's 1000 records/s against 350 s FTP-75 legs; a logged leg with more than ~40 s of arm lead-in plus Run tail ends with close reason 9 (`rlog_err` 5). No suite check reads the close reason today.
 - **First Run VESC Boot** (2026-12-01, from the fw39-bench plan): on the plan's first Run (step 03, RL0231) MOT_PWR closed at Run entry (`switch_state` 35 -> 39) and the motor sat on the +12 A command for ~5 s with v_act 0 and bus currents ~0, then launched to +12 % overshoot; likely VESC boot latency after a cold MOT_PWR close (unconfirmed). Consider holding the current command at 0 until the VESC draws current, or priming the VESC before the first measured Run.
 - **Ramp Corner Drop Doublet** (2026-12-01, from the fw39-bench plan): a dropped look-ahead frame at a ramp corner gives a one-tick -5.13 / +3.70 A doublet (RL0237 6.01 s; HIL `hil_report_20261201_000356` 4.81 A at 6.0032 s, outside the scored 3.5-6.0 s `la_faulted_ramp_smooth` window). Extend the HIL window past the corner and judge it against D-621.
 - **Sweep Clip Flicker** (2026-12-01, from the fw39-bench plan): at 1.0 m/s (I_tot ~0.30 A) the live sweep's `clip_feasible` cut the 0.15-0.85 staircase to 0.39-0.60 sent and the clipped command flickered at 20 Hz on the per-tick I_tot; a sweep needs a higher hold speed or a filtered I_tot for the clip.
