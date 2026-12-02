@@ -861,6 +861,10 @@ class Ffl18Shaper:
         self.x = 0.0
         self.x_inc = 0.0
         self.ph_err = 0.0
+        # WQ-073 (D-149): driveFfLaFallbackHold. The caller sets it at the
+        # 3-packet fall-back clear; step() then holds a_ref at 0. Every reset
+        # (resetDriveControlState(), every zero-cutoff tick) ends it.
+        self.a_ref_hold = False
 
     def receive(self, t, frame=None, future=None):
         """One packet: 33-byte when `frame` and `future` are given, else 22-byte."""
@@ -941,6 +945,9 @@ class Ffl18Shaper:
         self.v_rl += dv
         v_new = self.v_ref + (ts / ff["TAU_REF_S"]) * (self.v_rl - self.v_ref)
         self.a_ref = (v_new - self.v_ref) / ts
+        if self.a_ref_hold:
+            # WQ-073 (D-149): only a_ref is held; v_ref keeps its trajectory.
+            self.a_ref = 0.0
         self.v_ref = v_new
         self.hist_idx = (self.hist_idx + 1) % self.hn
         self.hist[self.hist_idx] = self.v_ref
@@ -954,7 +961,7 @@ def simulate_profile(coeffs, v_profile, duration_s, plant=None, ff=None,
                      d_in=1, d_out=1, d_cmd=1, dt=1e-3, frame_period_s=0.02,
                      drop_every=None, fallback=None, late_every=None,
                      late_ms=0.0, f_coulomb=None,
-                     v_stiction=None):
+                     v_stiction=None, la_fallback_clear=None):
     """Closed-loop run of a v_setpoint PROFILE through the fw v39 drive path.
 
     `v_profile` is a callable t -> v_setpoint, sampled the way the HIL
@@ -969,6 +976,19 @@ def simulate_profile(coeffs, v_profile, duration_s, plant=None, ff=None,
     `fallback` (t0, t1) sends 22-byte packets for frames due in [t0, t1);
     `late_every` N delays frame k by `late_ms` when (k + 1) % N == 0 and it
     is not dropped.  The arrival list is kept in arrival order.
+
+    `la_fallback_clear` N (WQ-073, D-146 / D-149; None = the pre-WQ-073
+    firmware, the default, so every earlier caller is unchanged): N
+    consecutive accepted 22-byte packets with the latch set clear the latch
+    (driveFfLa_laSeen) and set the a_ref hold; a valid 33-byte packet resets
+    the count and re-earns the latch.  The path in use does not change at the
+    clear (driveFfFallbackDeferred(); the model's path changes only at the
+    zero cutoff anyway), and the hold ends at the next zero cutoff.  The
+    firmware value is PI_LA_FALLBACK_PACKETS = 3.  The returned dict then also
+    carries, per row, `la_seen` (the latch, ff_bits bit3), `path_ff` (the
+    path in use, bit0) and `a_ref` (the shaper's a_ref, the BLG ff_a_ref;
+    0.0 off the FFL-18 path and inside the cutoff), and `la_clear_t` (the
+    host time of each clear).
 
     The plant, the zero cutoff, the 2 ms controller tick and the pipeline are
     simulate_hold()'s.  Returns simulate_hold()'s dict plus `i_ff` (the
@@ -1004,6 +1024,10 @@ def simulate_profile(coeffs, v_profile, duration_s, plant=None, ff=None,
     cut = True
     frame_k = 0
     u_unsat_last = 0.0
+    fb_run = 0                       # WQ-073: piLaFallbackRun
+    track = la_fallback_clear is not None
+    if track:
+        out.update({"la_seen": [], "path_ff": [], "a_ref": [], "la_clear_t": []})
     steps = int(round(duration_s / dt))
     for k in range(steps):
         t_host = k * dt
@@ -1034,6 +1058,15 @@ def simulate_profile(coeffs, v_profile, duration_s, plant=None, ff=None,
                 shaper.receive(k * dt, frame=fk, future=fut)
             if fk is not None:
                 la_seen_33 = True
+                fb_run = 0
+            elif track and la_seen_33:
+                fb_run += 1
+                if fb_run >= int(la_fallback_clear):
+                    la_seen_33 = False
+                    fb_run = 0
+                    if shaper is not None:
+                        shaper.a_ref_hold = True
+                    out["la_clear_t"].append(k * dt)
         # ── the plant tick ─────────────────────────────────────────────────
         i_cmd = cmd_hist[-1 - d_out] if d_out < len(cmd_hist) else cmd_hist[0]
         f_drive = k_f * i_cmd
@@ -1099,6 +1132,12 @@ def simulate_profile(coeffs, v_profile, duration_s, plant=None, ff=None,
         out["u_unsat"].append(u_unsat_last)
         out["v_sp"].append(v_sp_board)
         out["i_ff"].append(i_ff_last)
+        if track:
+            out["la_seen"].append(la_seen_33)
+            out["path_ff"].append(path_ff_in_use)
+            out["a_ref"].append(shaper.a_ref if (shaper is not None
+                                                 and path_ff_in_use and not cut)
+                                else 0.0)
     if shaper is not None:
         out["ph_err_at_frames"] = list(shaper.ph_err_at_frames)
         out["ticks_at_hold"] = shaper.ticks_at_hold

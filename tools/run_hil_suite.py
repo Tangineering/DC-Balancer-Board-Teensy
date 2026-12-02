@@ -181,6 +181,8 @@ from hil_plant_sim import (                                        # noqa: E402
     DRIVE_RIPPLE_FF_SCENARIOS, EXACT_TICK_WINDOW, LOOKAHEAD_FALLBACK_WINDOW,
     SD_LOG_AB_SCENARIO, SD_LOG_AB_PARTNER, OBS_EXT_FIELDS, FF_BIT_PATH_FFL18, RLOG_F_ACTIVE,
     LOOKAHEAD_FALLBACK_RAMP, SHARE_STEP_HOLD, SHARE_STEP_T, SHARE_STEP_V,
+    # WQ-083 Lookahead Fallback Ramp Leg.
+    LA_FALLBACK_RAMP_WINDOW, LA_FALLBACK_RAMP_ZERO_T, FF_BIT_LA_LOOKAHEAD_SEEN,
     SHARE_STEP_FROM, SHARE_STEP_TO, PURGE_DIP_T, PURGE_DIP_S, PURGE_DIP_V,
     M_EFF as PLANT_M_EFF, B_EFF as PLANT_B_EFF, K_F as PLANT_K_F,
     # The boost-stage efficiency the plant refers bus power through to reach
@@ -641,6 +643,8 @@ FW39_LEG_CLASS = {
     "regen-harvest-true": (FW39, "regen path only (REGEN + MOT_PWR)"),
     "exact-tick": (FW39, "WQ-050 mean drive tick (new, WQ-061)"),
     "lookahead-fallback": (FW39, "frame rules and fallback hold (new, WQ-061)"),
+    "lookahead-fallback-ramp": (FW39, "WQ-073 latch clear and a_ref hold on a "
+                                      "ramp (new, WQ-083)"),
     "share-step": (FW39, "share 0.5 -> 0.7 in a 2.7 m/s hold (new, WQ-061)"),
     "purge-dip": (FW39, "UV_FC dwell without a latch (new, WQ-061)"),
     # Block B: drive control and feedforward (FF off = 22-byte, FF on = -ff)
@@ -8583,6 +8587,78 @@ FAULT_EXPECTATIONS["lookahead-fallback"] = {
     },
 }
 
+# lookahead-fallback-ramp (WQ-083). The leg puts the 22-byte window on the
+# 0.5 m/s^2 ramp, where the WQ-073 clear matters (hil_plant_sim's block
+# comment). Three things are scored on the observation frame:
+#
+#   la_fallback_bits  ff_bits bit3 (driveFfLa_laSeen) is set on the last
+#       State-2 frame before the window, clears no later than
+#       LA_FB_RAMP_CLEAR_WITHIN_S after the window start (the third 22-byte
+#       packet is due at +40 ms; +60 ms = 3 frames leaves the 20 ms of the
+#       round trip and host tick phase), and stays clear on every frame to the
+#       window end; bit0 (driveFfPathLast, FFL-18 in use) is set on every
+#       State-2 frame from the window start to the zero cutoff (the deferred
+#       path change of driveFfFallbackDeferred()).
+#   no_step           the largest row-to-row `current` change from
+#       LA_FB_RAMP_RECOVER_S after the window start to 0.5 s after the window
+#       end. The first two 22-byte frames still carry the hold-rule pulse
+#       (drive_ff_prototype.md section 12.1; the model gives an 8.60-8.62 A
+#       row-to-row step at the window start, current at the 12 A rail), so the
+#       scored span starts after them: the clear at +40 ms and 60 ms for the
+#       feedback to absorb the second pulse.
+#
+# THE BOUND. drive_ripple.simulate_profile(la_fallback_clear=3) (WQ-073 a_ref
+# hold modelled) on this leg's own frame stream gives a largest change of
+# 0.037-0.039 A in the scored span at every pipeline delay d_in, d_out in
+# 0..2 (0.056-0.059 A from +80 ms, 0.098-0.104 A from +60 ms; the steady
+# FFL-18 ramp-end corner at 7.08 s is 0.028 A). The board tracked the same
+# model to 0.0375 A measured against 0.031 A modelled on lookahead-fallback's
+# faulted ramp (hil_report_20261201_000356). The bound 0.25 A is 6.4x the
+# model. The FINDING A pulse it excludes: the pre-WQ-073 model (no clear) gives
+# 11.22 A in the same span (a_ref ~ a_max on every 22-byte frame, the inertial
+# feedforward M_EFF * 2.0 / K_F ~ 9.4 A, the current at the 12 A rail),
+# 45x the bound. PROVISIONAL until the first board run.
+LA_FB_RAMP_CLEAR_WITHIN_S = 0.06       # 3 frames of 20 ms
+LA_FB_RAMP_RECOVER_S = 0.10            # clear (+40 ms) + 60 ms
+_LA_FB_RAMP_MAX_A = 0.25
+_LA_FB_RAMP_FINDING_A_A = 9.4          # M_EFF * 2.0 / K_F, the FINDING A pulse
+_LA_FB_RAMP_PROVISIONAL = ("first registration (WQ-083): bound from "
+                           "drive_ripple.simulate_profile() with the WQ-073 "
+                           "a_ref hold, no board run yet")
+FAULT_EXPECTATIONS["lookahead-fallback-ramp"] = {
+    "source": ("WQ-083: hil_plant_sim.SCENARIOS['lookahead-fallback-ramp'] (a "
+               "22-byte window %.1f-%.1f s on a 0 -> 2.0 m/s ramp) against the "
+               "WQ-073 fall-back clear (D-146: 3 consecutive 22-byte packets "
+               "clear driveFfLa_laSeen) and the a_ref hold (D-149: until the "
+               "zero cutoff at %.1f s); bound from "
+               "drive_ripple.simulate_profile(la_fallback_clear=3)"
+               % (LA_FALLBACK_RAMP_WINDOW + (LA_FALLBACK_RAMP_ZERO_T,))),
+    "allow_only": 0,
+    # Still in Run at the end of the 2.0 m/s hold.
+    "survive_to": {"t": LA_FALLBACK_RAMP_ZERO_T - 0.5, "states": {2}},
+    "fw39": {
+        "lookahead_rate": _fw39_la_spec(faulted=True),
+        "la_fallback_bits": {
+            "window": LA_FALLBACK_RAMP_WINDOW,
+            "clear_within_s": LA_FB_RAMP_CLEAR_WITHIN_S,
+            "path_until_s": LA_FALLBACK_RAMP_ZERO_T,
+            "pulse_window": (LA_FALLBACK_RAMP_WINDOW[0],
+                             LA_FALLBACK_RAMP_WINDOW[0] + LA_FB_RAMP_RECOVER_S),
+        },
+        "no_step": [
+            {"name": "la_fallback_ramp_no_step",
+             "t_window": (LA_FALLBACK_RAMP_WINDOW[0] + LA_FB_RAMP_RECOVER_S,
+                          LA_FALLBACK_RAMP_WINDOW[1] + 0.5),
+             "max_delta_a": _LA_FB_RAMP_MAX_A,
+             "provisional_note": _LA_FB_RAMP_PROVISIONAL,
+             "label": ("no FINDING A pulse after the WQ-073 clear on the ramp "
+                       "(the pulse is M_EFF * 2.0 / K_F ~ %.1f A; model "
+                       "0.039 A)" % _LA_FB_RAMP_FINDING_A_A)},
+        ],
+        "pending": [_FW39_PENDING_PHASE, _FW39_PENDING_LA_RX],
+    },
+}
+
 # share-step. Provisional bounds by stated arithmetic (no board run yet): at
 # 2.7 m/s on the rig road load the drive takes ~(F_c + B v)/K_F ~ 4.6 A at the
 # VESC, ~0.8-0.9 A on the bus with the aux load, so the FC share 0.5 -> 0.7
@@ -15737,6 +15813,174 @@ def _partner_csv(csv_path, partner):
                         "hil_scenario_%s_%s.csv" % (partner, mm.group(2)))
 
 
+# ═════════════════════════════════════════════════════════════════════════════
+# WQ-083 Lookahead Fallback Ramp Leg: the `la_fallback_bits` part of a `fw39`
+# expectation. Spec keys: window (t0, t1) the 22-byte window; clear_within_s
+# the latest bit3 clear after t0; path_until_s the zero cutoff (bit0 must hold
+# on [t0, path_until_s)); pulse_window (s, s), report only: the largest
+# row-to-row `current` change of the two pre-clear hold-rule frames.
+# Distinct frames by `board_us`, State 2 only, as scan_ff_path_clean().
+# ═════════════════════════════════════════════════════════════════════════════
+LA_FB_BITS_MIN_FRAMES = 100       # frames a held-bit verdict needs
+LA_FB_BITS_MAX_TRANSITIONS = 24   # ff_bits transitions kept for the report
+
+
+def scan_la_fallback_bits(csv_path, spec):
+    """Measure ff_bits bit3 / bit0 around the 22-byte window of one CSV.
+    Returns {"available": False, "reason"} without a WQ-068 frame tail."""
+    out = {"available": False, "reason": None}
+    w0, w1 = (float(x) for x in spec["window"])
+    t_path = float(spec["path_until_s"])
+    pw = spec.get("pulse_window")
+    try:
+        fh = open(csv_path, newline="")
+    except (OSError, TypeError) as exc:
+        out["reason"] = "could not open %r: %s" % (csv_path, exc)
+        return out
+    prev_bu = None
+    n_frames = 0
+    last_pre = None           # ff_bits of the last State-2 frame before w0
+    t_clear = None
+    n_after = n_set_after = 0
+    first_set_after = None
+    t_reearn = None
+    n_path = n_path_off = 0
+    first_path_off = None
+    trans = []
+    n_trans = 0
+    prev_bits = None
+    pulse_max = None
+    pulse_prev = None
+    with fh:
+        rd = csv.DictReader(fh)
+        if not rd.fieldnames or "board_us" not in rd.fieldnames \
+                or "ff_bits" not in rd.fieldnames:
+            out["reason"] = "the CSV has no WQ-068 frame tail columns"
+            return out
+        for row in rd:
+            bu = _fnum(row.get("board_us"))
+            if bu is None:
+                continue
+            bu = int(bu)
+            if bu == prev_bu:
+                continue
+            prev_bu = bu
+            n_frames += 1
+            st, t = _fnum(row.get("state")), _fnum(row.get("t"))
+            if st is None or t is None or int(st) != 2:
+                continue
+            bits = int(_fnum(row.get("ff_bits")) or 0)
+            if prev_bits is not None and bits != prev_bits:
+                n_trans += 1
+                if len(trans) < LA_FB_BITS_MAX_TRANSITIONS:
+                    trans.append((round(t, 4), prev_bits, bits))
+            prev_bits = bits
+            la = bool(bits & FF_BIT_LA_LOOKAHEAD_SEEN)
+            if t < w0:
+                last_pre = bits
+            elif t < w1:
+                if t_clear is None:
+                    if not la:
+                        t_clear = t
+                if t_clear is not None:
+                    n_after += 1
+                    if la:
+                        n_set_after += 1
+                        if first_set_after is None:
+                            first_set_after = t
+            elif t_reearn is None and la:
+                t_reearn = t
+            if w0 <= t < t_path:
+                n_path += 1
+                if not bits & FF_BIT_PATH_FFL18:
+                    n_path_off += 1
+                    if first_path_off is None:
+                        first_path_off = t
+            if pw and pw[0] <= t <= pw[1]:
+                cur = _fnum(row.get("current"))
+                if cur is not None:
+                    if pulse_prev is not None:
+                        d = abs(cur - pulse_prev)
+                        pulse_max = d if pulse_max is None else max(pulse_max, d)
+                    pulse_prev = cur
+    if n_frames == 0:
+        out["reason"] = "no frame tail: the board sent the 18-byte frame"
+        return out
+    out.update(available=True, n_frames=n_frames, last_pre_bits=last_pre,
+               t_clear=t_clear, n_after_clear=n_after,
+               n_set_after_clear=n_set_after, first_set_after=first_set_after,
+               t_reearn=t_reearn, n_path=n_path, n_path_off=n_path_off,
+               first_path_off=first_path_off, transitions=trans,
+               n_transitions=n_trans, pulse_max_delta_a=pulse_max)
+    return out
+
+
+def judge_la_fallback_bits(spec, m):
+    """Three checks from scan_la_fallback_bits(). Pure. An unmeasured frame
+    tail FAILS: the leg exists to score these bits."""
+    names = ("la_fallback_latch_clears", "la_fallback_latch_stays_clear",
+             "la_fallback_ffl18_kept")
+    m = m or {}
+    if not m.get("available"):
+        why = m.get("reason") or "scan_la_fallback_bits() was not run"
+        return [{"name": n, "passed": False,
+                 "detail": "NOT MEASURED: %s (needs a WQ-068 board)" % why}
+                for n in names]
+    w0, w1 = (float(x) for x in spec["window"])
+    within = float(spec["clear_within_s"])
+    t_path = float(spec["path_until_s"])
+    trans_txt = ", ".join("%.3f s 0x%02X->0x%02X" % x
+                          for x in m.get("transitions") or []) or "none"
+    if (m.get("n_transitions") or 0) > len(m.get("transitions") or []):
+        trans_txt += " (%d more)" % (m["n_transitions"] - len(m["transitions"]))
+    pre = m.get("last_pre_bits")
+    tc = m.get("t_clear")
+    pre_ok = pre is not None and bool(pre & FF_BIT_LA_LOOKAHEAD_SEEN)
+    ok1 = pre_ok and tc is not None and w0 <= tc <= w0 + within
+    pm = m.get("pulse_max_delta_a")
+    c1 = {"name": names[0], "passed": ok1,
+          "detail": ("ff_bits bit3 (driveFfLa_laSeen) before the 22-byte "
+                     "window at %.2f s: %s; first clear frame %s, bound "
+                     "window start + %.0f ms (the third 22-byte packet, "
+                     "WQ-073 / D-146). Report only: the two pre-clear "
+                     "hold-rule frames moved `current` by up to %s row to "
+                     "row. State-2 ff_bits transitions: %s"
+                     % (w0, ("set (0x%02X)" % pre) if pre_ok else
+                        ("NOT set (%s)" % ("no frame" if pre is None
+                                           else "0x%02X" % pre)),
+                        "none" if tc is None else
+                        "t = %.3f s (+%.1f ms)" % (tc, (tc - w0) * 1e3),
+                        within * 1e3,
+                        "n/a" if pm is None else "%.4f A" % pm, trans_txt))}
+    n_after = m.get("n_after_clear") or 0
+    ok2 = (tc is not None and n_after >= LA_FB_BITS_MIN_FRAMES
+           and (m.get("n_set_after_clear") or 0) == 0)
+    tr = m.get("t_reearn")
+    c2 = {"name": names[1], "passed": ok2,
+          "detail": ("bit3 clear on %d of %d State-2 frames from the clear to "
+                     "the window end %.2f s%s (needs >= %d frames, none set); "
+                     "re-earned by the 33-byte frames at %s"
+                     % (n_after - (m.get("n_set_after_clear") or 0), n_after,
+                        w1, ("; first set again at t = %.3f s"
+                             % m["first_set_after"])
+                        if m.get("first_set_after") is not None else "",
+                        LA_FB_BITS_MIN_FRAMES,
+                        "n/a" if tr is None else "t = %.3f s" % tr))}
+    n_path = m.get("n_path") or 0
+    ok3 = n_path >= LA_FB_BITS_MIN_FRAMES and (m.get("n_path_off") or 0) == 0
+    c3 = {"name": names[2], "passed": ok3,
+          "detail": ("ff_bits bit0 (FFL-18 in use, driveFfPathLast) set on "
+                     "%d of %d State-2 frames from the window start %.2f s to "
+                     "the zero cutoff %.2f s%s: the deferred path change of "
+                     "WQ-073 keeps FFL-18 with a_ref held at 0 (needs >= %d "
+                     "frames, none clear)"
+                     % (n_path - (m.get("n_path_off") or 0), n_path, w0, t_path,
+                        ("; first clear at t = %.3f s" % m["first_path_off"])
+                        if m.get("first_path_off") is not None else "",
+                        LA_FB_BITS_MIN_FRAMES))}
+    return [c1, c2, c3]
+
+
 def scan_fw39(csv_path, spec, run_meta=None, duration_s=None):
     """WQ-061: measure one run for its `fw39` expectation. Returns a JSON-
     serializable dict; judge_fw39() scores it. Pure apart from reading the CSV.
@@ -15800,6 +16044,9 @@ def scan_fw39(csv_path, spec, run_meta=None, duration_s=None):
         out["no_step"] = [{"name": ns["name"], "n_rows": a["n_rows"],
                            "max_delta_a": a["max_delta_a"]}
                           for ns, a in zip(ns_specs, ns_acc)]
+    if spec.get("la_fallback_bits"):
+        out["la_fallback_bits"] = scan_la_fallback_bits(
+            csv_path, spec["la_fallback_bits"])
     if spec.get("lookahead_rate") is not None:
         res = (run_meta or {}).get("results") or {}
         cfg = (run_meta or {}).get("config") or {}
@@ -15910,7 +16157,13 @@ def judge_fw39(spec, m):
                        % (ns.get("label", ns["name"]),
                           "n/a" if md is None else "%.4f A" % md,
                           r.get("n_rows", 0), tuple(ns["t_window"]),
-                          float(ns["max_delta_a"])))})
+                          float(ns["max_delta_a"])))
+                      # WQ-083: a per-spec provisional_note rides the detail.
+                      + (("  [PROVISIONAL: %s]" % ns["provisional_note"])
+                         if ns.get("provisional_note") else "")})
+    if spec.get("la_fallback_bits"):
+        checks.extend(judge_la_fallback_bits(spec["la_fallback_bits"],
+                                             m.get("la_fallback_bits")))
     la_counts = (m.get("lookahead") or {}).get("counts")
     for pd in spec.get("pending") or []:
         scored = _judge_fw39_scored(pd, spec, m, la_counts)

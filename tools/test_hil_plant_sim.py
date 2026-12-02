@@ -1421,6 +1421,8 @@ EXPECTED_SCENARIO_NAMES = {
     "ems-ftp75-smooth", "ems-ftp75-smooth-ff",
     # WQ-068 re-pin (old: 59 names; new: 60): the SD-logging A/B leg.
     "sd-log-ab-meas-ff",
+    # WQ-083 re-pin (old: 60 names; new: 61): the 22-byte window on a ramp.
+    "lookahead-fallback-ramp",
 }
 
 
@@ -1562,6 +1564,7 @@ EXPECTED_SCENARIO_DURATIONS_S = {
     "ems-drive-cycle-ff": 58.0,
     "exact-tick": 26.0,
     "lookahead-fallback": 28.0,
+    "lookahead-fallback-ramp": 20.0,   # WQ-083 re-pin: new entry
     "share-step": 24.4,
     "purge-dip": 16.0,
     # WQ-067: profile end 338.0 s + 1 s to the Run exit + 4 s tail.

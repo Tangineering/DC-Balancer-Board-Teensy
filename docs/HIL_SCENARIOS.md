@@ -2306,3 +2306,29 @@ The detail line names the excluded windows, the number of excluded frames and th
 **Re-scored Block A (`hil_report_20261130_223358`, read-only).** `lookahead-fallback` `fw39_ff_phase_error` PASS: 668 new frames, max |ff_ph_err| 0.4673 frame, max read position 1.8807 (180 frames in the 12.0 to 16.0 s window and 3054 read positions before a d >= 2 arrival not scored). Before WQ-070 the check failed at 1.0975 frame with 180 violations, all in the window. `exact-tick` PASS (0.0616 frame) and `share-step` PASS (0.0936 frame). `la_faulted_ramp_smooth` is a property of the stimulus and stays 1.1099 A on the old CSV; it needs a new board run.
 
 **`ff_path_clean`.** Every leg whose Pi stream is 22-byte only (sidecar `config.pi_lookahead` False, not a `--pi-live` run) gets the precondition check `ff_path_clean` (`scan_ff_path_clean()`, `ff_path_clean_check()`). It FAILs when any State-2 frame of a 65-byte board shows `ff_bits` bit0 (the FFL-18 path), and its detail names the count and the first time. On an 18-byte board the check is absent. Reason: the fw v39 look-ahead latch (`driveFfLa_seen`, `driveFfLa_laSeen`) survives `hilWarmReset()`, so a 22-byte leg run after a look-ahead leg on the same boot runs FFL-18 with the hold rule (`ff_bits` 31 instead of 22). The firmware fix is a separate item. Read-only re-score: every completed 22-byte leg of `hil_report_20261130_225210` FAILs (bit0 on every State-2 frame from about 3.00 s), and `charge-regen` of `hil_report_20261130_223358` PASSes (0 of 38692 State-2 frames).
+
+### 12.12 lookahead-fallback-ramp (20 s, any engine, EMS `hold-5050`, feedforward on; WQ-083 Lookahead Fallback Ramp Leg)
+
+This leg tests the WQ-073 fall-back clear (D-146 Look-Ahead Fallback Latch) and the a_ref hold (D-149 Fallback A_ref Hold) on a ramp. In `lookahead-fallback` (section 12.4) the 22-byte window lies inside a constant hold, where a_ref is 0 with or without WQ-073. Table 12.12 gives the stimulus; the constants are `LA_FALLBACK_RAMP_SPAN`, `LA_FALLBACK_RAMP_V`, `LA_FALLBACK_RAMP_WINDOW`, `LA_FALLBACK_RAMP_ZERO_T` and `LA_FALLBACK_RAMP_EXIT_T` in `tools/hil_plant_sim.py`.
+
+**Table 12.12.** The `lookahead-fallback-ramp` stimulus.
+
+| Time (s) | Event |
+|---|---|
+| 0.0 to 3.0 | Standstill; SAFE to HYBRID at 3.0 s (`hold-5050`) |
+| 3.0 to 7.0 | Ramp 0 to 2.0 m/s at 0.5 m/s^2 |
+| 5.0 to 9.0 | 22-byte packets for every frame due in the window (200 frames); the window starts at 1.0 m/s |
+| 7.0 to 14.0 | Hold at 2.0 m/s; 33-byte frames again from 9.0 s |
+| 14.0 | Setpoint 0: the zero cutoff ends the a_ref hold |
+| 17.0 | `ems_run_exit_s` (MODE_SAFE); the run ends at 20.0 s |
+
+The leg has no drop or late-frame faults. The expectation is clean (`allow_only` 0) and survives in State 2 to 13.5 s. The `fw39` key carries the faulted `lookahead_rate` check, the pending phase-error and receive-rate records, and two new parts:
+
+- `la_fallback_bits` (`scan_la_fallback_bits()`, `judge_la_fallback_bits()`) gives three checks on the distinct State-2 frames. `la_fallback_latch_clears`: `ff_bits` bit3 (`driveFfLa_laSeen`) is set on the last frame before 5.0 s and clears no later than 5.06 s (3 frames; the third 22-byte packet is due at 5.04 s). `la_fallback_latch_stays_clear`: bit3 stays clear on every frame from the clear to 9.0 s. `la_fallback_ffl18_kept`: bit0 (FFL-18 in use) is set on every frame from 5.0 s to the zero cutoff at 14.0 s. The detail of the first check lists the State-2 `ff_bits` transitions and, as a report value, the largest row-to-row `current` change of the two pre-clear frames. Without the WQ-068 frame tail the three checks FAIL as NOT MEASURED.
+- `no_step` `la_fallback_ramp_no_step` scores the largest row-to-row `current` change from 5.10 s to 9.5 s against 0.25 A (PROVISIONAL, carried by the new per-spec `provisional_note`). The span starts 100 ms after the window start, because the first two 22-byte frames still take the hold-rule pulse (`docs/drive_ff_prototype.md` section 12.1).
+
+**Bound.** `drive_ripple.simulate_profile()` now models WQ-073 when it is called with `la_fallback_clear=3` (the default None keeps the pre-WQ-073 firmware). On this leg's frame stream the model gives the clear at 5.041 s, a_ref exactly 0 from the clear to the cutoff, and a largest change of 0.037 to 0.039 A in the scored span for every pipeline delay d_in, d_out in 0 to 2. The bound is 6.4 times the model. The pre-WQ-073 model gives 11.22 A in the same span: the FINDING A pulse (a_ref about a_max, M_EFF x 2.0 / K_F about 9.4 A, the command at the 12 A rail). The two pre-clear frames move the command by 8.60 to 8.62 A in both models.
+
+**Card-log a_ref.** The observation frame carries no a_ref. With `--sd-log on`, `python tools/hil_sd_log.py aref-hold <report dir> lookahead-fallback-ramp --card <card dir>` decodes the leg's HLnnnn.BLG and scores `ff_a_ref` == 0 on every record from the first drive tick after the bit3 clear to the zero cutoff (`score_aref_hold()`). It refuses a span under 100 records, a span where `v_sp` moves by less than 0.1 m/s, and a log that does not reach the cutoff.
+
+Run alone: `python tools/run_hil_suite.py --plan fw39 --only lookahead-fallback-ramp` (add `--sd-log on` for the card-log score).
