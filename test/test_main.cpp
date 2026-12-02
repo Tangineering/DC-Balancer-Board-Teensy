@@ -400,6 +400,8 @@ static void reset_test_state() {
     driveFfLa_seen    = false;   // WQ-008: no packet since boot
     driveFfLa_laSeen  = false;   // WQ-008 MED-1: no valid look-ahead packet since boot
     driveFfPathLast   = false;   // WQ-008: the velocity-loop path of the last step (boot value)
+    piLaFallbackRun       = 0;       // WQ-073: no 22-byte fall-back packets counted (boot value)
+    driveFfLaFallbackHold = false;   // WQ-073: no a_ref hold (boot value)
 
     // .ino fw v22 HIL dead-link auto-recovery (doState99() phase-3 block + hilWarmReset()).
     // hilWarmResetCount mirrors hilFramesAccepted above: a diagnostic counter that is boot-
@@ -31623,6 +31625,7 @@ static void test_wq59_second_cause_same_pass() {
 #include "test_wq068.h"   // WQ-068: Run log, HIL control frame, 65-byte observation frame
 #include "test_wq074.h"   // WQ-074: loop / share / drive execution counters and the # rate line
 #include "test_wq078.h"   // WQ-078: the [BUILD] line in the Idle '?' reply and the 'S' dump
+#include "test_wq073.h"   // WQ-073: the 3-packet look-ahead fall-back unlatch and the a_ref hold
 
 int main() {
     printf("teensy_controller.ino — unit tests\n");
@@ -32377,6 +32380,15 @@ int main() {
     test_wq078_build_line_format();
     test_wq078_idle_help_starts_with_build_line();
     test_wq078_state98_dump_contains_build_line();
+
+    // WQ-073 Look-Ahead Fallback Unlatch (every build).
+    test_wq073_fallback_clears_latch_and_holds_aref();
+    test_wq073_d551_mixed_stream_keeps_latch();
+    test_wq073_reearn_after_clear();
+    test_wq073_count_resets_on_valid_33();
+    test_wq073_idle_fallback_then_run_on_22();
+    test_wq073_clear_before_first_step_is_immediate();
+    test_wq073_clear_inside_cutoff_then_reearn();
 
     printf("\n===================================\n");
     printf("Results: %d passed, %d failed\n", g_tests_passed, g_tests_failed);
