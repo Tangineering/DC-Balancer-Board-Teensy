@@ -155,7 +155,8 @@ assert struct.calcsize(OBS_EXT_FORMAT) == HIL_OUTPUT_SIZE_WQ068 - 18
 RLOG_F_PENDING, RLOG_F_ACTIVE, RLOG_F_CLOSING = 0x01, 0x02, 0x04
 RLOG_F_CLOSE_DEFER, RLOG_F_CARD, RLOG_F_CLOSED, RLOG_F_HIL = 0x08, 0x10, 0x20, 0x40
 RLOG_ERR_NAMES = {0: "none", 1: "refused (state)", 2: "no card",
-                  3: "open failed", 4: "I/O error"}
+                  3: "open failed", 4: "I/O error",
+                  5: "preallocation full"}   # WQ-080 RUNLOG_ERR_FULL (D-150)
 # ff_bits (BLG v10 ff_bits; bit0 = FFL-18 is the path in use).
 FF_BIT_PATH_FFL18 = 0x01
 
