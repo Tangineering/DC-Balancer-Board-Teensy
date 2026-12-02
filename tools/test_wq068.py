@@ -924,6 +924,17 @@ def test_decode_run_logs_report_prefix_tag_and_close_reasons():
     assert r.warnings == [] or not any("trailer" in w for w in r.warnings)
 
 
+def test_decode_run_log_capped_at_the_preallocation_has_a_trailer():
+    # WQ-080 (D-150): close reason 9 = the log reached its preallocation. Without the table
+    # entry the trailer is not recognised and decodes as a data record.
+    assert dec.CLOSE_REASONS[9] == "prealloc_full"
+    r = dec.decode_blg(_v10(0x10, 9))
+    assert r.trailer is not None and r.trailer["close_reason"] == 9
+    assert r.trailer["close_reason_str"] == "prealloc_full"
+    assert r.trailer["records_written"] == 3
+    assert any("close_reason=prealloc_full" in ln for ln in r.report_lines)
+
+
 def test_decode_prefix_chain_matches_the_firmware_name_chain():
     f = dec.profile_prefix
     assert (f(0x01), f(0x02), f(0x04), f(0x08)) == ("PS", "TP", "DC", "ML")

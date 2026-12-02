@@ -538,7 +538,10 @@ RECORD_SIZE_V10 = 172
 
 TRAILER_FMT = "<IIIBBI"
 CLOSE_REASONS = {1: "complete", 2: "stop", 3: "X", 4: "Q", 5: "fault",
-                  6: "io_error", 7: "disarm", 8: "test_entry"}
+                  6: "io_error", 7: "disarm", 8: "test_entry",
+                  # WQ-080 (fw v39 revision, D-150): the log reached its preallocation
+                  # (LOG_CLOSE_PREALLOC_FULL); sampling stopped there, the trailer follows.
+                  9: "prealloc_full"}
 
 # WQ-068 (fw v39 revision): the RUN LOG. Two header profile_type bits (the
 # record layout and format v10 are unchanged): 0x10 = a bench Run log ('L' in
