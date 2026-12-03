@@ -1,0 +1,14 @@
+step,id,purpose,status,end_reason,blg,run_folder,rosbag,packet_rate_verdict,first_rate_line,last_rate_line
+1,idle-rates-nolog,"WQ-049 Loop Period Measurement: Idle rates, logging off",skipped,not selected,no run folder,,,,,
+2,idle-rates-log,"WQ-049 Loop Period Measurement: Idle rates, Run log armed in Idle",skipped,not selected,no run folder,,,,,
+3,exact-tick-log,"WQ-076 shakedown (FFL-18 ff_bits bit0, FF 7.3.3 packet rate); WQ-049 Run rates, logging on",skipped,not selected,no run folder,,,,,
+4,exact-tick-nolog,"WQ-049 Loop Period Measurement: Run rates, logging off",skipped,not selected,no run folder,,,,,
+5,ripple-ff,"WQ-064 Feedforward Bench Verification: ripple and ramp, FFL-18",done,complete,RL0264.BLG,05_ripple-ff_20261202_165139,,FAIL,rate: dt=199876815us loops=343381 share=19 drive=11 | loop=1717.96Hz share=0.10Hz drive=0.06Hz,rate: dt=4528840us loops=7814 share=800 drive=459 | loop=1725.39Hz share=176.65Hz drive=101.35Hz
+6,ripple-fb,"WQ-064: ripple and ramp, look-ahead off (fw v38 law on the same build, in-build A/B)",done,complete,RL0265.BLG,06_ripple-fb_20261202_165308,,FAIL,rate: dt=24655238us loops=42998 share=19 drive=11 | loop=1743.97Hz share=0.77Hz drive=0.45Hz,rate: dt=4567555us loops=7877 share=804 drive=461 | loop=1724.56Hz share=176.02Hz drive=100.93Hz
+7,ftp75-ff,"WQ-064: FTP-75 smoothed, phase criterion D-623, ticks at hold",done,complete,RL0266.BLG,07_ftp75-ff_20261202_165438,,FAIL,,
+8,ftp75-drop10,WQ-064: FTP-75 smoothed with drop_every 10 (FF 6.6 steps 24-27),skipped,not selected,no run folder,,,,,
+9,step-22,"WQ-064 step 29: 22-byte fall-back law, step 2.0 -> 1.2 m/s",done,complete,RL0267.BLG,09_step-22_20261202_170043,,FAIL,,
+10,la-fallback,WQ-064: FFL-18 fall-back under drop / late / 22-byte faults,skipped,not selected,no run folder,,,,,
+11,live-simple-ftp75,"WQ-077 Laptop Live EMS: simple EMS on FTP-75 smoothed, rosbag",skipped,not selected,no run folder,,,,,
+12,live-sweep,"WQ-077 Laptop Live EMS: share sweep, staircase 20 s, hold 1.0 m/s, 120 s, rosbag",skipped,not selected,no run folder,,,,,
+13,live-sdp-ftp75,"WQ-077 Laptop Live EMS: SDP EMS on FTP-75 smoothed, rosbag (start with SOC above 0.30)",done,complete,RL0268.BLG,13_live-sdp-ftp75_20261202_170127,13_live-sdp-ftp75_20261202_170127\rosbag_sdp_2026-12-02_17-01-33,FAIL,,

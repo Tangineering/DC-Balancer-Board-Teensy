@@ -1,0 +1,24 @@
+133816.936143 [BUILD] fw=39 BENCH_TEST=1 HIL_SIM=0 USE_ETHERNET=1 USE_DRIVE_FEEDFORWARD=1 FC_CHARGE_ALLOWED=0
+133816.936150 Idle keys: T = State 98 (TEST) | S = 1 Hz sensor stream on/off | L = Run log on/off (RLnnnn.BLG, samples Idle/Run/Finish) | # = loop/share/drive rates since the last # (also in Run) | ? = this list
+133816.967969 Run log: armed (opens now; 'L' again in Idle closes it)
+133817.084745 [SD] logging -> RL0264.BLG
+133817.084752 [SD] Run log open in 117 ms (samples through Idle, Run and Finish)
+133820.092761 State 1 -> State 2 (RUN)
+133820.114127 rate: dt=199876815us loops=343381 share=19 drive=11 | loop=1717.96Hz share=0.10Hz drive=0.06Hz
+133825.111540 rate: dt=4997444us loops=8713 share=4356 drive=2499 | loop=1743.49Hz share=871.65Hz drive=500.06Hz
+133830.119657 rate: dt=5008153us loops=8480 share=4240 drive=2504 | loop=1693.24Hz share=846.62Hz drive=499.98Hz
+133835.134255 rate: dt=5014597us loops=8476 share=4238 drive=2507 | loop=1690.27Hz share=845.13Hz drive=499.94Hz
+133840.130878 rate: dt=4996626us loops=8446 share=4223 drive=2499 | loop=1690.34Hz share=845.17Hz drive=500.14Hz
+133845.148729 rate: dt=5017875us loops=8482 share=4241 drive=2508 | loop=1690.36Hz share=845.18Hz drive=499.81Hz
+133850.148059 rate: dt=4999419us loops=8451 share=4226 drive=2500 | loop=1690.40Hz share=845.30Hz drive=500.06Hz
+133855.150376 rate: dt=5001152us loops=8454 share=4227 drive=2501 | loop=1690.41Hz share=845.21Hz drive=500.08Hz
+133860.158285 rate: dt=5008710us loops=8382 share=4191 drive=2479 | loop=1673.48Hz share=836.74Hz drive=494.94Hz
+133865.158475 rate: dt=5000419us loops=8456 share=4228 drive=2500 | loop=1691.06Hz share=845.53Hz drive=499.96Hz
+133870.156070 rate: dt=4997615us loops=8719 share=4360 drive=2499 | loop=1744.63Hz share=872.42Hz drive=500.04Hz
+133875.174467 rate: dt=5018081us loops=8590 share=4295 drive=2509 | loop=1711.81Hz share=855.90Hz drive=499.99Hz
+133880.175591 rate: dt=5001459us loops=8567 share=4283 drive=2500 | loop=1712.90Hz share=856.35Hz drive=499.85Hz
+133881.092678 State 2 -> State 3 (FINISH)
+133881.093226 State 3 -> State 1 (IDLE)
+133884.624039 Run log: close requested (drains, then closes in Idle)
+133884.678161 [SD] closed: RL0264.BLG 57638 records, 0 dropped
+133884.704451 rate: dt=4528840us loops=7814 share=800 drive=459 | loop=1725.39Hz share=176.65Hz drive=101.35Hz
