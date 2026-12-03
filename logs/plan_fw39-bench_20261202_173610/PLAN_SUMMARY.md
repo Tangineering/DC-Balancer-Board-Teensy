@@ -31,8 +31,10 @@ the encoder angle, so they also detect a once-per-revolution component that is n
 
 ### 3.1 Ripple profile holds
 
-Table 1 gives the 1x amplitudes. The 1.0 m/s hold is excluded on both new logs: RL0269 and RL0271 each start with the
-first-Run VESC boot stall (5.50 s and 4.95 s at +12 A with `v_act` 0), and the recovery reaches into the hold.
+Table 1 gives the 1x amplitudes. The 1.0 m/s hold is excluded on both new logs. RL0269 and RL0271 each start with the
+first-Run VESC boot stall (about 5 s at +12 A with `v_act` 0). In RL0269 the encoder then counted backwards, and the
+runaway detector flipped the sign 5.78 s after the first nonzero setpoint (section 3.4). The recovery reaches into the
+1.0 m/s hold on both logs.
 
 Table 1 - 1x `I_cmd` [A] and 1x `v_act` [m/s] at the holds; change of the 17:36 run against the 16:51 run and against the 13:43 run.
 
@@ -81,11 +83,52 @@ error fell by 7.6 % and 7.8 %. Against the 13:43 run the RMS speed error is 16.1
 ### 3.3 Other observations
 
 - The first step-06 attempt (17:37) stopped 8.7 s after Run entry with `S-02/S-26 telemetry lost > 450 ms`: the laptop
-  lost COM8 (`WinError 995`) while the motor sat in the VESC boot stall (`v_actual` 0, `I_batt` about 4 A). The board
-  `millis` count runs on through the retry, so the Teensy did not reset. RL0270 is not in the folder.
-- The retry RL0271 again started with the VESC boot stall although it was not the first Run after the Teensy boot. The
-  logs do not show whether the VESC lost power during the stopped attempt.
+  lost COM8 (`WinError 995`) while the motor sat in the VESC boot stall (`v_actual` 0, `I_batt` about 4 A). RL0270 is
+  not in the folder.
+- The Teensy rebooted between the stopped attempt and the retry. RL0269 opened at `millis` 67555 at 17:36:11 and
+  RL0270 at 156662 at 17:37:41, which fits one boot at about 17:35:04. RL0271 opened at 666906 at 17:50:51, which
+  puts a second boot at about 17:39:44. The retry's VESC boot stall is consistent with that reboot.
+- Before RL0271 opened, the board had run 45822 drive ticks (91.6 s of Run) since the second boot (the first `#` line
+  of the step-06 `usb.log`). No plan folder holds a log of that Run.
 - No log has a loop pass above 1 ms after the first second; the WQ-085 Ag105 Poll Stall did not occur in this plan.
+
+### 3.4 Encoder direction, A/B phase and duty
+
+The firmware logs three encoder geometry levels, each in fractions of one slot pitch: `enc_phase_ewma` (A-rise to the
+next B-rise, forward direction only; ideal 0.25 = 90 degrees), and `enc_duty_a_ewma` and `enc_duty_b_ewma` (high time
+of each channel; ideal 0.50). Table 3 gives these values for the three runs.
+
+Table 3 - Encoder direction and geometry (holds at 1.5-2.7 m/s; FTP-75 on samples with `v_act` > 0.8 m/s).
+
+| Log | Shaft | Raw count direction | `enc_dir_sign` | A/B phase [pitch] | 1x of phase [pitch] | Duty A / B |
+|---|---|---|---|---|---|---|
+| RL0244, RL0246 (13:43) | rear | forward | +1 | 0.271-0.273 (98 deg) | 0.024-0.026 | 0.494-0.496 / 0.536-0.537 |
+| RL0264, RL0266 (16:51) | rear | forward | +1 | 0.269-0.270 (97 deg) | 0.020-0.021 | 0.489-0.490 / 0.534-0.536 |
+| RL0269 (17:36) | front | reverse | +1, then -1 | no data (folds forward edges only) | - | 0.574-0.575 / 0.594-0.595 |
+| RL0271, RL0272, RL0274 (17:50-18:05) | front | forward | +1 (flip count 1) | 0.104-0.105 (38 deg) | 0.023 | 0.491 / 0.526-0.527 |
+
+In RL0269 the decoder counted backwards (`encoder_pos` -34772 over the run). After the VESC boot stall the drive sat
+at +12 A while `v_act` read down to -0.846 m/s, and the runaway detector logged `ENC DIR FLIP #1: runaway 500 ticks`
+and set the sign to -1, 5.78 s after the first nonzero setpoint. From then on `v_act` was correct, so the holds of
+RL0269 are valid. The flip is stored in EEPROM.
+
+In RL0271, RL0272 and RL0274 the decoder counts forwards with sign +1, and the duty values differ from RL0269 by 0.07-0.08
+pitch. Therefore the encoder mount most probably changed during the 13-minute gap before RL0271. The flip counter reads
+1 since the second boot, which is consistent with the stored -1 sign being reversed again during the unlogged 91.6 s
+Run. This sequence is inferred from the logs; the operator can confirm it.
+
+On the second front mount, the A/B phase is 0.105 pitch (38 degrees), against 0.27 pitch (97 degrees) on the rear. The
+decoder reads B at each A edge, so the margin is min(phase, 0.5 - phase) = 0.105 pitch, against 0.23 pitch on the
+rear. At the FTP-75 peak of 3.57 m/s this margin is about 156 us, and the lowest logged phase sample is 0.051 pitch.
+All six logs count cleanly: the A and B edge counts agree within 6 edges in 220000, `|encoder_pos|` per A edge is
+0.9999-1.0000, and the spurious-drop and multi-pitch counters stay at 0. The 38-degree phase therefore does not
+corrupt the count at these speeds; however, the margin is less than half of that on the rear mount.
+
+The once-per-revolution modulation of the A/B phase (0.023 pitch on the front shaft, 0.020-0.026 pitch on the rear)
+is a signature of the disc and sensor geometry. It does not fall with the 18 % runout ratio. This is weak evidence
+that the encoder disc's own artefact is similar on both shafts, and that the fall of the 1x ripple comes from the
+rear shaft's motion. However, a phase modulation does not convert directly to a speed artefact, so this reading is
+unverified.
 
 ## 4 Interpretation and open points
 
@@ -102,6 +145,7 @@ bench has no true-speed reference, so the logs cannot show how much true vehicle
 flywheels. The front runout is 18 % of the rear runout, while the 1x current fell to 31-67 % of the 16:51 value, so
 the remaining 1x is not proportional to the runout alone.
 
-A run with the encoder back on the rear shaft and the front flywheels at the same settings would show whether the
+RL0269 ran on a different front mount from RL0271, RL0272 and RL0274 (section 3.4), so the FFL-18 and fw v38 law holds
+of this run were taken on two mounts. A run with the encoder back on the rear shaft and the front flywheels at the same settings would show whether the
 reduction comes from the encoder location. A repeat of steps 05 and 06 without the VESC boot stall would give the
 1.0 m/s holds.
