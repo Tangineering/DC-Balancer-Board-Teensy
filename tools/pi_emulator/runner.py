@@ -7,7 +7,8 @@ thread sleeps to SPIN_S before the deadline and spins the rest, so a frame
 leaves within a few tens of microseconds of its grid time on an idle laptop;
 console, file and USB work stay on other threads (RunSession).  The run
 reports the measured send spacing against FF section 7.3.3 (20 +/- 0.2 ms,
-counter +1) with its percentiles.
+counter +1) with its percentiles; since WQ-082 the verdict is the send-grid
+rule of grid.py (PASS / WARN / FAIL), the percentiles are report-only.
 
 Safety reactions (signal table Rev 2026-11-30B, sheet "Safety & Timeouts"):
   S-11  any telemetry fault_flags bit (latched-only since fw v39, D-142)
@@ -51,6 +52,7 @@ except ImportError:                     # pragma: no cover
     import Queue as queue               # noqa: N813
 
 from . import wire
+from . import grid
 from .profiles import packet_fields, la_valid
 from . import __version__
 
@@ -61,7 +63,7 @@ STOP_HOLD_MAX_S = 2.0
 VBATT_STOP_V = 7.6
 VBATT_STOP_DWELL_S = 1.0
 FRAME_S = 0.020
-RATE_TOL_S = 0.0002         # FF section 7.3.3 step 6: 20 +/- 0.2 ms
+RATE_TOL_S = grid.RATE_TOL_S  # FF 7.3.3 step 6: 20 +/- 0.2 ms (report-only, WQ-082)
 LIVE_PERIOD_S = 0.25
 LIVE_WIDTH = 119             # one line of a default 120-column console
 
@@ -293,10 +295,11 @@ class TelemetryMonitor(object):
         return None if self.last_p is None else now - self.last_p
 
 
-# ── Packet-rate statistics (FF section 7.3.3 steps 4-8) ─────────────────────
+# ── Packet-rate statistics (WQ-082 send-grid rule, grid.py) ────────────────
 class PacketStats(object):
     def __init__(self):
         self.times = []
+        self.continues = []
         self.lengths = set()
         self.counter_breaks = 0
         self.frame_breaks = 0
@@ -306,13 +309,17 @@ class PacketStats(object):
     def add(self, p, fields):
         self.times.append(p)
         self.lengths.add(fields["len"])
+        ok = True
         if self._prev_ctr is not None and fields["counter"] != (self._prev_ctr + 1) & 0xFFFF:
             self.counter_breaks += 1
+            ok = False
         self._prev_ctr = fields["counter"]
         if fields["frame"] is not None:
             if self._prev_frame is not None and fields["frame"] != (self._prev_frame + 1) & 0xFFFF:
                 self.frame_breaks += 1
+                ok = False
             self._prev_frame = fields["frame"]
+        self.continues.append(ok)
 
     def window(self, now, span=1.0):
         ts = [x for x in self.times[-80:] if now - x <= span]
@@ -322,31 +329,11 @@ class PacketStats(object):
         return sum(d) / len(d), min(d), max(d)
 
     def summary(self, faults):
-        d = [b - a for a, b in zip(self.times, self.times[1:])]
-        if not d:
-            return {"packets": len(self.times), "verdict": "NO DATA"}
-        srt = sorted(d)
-
-        def pct(q):
-            return 1000.0 * srt[min(len(srt) - 1, int(round(q * (len(srt) - 1))))]
-        outside = sum(1 for x in d if abs(x - FRAME_S) > RATE_TOL_S)
-        out = {"packets": len(self.times), "spacings": len(d),
-               "mean_ms": 1000.0 * sum(d) / len(d),
-               "min_ms": 1000.0 * min(d), "max_ms": 1000.0 * max(d),
-               # review B6: the distribution, not only the strict verdict
-               "p50_ms": pct(0.50), "p99_ms": pct(0.99), "p999_ms": pct(0.999),
-               "outside_fraction": outside / float(len(d)),
-               "outside_20pm0p2": outside,
-               "lengths": sorted(self.lengths),
-               "counter_breaks": self.counter_breaks,
-               "frame_breaks": self.frame_breaks}
-        if faults:
-            out["verdict"] = "N/A (look-ahead faults change the spacing on purpose)"
-        else:
-            ok = (abs(out["mean_ms"] - 20.0) <= 0.02 and out["outside_20pm0p2"] == 0
-                  and out["counter_breaks"] == 0 and len(self.lengths) == 1)
-            out["verdict"] = "PASS" if ok else "FAIL"
-        return out
+        """WQ-082: the send-grid verdict (PASS / WARN / FAIL / N/A, grid.py);
+        the FF 7.3.3 spacing percentiles and the +/- 0.2 ms count are kept as
+        report-only values."""
+        return grid.evaluate(self.times, self.continues, self.lengths,
+                             self.counter_breaks, self.frame_breaks, faults)
 
 
 # ── Run folder ───────────────────────────────────────────────────────────────

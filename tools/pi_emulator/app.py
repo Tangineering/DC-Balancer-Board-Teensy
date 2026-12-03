@@ -7,7 +7,7 @@
   PiEmulator.exe self-test             offline self-test (no board needed)
   PiEmulator.exe correlate --card E:\\  run folders <-> RLnnnn.BLG
   PiEmulator.exe plan list             the bench test plans (WQ-079)
-  PiEmulator.exe plan run ID [--steps 1,3-5] [--yes]
+  PiEmulator.exe plan run ID [--steps 1,3-5] [--yes] [--unlatch yes|no]
   PiEmulator.exe plan resume [FOLDER]  continue a plan that did not finish
   PiEmulator.exe plan-collect --card E:\\ [--plan FOLDER]
 
@@ -243,12 +243,15 @@ def do_run(args, stream, link, console, out=print, banner=None, session_cls=RunS
     pr = res["packet_rate"]
     out("Run ended: %s" % res["end_reason"])
     if pr.get("spacings"):
-        out("Packet rate (FF 7.3.3): %s - mean %.3f ms, p50 %.3f, p99 %.3f, p99.9 %.3f, "
+        from . import grid
+        out("Packet rate (WQ-082 send grid): %s" % grid.detail(pr))
+        out("  spacing (report only, FF 7.3.3): mean %.3f ms, p50 %.3f, p99 %.3f, p99.9 %.3f, "
             "min %.3f, max %.3f; %d of %d spacings (%.2f %%) outside 20 +/- 0.2 ms; "
             "counter breaks %d; lengths %s"
-            % (pr["verdict"], pr["mean_ms"], pr["p50_ms"], pr["p99_ms"], pr["p999_ms"],
+            % (pr["mean_ms"], pr["p50_ms"], pr["p99_ms"], pr["p999_ms"],
                pr["min_ms"], pr["max_ms"], pr["outside_20pm0p2"], pr["spacings"],
                100.0 * pr["outside_fraction"], pr["counter_breaks"], pr["lengths"]))
+        out("  Teensy side: %s." % grid.TEENSY_CHECK)
     out("33-byte frame before the Run request: %s" % res["valid_33_byte_before_run_request"])
     rl = res["run_log"]
     if rl.get("blg_name"):
@@ -613,6 +616,9 @@ def build_parser():
     pr.add_argument("plan_id")
     pr.add_argument("--steps", default=None, help="step numbers, e.g. 1,3-5 (default: all)")
     pr.add_argument("--yes", action="store_true", help="start without the S key")
+    pr.add_argument("--unlatch", choices=("yes", "no"), default=None,
+                    help="WQ-082: whether the image has WQ-073 Look-Ahead Fallback Unlatch "
+                         "(default: ask; with --yes and no answer: unknown, warn)")
     pr.add_argument("--plans-file", default=None, help=argparse.SUPPRESS)
     pz = psub.add_parser("resume", parents=[common])
     pz.add_argument("plan_dir", nargs="?", default=None,

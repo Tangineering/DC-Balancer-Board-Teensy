@@ -313,3 +313,62 @@ NOTE: The run folders of a plan are inside the plan folder, where `correlate` do
 runs of a plan.
 
 NOTE: `--force` overrides only the build check. Each step still does the pre-run check and the Idle check.
+
+## 9 Bench plan validity (WQ-082)
+
+This section adds to sections 3, 4 and 8. Where it differs from them, this section applies.
+
+### 9.1 The look-ahead latch and the plan order
+
+A 33-byte step sets the board's look-ahead latch. On an image without WQ-073 Look-Ahead Fallback Unlatch the latch
+stays set in Idle until a reboot, so a later 22-byte step runs FFL-18 under the hold rule and not the fw v38 law.
+`FW_VERSION` and the `[BUILD]` line read 39 with and without WQ-073, so the emulator cannot tell the images apart. The
+rule that the emulator uses is the operator's answer.
+
+| Plan | Order | Use it |
+|---|---|---|
+| `fw39-bench` | 1-2 Idle rates, 3 `ripple-fb`, 4 `step-22`, 5-7 the live steps, 8 `exact-tick-log`, 9 `exact-tick-nolog`, 10 `ripple-ff`, 11 `ftp75-ff`, 12 `ftp75-drop10`, 13 `la-fallback` | on any fw v39 image |
+| `fw39-bench-wq073` | the WQ-079 order of section 8.1 (33-byte steps first) | only on an image with WQ-073 |
+| `fw39-ffoff` | unchanged | the FF-off build (no latch) |
+
+The steps `ripple-fb`, `step-22`, `live-simple-ftp75`, `live-sweep` and `live-sdp-ftp75` carry `"needs_latch_clear":
+true` in `data\test_plans.json`. The step list shows "needs the look-ahead latch clear (fw v38 law)" for them. A plan
+whose selected order puts such a step after a 33-byte step shows a NOTE under its step list.
+
+1. Start the plan (section 8.3).
+2. When a selected step needs the latch clear, the emulator asks whether the image includes WQ-073. Push Y, N or U.
+3. When you push N or U and a step needs the latch clear after a 33-byte step, read the WARNING. Then push C to
+   continue or A to stop before the plan folder is made.
+4. Unless the image has WQ-073, power-cycle the Teensy before the plan if a 33-byte run has happened since boot.
+
+NOTE: The command line takes the answer as `--unlatch yes` or `--unlatch no`, for example
+`PiEmulator.exe plan run fw39-bench-wq073 --unlatch yes`. With `--yes` and no `--unlatch` the answer is "unknown": the
+warning prints and the plan starts. `plan.json` records the answer, the steps that need the latch clear and the
+conflicts in `latch_check`; `summary.txt` repeats them.
+
+NOTE: The Run log shows the drive law that each step ran. On every step that is meant for the fw v38 law, the `ff_bits`
+column of `tools\pi_emulator_analysis\scout_plan.py` must not show bit0.
+
+### 9.2 The packet-rate verdict
+
+The end lines and `summary.txt` show the packet-rate verdict of the send grid (`grid.py`, D-152 Send Grid Verdict):
+
+| Verdict | When |
+|---|---|
+| FAIL | a counter, frame-index or length break; lost slots more than 0.1 % of the slots; or one gap more than 250 ms |
+| WARN | any stall (a gap more than 30 ms); the grid deviation p99 more than 0.5 ms; more than 0.5 % of the frames more than 2 ms off the grid; or a gap more than 100 ms |
+| PASS | none of the above |
+| N/A | a step with look-ahead fault hooks (`drop_every`, `late_every`, the 22-byte fall-back) |
+
+The grid restarts after each gap of more than 30 ms. Its anchor is the median of the send-time offsets in that part
+of the run. A stall loses round(gap / 20 ms) - 1 slots. A gap across a counter break is a designed drop, not a stall.
+
+NOTE: The spacing mean, p50, p99 and p99.9 and the count outside 20 +/- 0.2 ms (FF 7.3.3 step 6) are still in the end
+lines, `sidecar.json` and `plan.json`, as report-only values.
+
+NOTE: The emulator does not score the Teensy side. The D-623 phase error, the ticks at the hold and the drive law
+(`ff_bits`) come from the Run log; the `pi-emulator-plan-analysis` skill scores them after the plan. `summary.txt`
+says so for each step.
+
+NOTE: To score run folders again, for example an older plan, run `python -m pi_emulator.grid <plan or run folder>`
+from the `tools` folder.

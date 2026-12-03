@@ -85,6 +85,8 @@ $pyinstallerArgs = @(
     "--hidden-import", "pi_emulator.rosbag_mcap",
     # WQ-079 Bench Test Plans
     "--hidden-import", "pi_emulator.plan",
+    # WQ-082 Bench Plan Validity: the send-grid verdict
+    "--hidden-import", "pi_emulator.grid",
     "--hidden-import", "pathlib",
     "--hidden-import", "importlib.util",
     "--add-data", ((Join-Path $PkgDir "data\hil_profiles.json") + ";pi_emulator\data"),
