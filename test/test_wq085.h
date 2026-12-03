@@ -218,7 +218,8 @@ static void test_wq085_counters_and_dump() {
     check(ag105PollMaxUs == 51000u && ag105PollSlowCount == 1 && ag105WireFailCount == 1,
           "an unpowered poll: diagnostics unchanged");
 
-    // 'S' dump: one line, last before the closing rule.
+    // 'S' dump: one line before the closing rule, followed only by the WQ-086 encLossGuard line
+    // (merge of round-20261203-1; both blocks sit at the end of the dump).
     ag105WireFailCount = 7;
     Serial.tx_clear();
     printTestStatus();
@@ -228,6 +229,7 @@ static void test_wq085_counters_and_dump() {
     check(at != std::string::npos, "'S' dump: prints 'wireFail=7 pollMax=51000us slow(>=5000us)=1'");
     size_t rule = tx.rfind("=======================");
     check(at != std::string::npos && rule != std::string::npos && at < rule &&
-              tx.find('\n', at) + 1 == rule,
-          "'S' dump: the Ag105 I2C line is the last line before the closing rule");
+              tx.compare(tx.find('\n', at) + 1, 20, "encLossGuard:       ") == 0 &&
+              tx.find('\n', tx.find('\n', at) + 1) + 1 == rule,
+          "'S' dump: the Ag105 I2C line is followed only by the encLossGuard line, then the closing rule");
 }
