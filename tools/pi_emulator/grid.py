@@ -11,24 +11,33 @@ judges the stream on the send grid instead.
 The rule (defaults proposed from the fw39-bench data of 2026-12-01 and
 2026-12-02; the owner confirms them, D-152):
 
-  grid      PiCommander's deadline grid advances one 20 ms period per frame
-            and re-anchors only after a send more than one period late.  The
-            frames are cut into SEGMENTS at every gap over STALL_GAP_S; each
+  grid      PiCommander.tick() (tools/pi_command.py, the WQ-061 / WQ-066
+            deadline grid) advances next_tx by one 20 ms period per frame and
+            re-anchors (next_tx = t + period) only when the advanced next_tx
+            is still <= t, i.e. when a frame is sent one whole period or more
+            after its deadline.  reanchors() replays that rule on the send
+            times.  A send 10-20 ms late (a 30-40 ms gap) does not re-anchor:
+            the next frame catches up on the old grid and no slot is lost.
+            The frames are cut into SEGMENTS at each re-anchor; each
             segment's grid anchor is the median of (t_k - k * 20 ms) over the
             segment, which is the sender's own grid for a deadline-locked
             sender and is not moved by one late first frame.
   stall     a gap over STALL_GAP_S (30 ms) whose next frame continues the
-            counter; it loses round(gap / 20 ms) - 1 slots.  A gap across a
-            counter break is a designed drop (look-ahead fault hooks), not a
-            stall.
+            counter.  Only a re-anchor loses slots: round(lateness / 20 ms),
+            the whole periods between the frame's deadline and its send.  A
+            gap across a counter break is a designed drop (look-ahead fault
+            hooks), not a stall, and loses no slot here.
   FAIL      any counter break, frame-index break or second frame length; or
-            lost slots over LOST_MAX_FRACTION (0.1 %) of the slots (frames
-            sent + lost slots); or a single gap over GAP_FAIL_S (250 ms, the
-            S-26 frozen-field age at which the Pi bridge sends SAFE).
-  WARN      otherwise, any stall; or the grid deviation p99 over GRID_P99_MAX_S
-            (0.5 ms); or more than OFF_GRID_MAX_FRACTION (0.5 %) of the frames
-            more than OFF_GRID_S (2 ms) off the grid; or a gap over GAP_WARN_S
-            (100 ms).
+            lost slots over max(LOST_MAX_FRACTION (0.1 %) of the slots (frames
+            sent + lost slots), LOST_FLOOR_SLOTS (3)); or a single gap over
+            GAP_FAIL_S (250 ms: half of the Teensy's Pi watchdog
+            PI_TIMEOUT_MS = 500 ms, teensy_controller.ino:5500, which faults
+            the board in States 2/3).
+  WARN      otherwise, any stall; or any lost slot over 0.1 % of the slots
+            but not over the floor; or the grid deviation p99 over
+            GRID_P99_MAX_S (0.5 ms); or more than OFF_GRID_MAX_FRACTION
+            (0.5 %) of the frames more than OFF_GRID_S (2 ms) off the grid; or
+            a gap over GAP_WARN_S (100 ms).
   PASS      otherwise.
   N/A       a step with look-ahead fault hooks (drop / late / 22-byte
             fall-back): the faults break the counter, the length and the grid
@@ -51,6 +60,8 @@ import sys
 FRAME_S = 0.020
 STALL_GAP_S = 0.030
 LOST_MAX_FRACTION = 0.001
+REANCHOR_TOL_S = 0.0002         # clock sample vs logged send time
+LOST_FLOOR_SLOTS = 3             # FAIL needs more than this many lost slots too
 GRID_P99_MAX_S = 0.0005
 OFF_GRID_S = 0.002
 OFF_GRID_MAX_FRACTION = 0.005
@@ -58,10 +69,10 @@ GAP_WARN_S = 0.100
 GAP_FAIL_S = 0.250
 RATE_TOL_S = 0.0002              # FF 7.3.3 step 6, report-only since WQ-082
 NA_FAULTS = "N/A (look-ahead faults change the spacing on purpose)"
-RULE = ("WQ-082 send-grid rule: FAIL on a counter/length/frame break, lost slots > 0.1 %% or a "
-        "gap > %g ms; WARN on any stall (gap > %g ms), grid p99 > %g ms, > %g %% of frames "
-        "> %g ms off grid, or a gap > %g ms"
-        % (GAP_FAIL_S * 1e3, STALL_GAP_S * 1e3, GRID_P99_MAX_S * 1e3,
+RULE = ("WQ-082 send-grid rule: FAIL on a counter/length/frame break, lost slots > max(0.1 %%, "
+        "%d) or a gap > %g ms; WARN on any stall (gap > %g ms), grid p99 > %g ms, > %g %% of "
+        "frames > %g ms off grid, or a gap > %g ms"
+        % (LOST_FLOOR_SLOTS, GAP_FAIL_S * 1e3, STALL_GAP_S * 1e3, GRID_P99_MAX_S * 1e3,
            OFF_GRID_MAX_FRACTION * 100.0, OFF_GRID_S * 1e3, GAP_WARN_S * 1e3))
 TEENSY_CHECK = ("post-hoc: the D-623 phase error and the ticks at the hold (33-byte steps) "
                 "and the drive law (ff_bits) come from the Run log and are scored by the "
@@ -76,6 +87,32 @@ def _median(xs):
 
 def _pct(sorted_xs, q):
     return sorted_xs[min(len(sorted_xs) - 1, int(round(q * (len(sorted_xs) - 1))))]
+
+
+def reanchors(times, continues):
+    """{index: lost slots} of the frames at which PiCommander.tick() re-anchors
+    its deadline grid (tools/pi_command.py: `next_tx += period; if next_tx <= t:
+    next_tx = t + period`), replayed on the send times.  The first frame
+    anchors the grid.  A frame after a counter or frame-index break (a
+    designed drop: the commander ticked for the dropped frame without
+    sending it) resynchronises the replay (next deadline = its send + one
+    period); it counts as no re-anchor and loses no slot here.
+    REANCHOR_TOL_S absorbs the few microseconds between the commander's
+    clock sample and the logged send time, so a send exactly one period
+    late is decided the sender's way (it re-anchors)."""
+    out = {}
+    nxt = times[0] + FRAME_S
+    for i in range(1, len(times)):
+        t = times[i]
+        if not continues[i]:
+            nxt = t + FRAME_S
+            continue
+        due = nxt
+        nxt += FRAME_S
+        if nxt <= t + REANCHOR_TOL_S:
+            nxt = t + FRAME_S
+            out[i] = max(1, int(round((t - due) / FRAME_S)))
+    return out
 
 
 def evaluate(times, continues, lengths, counter_breaks=0, frame_breaks=0, faults=None):
@@ -93,20 +130,23 @@ def evaluate(times, continues, lengths, counter_breaks=0, frame_breaks=0, faults
     d = [b - a for a, b in zip(times, times[1:])]
     srt = sorted(d)
     outside = sum(1 for x in d if abs(x - FRAME_S) > RATE_TOL_S)
-    # segments and stalls
-    segs = [[0]]
+    # stalls, the sender's re-anchors (lost slots) and the grid segments
     stalls = []
     designed = 0
     for i, g in enumerate(d):
         if g > STALL_GAP_S:
-            segs.append([i + 1])
             if continues[i + 1]:
                 stalls.append((i + 1, g))
             else:
                 designed += 1
+    ra = reanchors(times, continues)
+    segs = [[0]]
+    for j in range(1, n):
+        if j in ra or not continues[j]:
+            segs.append([j])
         else:
-            segs[-1].append(i + 1)
-    lost = sum(max(0, int(round(g / FRAME_S)) - 1) for _i, g in stalls)
+            segs[-1].append(j)
+    lost = sum(ra.values())
     slots = n + lost
     dev = []
     for s in segs:
@@ -132,7 +172,7 @@ def evaluate(times, continues, lengths, counter_breaks=0, frame_breaks=0, faults
         "stall_max_ms": 1000.0 * max([g for _i, g in stalls] or [0.0]),
         "stall_gaps_ms": [round(1000.0 * g, 1) for _i, g in
                           sorted(stalls, key=lambda x: -x[1])[:10]],
-        "designed_gaps": designed,
+        "designed_gaps": designed, "reanchors": len(ra),
         "lost_slots": lost, "slots": slots, "lost_fraction": lost / float(slots),
         "grid_p50_ms": 1000.0 * _pct(dev, 0.50), "grid_p99_ms": 1000.0 * _pct(dev, 0.99),
         "grid_max_ms": 1000.0 * dev[-1],
@@ -147,8 +187,13 @@ def evaluate(times, continues, lengths, counter_breaks=0, frame_breaks=0, faults
     if len(lengths) > 1:
         fail.append("frame lengths %s" % sorted(lengths))
     if out["lost_fraction"] > LOST_MAX_FRACTION:
-        fail.append("lost slots %.3f %% > %.1f %%" % (100.0 * out["lost_fraction"],
-                                                       100.0 * LOST_MAX_FRACTION))
+        why = "lost slots %.3f %% > %.1f %%" % (100.0 * out["lost_fraction"],
+                                                100.0 * LOST_MAX_FRACTION)
+        if lost > LOST_FLOOR_SLOTS:
+            fail.append(why)
+        else:
+            warn.append("%s (%d slots, not over the %d-slot floor)"
+                        % (why, lost, LOST_FLOOR_SLOTS))
     if out["max_ms"] > 1000.0 * GAP_FAIL_S:
         fail.append("gap %.1f ms > %g ms" % (out["max_ms"], 1000.0 * GAP_FAIL_S))
     if stalls:

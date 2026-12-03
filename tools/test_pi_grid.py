@@ -96,11 +96,13 @@ def test_fw39_bench_20261201_reproduces_the_item_classification():
     assert s["07"]["stalls"] == 1 and abs(s["07"]["stall_max_ms"] - 84.3) < 0.1
     assert s["11b"]["stalls"] == 7 and abs(s["11b"]["max_ms"] - 102.8) < 0.1
     assert s["11b"]["lost_fraction"] <= G.LOST_MAX_FRACTION
-    assert s["12"]["stalls"] == 4 and s["12"]["lost_slots"] == 6
+    assert s["12"]["stalls"] == 4 and s["12"]["lost_slots"] == 4
     assert s["12"]["lost_fraction"] <= G.LOST_MAX_FRACTION
-    assert s["13"]["stalls"] == 20 and s["13"]["lost_slots"] == 45
+    # review M1: only the sender's re-anchors lose slots (45 -> 40 on 13)
+    assert s["13"]["stalls"] == 20 and s["13"]["lost_slots"] == 40
+    assert s["13"]["reanchors"] < s["13"]["stalls"]
     assert abs(s["13"]["stall_max_ms"] - 219.8) < 0.1
-    assert s["13"]["fail_reasons"] == ["lost slots 0.260 % > 0.1 %"], s["13"]["fail_reasons"]
+    assert s["13"]["fail_reasons"] == ["lost slots 0.232 % > 0.1 %"], s["13"]["fail_reasons"]
     for k in ("01", "02", "03", "04", "05", "06", "09", "11a"):
         assert s[k]["grid_p99_ms"] < 0.2 and s[k]["stalls"] == 0, (k, s[k])
     for k in got:
@@ -118,14 +120,19 @@ def test_fw39_bench_20261202_classification_is_pinned():
     got = dict((k, _short(v["verdict"])) for k, v in s.items())
     want = {"01": "PASS", "02": "FAIL", "03": "PASS", "04": "PASS", "05": "PASS", "06": "PASS",
             "07": "FAIL", "08": "N/A", "09": "PASS", "10": "N/A",
-            "11a": "PASS", "11b": "FAIL", "11c": "FAIL", "11d": "FAIL", "11e": "FAIL",
-            "11f": "PASS", "11g": "PASS", "11h": "FAIL", "11i": "WARN",
+            "11a": "PASS", "11b": "FAIL", "11c": "WARN", "11d": "FAIL", "11e": "WARN",
+            "11f": "PASS", "11g": "PASS", "11h": "WARN", "11i": "WARN",
             "12": "WARN", "13": "WARN"}
     assert got == want, got
     # the 375 ms Idle stall before Run entry on 07 is over the hard gap cap
     assert abs(s["07"]["max_ms"] - 375.4) < 0.1
     assert any("gap 375.4 ms" in r for r in s["07"]["fail_reasons"])
     assert s["13"]["stalls"] == 1 and abs(s["13"]["max_ms"] - 93.9) < 0.1
+    # review M1: 11i's three 30-40 ms gaps caught up on the old grid
+    assert s["11i"]["stalls"] == 3 and s["11i"]["lost_slots"] == 0
+    # review M2: one to three lost slots on a 9.6 s attempt WARN, more FAIL
+    assert s["11c"]["lost_slots"] == 1 and s["11e"]["lost_slots"] == 3
+    assert s["11d"]["lost_slots"] == 6 and s["11d"]["verdict"] == "FAIL"
 
 
 # ── synthetic streams ───────────────────────────────────────────────────────
@@ -169,6 +176,36 @@ def test_one_stall_warns_and_counts_its_lost_slots():
     assert s["verdict"] == "WARN" and s["stalls"] == 1 and s["lost_slots"] == 3, s
     assert s["segments"] == 2 and s["grid_p99_ms"] < 1e-6
     assert s["warn_reasons"] == ["1 stall(s), max 84.3 ms"], s["warn_reasons"]
+
+
+def test_a_30_to_40_ms_gap_catches_up_and_loses_no_slot():
+    """Review M1: PiCommander re-anchors only one whole period late; a frame
+    15 ms late (a 35 ms gap) is followed by a catch-up frame 5 ms later."""
+    t = [100.0 + 0.020 * i for i in range(2000)]
+    t[1000] += 0.015
+    s = G.evaluate(t, [True] * 2000, {22})
+    d = [round(1000 * (b - a), 3) for a, b in zip(t[999:1002], t[1000:1003])]
+    assert d == [35.0, 5.0, 20.0], d
+    assert s["stalls"] == 1 and s["lost_slots"] == 0 and s["reanchors"] == 0, s
+    assert s["segments"] == 1 and s["off_grid_2ms"] == 1
+    assert s["verdict"] == "WARN" and s["warn_reasons"] == ["1 stall(s), max 35.0 ms"]
+    # one whole period late: the sender re-anchors and one slot is lost
+    t = [100.0 + 0.020 * i for i in range(2000)]
+    for i in range(1000, 2000):
+        t[i] += 0.020
+    s = G.evaluate(t, [True] * 2000, {22})
+    assert s["reanchors"] == 1 and s["lost_slots"] == 1 and s["segments"] == 2, s
+
+
+def test_the_lost_slot_floor_keeps_a_short_run_at_warn():
+    """Review M2: FAIL needs more than max(0.1 % of the slots, 3) lost slots."""
+    s = _eval(480, gaps={240: 0.020})                     # 1 of 481
+    assert s["lost_slots"] == 1 and s["verdict"] == "WARN", s
+    assert "not over the 3-slot floor" in s["warn_reasons"][0]
+    s = _eval(480, gaps={240: 0.060})                     # 3 of 483
+    assert s["lost_slots"] == 3 and s["verdict"] == "WARN" and not s["fail_reasons"]
+    s = _eval(480, gaps={240: 0.080})                     # 4 of 484
+    assert s["lost_slots"] == 4 and s["verdict"] == "FAIL", s
 
 
 def test_lost_slots_over_one_per_mille_fail():
@@ -222,14 +259,14 @@ def test_the_median_anchor_is_not_moved_by_a_late_first_frame():
 
 def test_packet_stats_summary_is_the_grid_rule():
     st = PacketStats()
-    t, cont, _l = _stream(1200, gaps={600: 0.050})
+    t, cont, _l = _stream(1200, gaps={600: 0.100})
     for i, p in enumerate(t):
         st.add(p, {"len": 22, "counter": (i + 1) & 0xFFFF, "frame": None})
     s = st.summary(None)
     assert s == G.evaluate(t, [True] * 1200, {22}, 0, 0, None)
-    assert s["verdict"] == "FAIL" and s["lost_slots"] == 2           # 2 of 1202 = 0.17 %
+    assert s["verdict"] == "FAIL" and s["lost_slots"] == 5           # 5 of 1205 = 0.41 %
     line = G.detail(s)
-    assert line.startswith("FAIL - 1200 frames, 1 stall(s) (max 70.0 ms), lost 2 slots")
+    assert line.startswith("FAIL - 1200 frames, 1 stall(s) (max 120.0 ms), lost 5 slots")
     assert all(ord(c) < 128 for c in line)
     assert G.evaluate([1.0], [True], {22})["verdict"] == "NO DATA"
 

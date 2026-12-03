@@ -116,16 +116,16 @@ def test_shipped_plans_load_with_their_steps():
     by = dict((p.id, p) for p in plans)
     assert sorted(by) == ["fw39-bench", "fw39-bench-wq073", "fw39-ffoff"]
     b, w, f = by["fw39-bench"], by["fw39-bench-wq073"], by["fw39-ffoff"]
-    assert len(b.steps) == 13 and len(w.steps) == 13 and len(f.steps) == 3
+    assert len(b.steps) == 14 and len(w.steps) == 14 and len(f.steps) == 3
     # WQ-082: the latch-safe order runs every fw v38-law step before the
     # first 33-byte step; fw39-bench-wq073 keeps the WQ-079 order
     assert [s.id for s in b.steps] == [
-        "idle-rates-nolog", "idle-rates-log", "ripple-fb", "step-22",
+        "idle-rates-nolog", "idle-rates-log", "vesc-warmup", "ripple-fb", "step-22",
         "live-simple-ftp75", "live-sweep", "live-sdp-ftp75",
         "exact-tick-log", "exact-tick-nolog", "ripple-ff", "ftp75-ff", "ftp75-drop10",
         "la-fallback"]
     assert [s.id for s in w.steps] == [
-        "idle-rates-nolog", "idle-rates-log", "exact-tick-log", "exact-tick-nolog",
+        "idle-rates-nolog", "idle-rates-log", "vesc-warmup", "exact-tick-log", "exact-tick-nolog",
         "ripple-ff", "ripple-fb", "ftp75-ff", "ftp75-drop10", "step-22", "la-fallback",
         "live-simple-ftp75", "live-sweep", "live-sdp-ftp75"]
     assert sorted(s.id for s in b.steps) == sorted(s.id for s in w.steps)
@@ -136,7 +136,14 @@ def test_shipped_plans_load_with_their_steps():
     assert w.required_build == b.required_build
     assert f.required_build == {"fw": 1039, "use_drive_feedforward": 0}
     assert [s.kind for s in b.steps[:2]] == ["idle-rates"] * 2
-    need = ["ripple-fb", "step-22", "live-simple-ftp75", "live-sweep", "live-sdp-ftp75"]
+    need = ["vesc-warmup", "ripple-fb", "step-22", "live-simple-ftp75", "live-sweep",
+            "live-sdp-ftp75"]
+    # review M3: the first Run of a boot is the unscored 22-byte VESC warm-up
+    for p in (b, w):
+        first_run = [s for s in p.steps if s.kind != "idle-rates"][0]
+        assert first_run.id == "vesc-warmup" and first_run.number == 3
+        assert not first_run.sets_latch and first_run.raw["run_log"] is False
+        assert "unscored" in first_run.purpose and "VESC" in first_run.purpose
     assert [s.id for s in b.steps if s.needs_latch_clear] == need
     assert [s.id for s in b.steps if s.sets_latch] == [
         "exact-tick-log", "exact-tick-nolog", "ripple-ff", "ftp75-ff", "ftp75-drop10",
@@ -162,10 +169,10 @@ def test_plan_list_command_prints_both_plans_with_durations():
     text = buf.getvalue()
     assert rc == 0
     assert "fw39-bench" in text and "fw39-ffoff" in text and "fw39-bench-wq073" in text
-    assert "13 of 13 steps, about" in text and "3 of 3 steps, about" in text
+    assert "14 of 14 steps, about" in text and "3 of 3 steps, about" in text
     # WQ-082: only the original order carries the latch note
     assert text.count("NOTE: on an image without WQ-073") == 1
-    assert "step(s) 6, 9, 11, 12, 13 run after the 33-byte step 3" in text
+    assert "step(s) 7, 10, 12, 13, 14 run after the 33-byte step 4" in text
 
 
 def _bad(tmp, mutate):
@@ -186,9 +193,9 @@ def test_malformed_plan_file_fails_at_load_naming_plan_and_step():
     tmp = _tmp()
     try:
         def unknown_profile(d):
-            d["plans"][1]["steps"][2]["profile"] = "hil:no-such-leg"
+            d["plans"][1]["steps"][3]["profile"] = "hil:no-such-leg"
         msg = _bad(tmp, unknown_profile)
-        assert "plan 'fw39-bench-wq073' step 3 'exact-tick-log'" in msg
+        assert "plan 'fw39-bench-wq073' step 4 'exact-tick-log'" in msg
         assert "unknown profile" in msg
 
         def unknown_cycle(d):
@@ -197,19 +204,19 @@ def test_malformed_plan_file_fails_at_load_naming_plan_and_step():
         assert "plan 'fw39-ffoff' step 2 'ftp75-ffoff'" in msg
 
         def unknown_live_cycle(d):
-            d["plans"][0]["steps"][4]["cycle"] = "NoSuchCycle"
+            d["plans"][0]["steps"][5]["cycle"] = "NoSuchCycle"
         msg = _bad(tmp, unknown_live_cycle)
-        assert "step 5 'live-simple-ftp75'" in msg and "unknown drive cycle" in msg
+        assert "step 6 'live-simple-ftp75'" in msg and "unknown drive cycle" in msg
 
         def typo_key(d):
-            d["plans"][0]["steps"][9]["rate_evry"] = 5
+            d["plans"][0]["steps"][10]["rate_evry"] = 5
         msg = _bad(tmp, typo_key)
-        assert "step 10 'ripple-ff'" in msg and "rate_evry" in msg
+        assert "step 11 'ripple-ff'" in msg and "rate_evry" in msg
 
         def faults_without_lookahead(d):
-            d["plans"][0]["steps"][11]["lookahead"] = "off"
+            d["plans"][0]["steps"][12]["lookahead"] = "off"
         msg = _bad(tmp, faults_without_lookahead)
-        assert "step 12 'ftp75-drop10'" in msg and "look-ahead" in msg
+        assert "step 13 'ftp75-drop10'" in msg and "look-ahead" in msg
 
         def no_purpose(d):
             del d["plans"][0]["steps"][0]["purpose"]
@@ -221,14 +228,14 @@ def test_malformed_plan_file_fails_at_load_naming_plan_and_step():
 
         # WQ-082: needs_latch_clear is a boolean, and never on a 33-byte step
         def latch_not_bool(d):
-            d["plans"][0]["steps"][2]["needs_latch_clear"] = "yes"
+            d["plans"][0]["steps"][3]["needs_latch_clear"] = "yes"
         msg = _bad(tmp, latch_not_bool)
-        assert "step 3 'ripple-fb'" in msg and "needs_latch_clear" in msg
+        assert "step 4 'ripple-fb'" in msg and "needs_latch_clear" in msg
 
         def latch_on_33(d):
-            d["plans"][0]["steps"][9]["needs_latch_clear"] = True
+            d["plans"][0]["steps"][10]["needs_latch_clear"] = True
         msg = _bad(tmp, latch_on_33)
-        assert "step 10 'ripple-ff'" in msg and "sets the latch itself" in msg
+        assert "step 11 'ripple-ff'" in msg and "sets the latch itself" in msg
 
         def latch_on_idle(d):
             d["plans"][0]["steps"][0]["needs_latch_clear"] = True
@@ -693,34 +700,35 @@ def test_wq082_latch_conflicts_and_warning_lines():
     assert PL.latch_conflicts(b) == [] and PL.latch_conflicts(f) == []
     conf = PL.latch_conflicts(w)
     assert [(s.number, s.id, x.number) for s, x in conf] == [
-        (6, "ripple-fb", 3), (9, "step-22", 3), (11, "live-simple-ftp75", 3),
-        (12, "live-sweep", 3), (13, "live-sdp-ftp75", 3)]
+        (7, "ripple-fb", 4), (10, "step-22", 4), (12, "live-simple-ftp75", 4),
+        (13, "live-sweep", 4), (14, "live-sdp-ftp75", 4)]
     # a selection without the 33-byte steps has no conflict
-    assert PL.latch_conflicts(w, [1, 2, 6, 9]) == []
-    assert [s.number for s, _x in PL.latch_conflicts(w, [5, 9])] == [9]
+    assert PL.latch_conflicts(w, [1, 2, 3, 7, 10]) == []
+    assert [s.number for s, _x in PL.latch_conflicts(w, [6, 10])] == [10]
     # the image has the unlatch: no warning at all
     assert PL.latch_warning(w, None, True) == []
     for ans, word in ((False, "the image has no WQ-073 unlatch"),
                       (None, "WQ-073 is not confirmed")):
         lines = PL.latch_warning(w, None, ans)
         assert lines[0].startswith("WARNING: look-ahead latch (%s)" % word), lines
-        assert "  step 6 ripple-fb" in lines and "  step 13 live-sdp-ftp75" in lines
+        assert "  step 7 ripple-fb" in lines and "  step 14 live-sdp-ftp75" in lines
+        assert "  step 3 vesc-warmup" not in lines        # before the first 33-byte step
         assert lines[-1] == "Rule used: %s." % PL.UNLATCH_RULE
         assert "cannot tell them apart" in lines[-1] and "operator's answer" in lines[-1]
         assert all(ord(c) < 128 for ln in lines for c in ln)
     # the latch-safe order: no WARNING, only the power-cycle note
     lines = PL.latch_warning(b, None, None)
     assert not any(ln.startswith("WARNING") for ln in lines)
-    assert lines[0].startswith("NOTE: steps 3, 4, 5, 6, 7 need the look-ahead latch clear")
+    assert lines[0].startswith("NOTE: steps 3, 4, 5, 6, 7, 8 need the look-ahead latch clear")
     assert PL.latch_warning(f, None, None) == []             # FF compiled out
-    assert PL.latch_warning(b, [1, 2, 8], None) == []        # nothing needs it clear
+    assert PL.latch_warning(b, [1, 2, 9], None) == []        # nothing needs it clear
     # a resume: the done 33-byte step 3 still set the latch; only pending steps are listed
-    lines = PL.latch_warning(w, list(range(1, 14)), None, pending=[9, 10, 11])
-    assert lines[0].endswith("run after the 33-byte step 3 exact-tick-log, so they would run "
+    lines = PL.latch_warning(w, list(range(1, 15)), None, pending=[10, 11, 12])
+    assert lines[0].endswith("run after the 33-byte step 4 exact-tick-log, so they would run "
                              "FFL-18 under the hold rule:"), lines[0]
-    assert [ln for ln in lines if ln.startswith("  step ")] == ["  step 9 step-22",
-                                                               "  step 11 live-simple-ftp75"]
-    assert PL.latch_warning(w, list(range(1, 14)), None, pending=[10]) == []
+    assert [ln for ln in lines if ln.startswith("  step ")] == ["  step 10 step-22",
+                                                               "  step 12 live-simple-ftp75"]
+    assert PL.latch_warning(w, list(range(1, 15)), None, pending=[11]) == []
 
 
 def _latch_def():

@@ -1090,7 +1090,7 @@ def plan_menu(args, link, console):
         out("")
         out("Test plans:")
         for i, p in enumerate(plans, 1):
-            out("  %d  %-12s %2d steps, about %-12s %s" % (i, p.id, len(p.steps),
+            out("  %d  %-17s %2d steps, about %-12s %s" % (i, p.id, len(p.steps),
                                                          fmt_dur(p.est_s()), p.title))
         d, rec = newest_incomplete(runs_dir)
         if d is not None:

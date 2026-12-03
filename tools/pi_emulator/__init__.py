@@ -19,4 +19,4 @@ Operator procedure: docs/LAPTOP_PI_EMULATOR.md.  Stdlib only; Python 3.8+
 (the SDP node also needs numpy and scipy).
 """
 
-__version__ = "1.2.1"
+__version__ = "1.3.0"

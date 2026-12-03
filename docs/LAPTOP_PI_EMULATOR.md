@@ -215,6 +215,8 @@ S-02 and V_batt stops, the share clamp and `charge_goal` 0. The plans are in `da
 
 ### 8.1 The plans
 
+The table below is the WQ-079 order, now the plan `fw39-bench-wq073`; it does not show step 3 `vesc-warmup`, so its
+steps 3 to 13 are steps 4 to 14 of that plan. For `fw39-bench` and the current step numbers, see section 9.1.
 `fw39-bench` needs the `[BUILD]` line `fw=39`, `USE_DRIVE_FEEDFORWARD=1` and `BENCH_TEST=1`. It has 13 steps and
 takes about 34 min with the 20 s rest gaps.
 
@@ -327,12 +329,16 @@ rule that the emulator uses is the operator's answer.
 
 | Plan | Order | Use it |
 |---|---|---|
-| `fw39-bench` | 1-2 Idle rates, 3 `ripple-fb`, 4 `step-22`, 5-7 the live steps, 8 `exact-tick-log`, 9 `exact-tick-nolog`, 10 `ripple-ff`, 11 `ftp75-ff`, 12 `ftp75-drop10`, 13 `la-fallback` | on any fw v39 image |
-| `fw39-bench-wq073` | the WQ-079 order of section 8.1 (33-byte steps first) | only on an image with WQ-073 |
+| `fw39-bench` | 1-2 Idle rates, 3 `vesc-warmup`, 4 `ripple-fb`, 5 `step-22`, 6-8 the live steps, 9 `exact-tick-log`, 10 `exact-tick-nolog`, 11 `ripple-ff`, 12 `ftp75-ff`, 13 `ftp75-drop10`, 14 `la-fallback` | on any fw v39 image |
+| `fw39-bench-wq073` | 1-2 Idle rates, 3 `vesc-warmup`, then steps 3 to 13 of the section 8.1 table as steps 4 to 14 (33-byte steps first) | only on an image with WQ-073 |
 | `fw39-ffoff` | unchanged | the FF-off build (no latch) |
 
-The steps `ripple-fb`, `step-22`, `live-simple-ftp75`, `live-sweep` and `live-sdp-ftp75` carry `"needs_latch_clear":
-true` in `data\test_plans.json`. The step list shows "needs the look-ahead latch clear (fw v38 law)" for them. A plan
+Step 3 `vesc-warmup` is not scored. It is a 16 s 22-byte cruise at 1.2 m/s (`hil:purge-dip`, look-ahead off, no Run
+log). The first Run of a boot closes MOT_PWR and powers the VESC, which holds about 5 s at +12 A with v 0 before
+motion; the warm-up takes that delay, so no scored step starts on it. Keep the Idle-rates steps 1 and 2 first.
+
+The steps `vesc-warmup`, `ripple-fb`, `step-22`, `live-simple-ftp75`, `live-sweep` and `live-sdp-ftp75` carry
+`"needs_latch_clear": true` in `data\test_plans.json`. The step list shows "needs the look-ahead latch clear (fw v38 law)" for them. A plan
 whose selected order puts such a step after a 33-byte step shows a NOTE under its step list.
 
 1. Start the plan (section 8.3).
@@ -355,13 +361,15 @@ The end lines and `summary.txt` show the packet-rate verdict of the send grid (`
 
 | Verdict | When |
 |---|---|
-| FAIL | a counter, frame-index or length break; lost slots more than 0.1 % of the slots; or one gap more than 250 ms |
-| WARN | any stall (a gap more than 30 ms); the grid deviation p99 more than 0.5 ms; more than 0.5 % of the frames more than 2 ms off the grid; or a gap more than 100 ms |
+| FAIL | a counter, frame-index or length break; more lost slots than 0.1 % of the slots and more than 3; or one gap more than 250 ms |
+| WARN | any stall (a gap more than 30 ms); 1 to 3 lost slots that are more than 0.1 % of the slots; the grid deviation p99 more than 0.5 ms; more than 0.5 % of the frames more than 2 ms off the grid; or a gap more than 100 ms |
 | PASS | none of the above |
 | N/A | a step with look-ahead fault hooks (`drop_every`, `late_every`, the 22-byte fall-back) |
 
-The grid restarts after each gap of more than 30 ms. Its anchor is the median of the send-time offsets in that part
-of the run. A stall loses round(gap / 20 ms) - 1 slots. A gap across a counter break is a designed drop, not a stall.
+The sender keeps its 20 ms grid and starts a new grid only when a frame goes out one whole period or more late. Only
+then are slots lost: one for each whole period of the delay. A frame 10 to 20 ms late (a gap of 30 to 40 ms) is a
+stall, but the next frame catches up on the old grid and no slot is lost. The anchor of each grid is the median of
+the send-time offsets. A gap across a counter break is a designed drop, not a stall.
 
 NOTE: The spacing mean, p50, p99 and p99.9 and the count outside 20 +/- 0.2 ms (FF 7.3.3 step 6) are still in the end
 lines, `sidecar.json` and `plan.json`, as report-only values.
@@ -370,5 +378,7 @@ NOTE: The emulator does not score the Teensy side. The D-623 phase error, the ti
 (`ff_bits`) come from the Run log; the `pi-emulator-plan-analysis` skill scores them after the plan. `summary.txt`
 says so for each step.
 
-NOTE: To score run folders again, for example an older plan, run `python -m pi_emulator.grid <plan or run folder>`
-from the `tools` folder.
+NOTE: To score run folders again, for example an older plan, use the command line. On the laptop, run it from the
+`fallback` folder of the release, for example `cd C:\PiEmulator\fallback` and then
+`py -3 -m pi_emulator.grid C:\PiEmulator\runs\plan_fw39-bench_<date>_<time>`. In a repository checkout, run
+`python -m pi_emulator.grid <plan or run folder>` from the `tools` folder.

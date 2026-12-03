@@ -10,6 +10,7 @@
    "steps": [
     {"id": "idle-rates-nolog", "kind": "idle-rates", "purpose": "WQ-049 Loop Period Measurement: Idle rates, logging off", "dwell_s": 30.0, "run_log": false},
     {"id": "idle-rates-log", "kind": "idle-rates", "purpose": "WQ-049 Loop Period Measurement: Idle rates, Run log armed in Idle", "dwell_s": 30.0, "run_log": true},
+    {"id": "vesc-warmup", "kind": "profile", "purpose": "unscored warm-up: the first Run of a boot closes MOT_PWR and powers the VESC, which holds about 5 s at +12 A with v 0 before motion; this 22-byte Run absorbs that VESC boot so no scored step starts on it", "profile": "hil:purge-dip", "lookahead": "off", "run_log": false, "needs_latch_clear": true},
     {"id": "ripple-fb", "kind": "profile", "purpose": "WQ-064: ripple and ramp, look-ahead off (fw v38 law on the same build, in-build A/B)", "profile": "hil:drive-ripple-meas-ff", "lookahead": "off", "run_log": true, "rate_every": 5.0, "needs_latch_clear": true},
     {"id": "step-22", "kind": "profile", "purpose": "WQ-064 step 29: 22-byte fall-back law, step 2.0 -> 1.2 m/s", "profile": "step:2p0-1p2", "run_log": true, "needs_latch_clear": true},
     {"id": "live-simple-ftp75", "kind": "live", "purpose": "WQ-077 Laptop Live EMS: simple EMS on FTP-75 smoothed, rosbag", "ems": "simple", "cycle": "FTP75_smoothed_50Hz_3.5mps", "record": true, "run_log": true, "needs_latch_clear": true},
@@ -31,6 +32,7 @@
    "steps": [
     {"id": "idle-rates-nolog", "kind": "idle-rates", "purpose": "WQ-049 Loop Period Measurement: Idle rates, logging off", "dwell_s": 30.0, "run_log": false},
     {"id": "idle-rates-log", "kind": "idle-rates", "purpose": "WQ-049 Loop Period Measurement: Idle rates, Run log armed in Idle", "dwell_s": 30.0, "run_log": true},
+    {"id": "vesc-warmup", "kind": "profile", "purpose": "unscored warm-up: the first Run of a boot closes MOT_PWR and powers the VESC, which holds about 5 s at +12 A with v 0 before motion; this 22-byte Run absorbs that VESC boot so no scored step starts on it", "profile": "hil:purge-dip", "lookahead": "off", "run_log": false, "needs_latch_clear": true},
     {"id": "exact-tick-log", "kind": "profile", "purpose": "WQ-076 shakedown (FFL-18 ff_bits bit0, FF 7.3.3 packet rate); WQ-049 Run rates, logging on", "profile": "hil:exact-tick", "lookahead": "on", "run_log": true, "rate_every": 5.0},
     {"id": "exact-tick-nolog", "kind": "profile", "purpose": "WQ-049 Loop Period Measurement: Run rates, logging off", "profile": "hil:exact-tick", "lookahead": "on", "run_log": false, "rate_every": 5.0},
     {"id": "ripple-ff", "kind": "profile", "purpose": "WQ-064 Feedforward Bench Verification: ripple and ramp, FFL-18", "profile": "hil:drive-ripple-meas-ff", "lookahead": "on", "run_log": true, "rate_every": 5.0},
