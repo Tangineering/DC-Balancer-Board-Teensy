@@ -112,6 +112,8 @@ static void reset_test_state() {
     // a record that fixture never asked for.
     encDirStorePending   = false;
     encDirCommitCount    = 0;
+    // WQ-086: the encoder loss guard's window, maximum and trip count, at their boot values.
+    encLossGuardReset();
 
     ag105_status_raw     = 0;
     ag105DataValid       = false;
@@ -31632,6 +31634,7 @@ static void test_wq59_second_cause_same_pass() {
 #include "test_wq078.h"   // WQ-078: the [BUILD] line in the Idle '?' reply and the 'S' dump
 #include "test_wq073.h"   // WQ-073: the 3-packet look-ahead fall-back unlatch and the a_ref hold
 #include "test_wq080.h"   // WQ-080: Run-log preallocation end, 64 MiB, failed preAllocate()
+#include "test_wq086.h"   // WQ-086: encoder loss guard (D-151)
 
 int main() {
     printf("teensy_controller.ino — unit tests\n");
@@ -32404,6 +32407,19 @@ int main() {
     test_wq080_short_run_log_unchanged();
     test_wq080_profile_log_32mib_and_fault_override();
     test_wq080_run_log_cap_in_idle_is_reported();
+    // WQ-086 Encoder Loss Guard (production and bench; HIL: compiled-out check).
+    test_wq086_constants();
+#if !HIL_SIM
+    test_wq086_runaway_latches();
+    test_wq086_boot_stall_never_trips();
+    test_wq086_normal_launch_never_trips();
+    test_wq086_manual_modes_never_trip();
+    test_wq086_window_edges();
+    test_wq086_inverted_encoder_flips_first();
+    test_wq086_status_dump();
+#else
+    test_wq086_hil_compiled_out();
+#endif
 
     printf("\n===================================\n");
     printf("Results: %d passed, %d failed\n", g_tests_passed, g_tests_failed);
