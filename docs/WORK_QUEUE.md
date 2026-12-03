@@ -30,7 +30,7 @@ How to use it:
 
 ```yaml
 next_id: WQ-087
-updated: 2026-12-02
+updated: 2026-12-03
 ```
 
 ## Index
@@ -46,12 +46,12 @@ updated: 2026-12-02
 | WQ-079 | Bench Test Plans | Run a whole bench test plan from the laptop emulator, one step after another | P1 | M | blocked:owner-machine | — | tooling |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
-| WQ-085 | Ag105 Poll Stall | Stop pollAg105() from stalling the loop 51 ms on an I2C timeout | P1 | M | queued | — | firmware |
-| WQ-086 | Encoder Loss Guard | Fault the drive when speed reads zero while the motor delivers power | P1 | M | queued | — | firmware |
+| WQ-085 | Ag105 Poll Stall | Stop pollAg105() from stalling the loop 51 ms on an I2C timeout | P1 | M | claimed:round-20261203-1 | — | firmware |
+| WQ-086 | Encoder Loss Guard | Fault the drive when speed reads zero while the motor delivers power | P1 | M | claimed:round-20261203-1 | — | firmware |
 | WQ-080 | Run Log Preallocation | Stop Run-log file growth from stalling the loop past the 32 MiB preallocation | P1 | M | blocked:owner-machine | — | firmware |
 | WQ-073 | Look-Ahead Fallback Unlatch | Clear the FFL-18 look-ahead latch after a sustained 22-byte fall-back | P1 | M | blocked:owner-machine | — | firmware |
-| WQ-081 | Emulator Node Clock | Give the live-EMS nodes a fine clock and record emulator process stalls | P1 | S | queued | — | tooling |
-| WQ-082 | Bench Plan Validity | Make bench plans run each step on the intended drive law and score timing correctly | P1 | M | queued | — | tooling |
+| WQ-081 | Emulator Node Clock | Give the live-EMS nodes a fine clock and record emulator process stalls | P1 | S | claimed:round-20261203-1 | — | tooling |
+| WQ-082 | Bench Plan Validity | Make bench plans run each step on the intended drive law and score timing correctly | P1 | M | claimed:round-20261203-1 | — | tooling |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
 | WQ-009 | Share Noise Bench Capture | Capture the 1 kHz share-noise BLG that settles the open noise questions | P2 | M | blocked:owner-machine | — | bench |
 | WQ-010 | Share Noise Firmware Actions | Implement the fw v37 noise-review firmware actions F1, F3, F4 and F7 | P2 | L | queued | WQ-009 | firmware |
@@ -1352,7 +1352,7 @@ mean (`tools/benchlog_analysis/scout_batch.py`, then the `pi-emulator-plan-analy
 
 ### WQ-085 Ag105 Poll Stall — Stop pollAg105() from stalling the loop 51 ms on an I2C timeout
 
-- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any (build, tests), owner-machine (bench check)
+- **Status:** claimed:round-20261203-1 · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any (build, tests), owner-machine (bench check)
 - **Added:** 2026-12-02 by orchestration session, from the fw39-bench plan analysis of 2026-12-02 (commit ab7875d) · **Updated:** 2026-12-02 by orchestration session (Ag105 was absent during the runs; mechanism reread as an open-bus Wire timeout; FR-07 engine named as the permanent fix in WQ-043)
 - **Depends on:** — · **Blocks:** —
 
@@ -1406,7 +1406,7 @@ WQ-055 telemetry tracking hides these stalls; only `loop_period_max_us` shows th
 
 ### WQ-086 Encoder Loss Guard — Fault the drive when speed reads zero while the motor delivers power
 
-- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any (build, tests), owner-machine (bench check)
+- **Status:** claimed:round-20261203-1 · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any (build, tests), owner-machine (bench check)
 - **Added:** 2026-12-02 by fw39-bench plan analysis session (Ricky, chat 2026-12-02: "Yes, queue it", after the 17:37 speed runaway)
 - **Depends on:** — · **Blocks:** —
 
@@ -1472,7 +1472,7 @@ source power alone cannot be the trigger at the instant of launch; a duration is
 
 ### WQ-081 Emulator Node Clock — Give the live-EMS nodes a fine clock and record emulator process stalls
 
-- **Status:** queued · **Priority:** P1 · **Size:** S · **Track:** tooling · **Env:** any (build), owner-machine (laptop check)
+- **Status:** claimed:round-20261203-1 · **Priority:** P1 · **Size:** S · **Track:** tooling · **Env:** any (build), owner-machine (laptop check)
 - **Added:** 2026-12-01 by fw39-bench plan analysis session · **Updated:** 2026-12-02 by orchestration session (the 2026-12-02 plan analysis found the drive_cycle crash deterministic: 3.0 s = 192 x 15.625 ms, 8 of 8 attempts; the "roughly 30 %" in Context is superseded. Steps 11 and 13 ran a laptop-patched node, SHA 4cb5d8aa..., not in the repo; pi_emulator 1.2.1 (bd96b15) is not yet built into the exe)
 - **Depends on:** — · **Blocks:** —
 
@@ -1519,7 +1519,7 @@ folder holds nothing that attributes it.
 
 ### WQ-082 Bench Plan Validity — Make bench plans run each step on the intended drive law and score timing correctly
 
-- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** tooling · **Env:** any (build), owner-machine (laptop check)
+- **Status:** claimed:round-20261203-1 · **Priority:** P1 · **Size:** M · **Track:** tooling · **Env:** any (build), owner-machine (laptop check)
 - **Added:** 2026-12-01 by fw39-bench plan analysis session · **Updated:** 2026-12-01 by orchestration session, round-20261201-2 (WQ-073 landed on main, PENDING FLASH, as a fw v39 revision: `FW_VERSION` and the `[BUILD]` line stay `fw=39`, so neither tells an image with the unlatch from one without it; the plan warning needs another rule, for example the operator's answer to a prompt or a behavioural probe, and must say which)
 - **Depends on:** — · **Blocks:** —
 
