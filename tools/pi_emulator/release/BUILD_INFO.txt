@@ -1,6 +1,7 @@
-PiEmulator_1.2.0.zip (WQ-079 Bench Test Plans)
-Built from commit ff1aab2 with tools/pi_emulator/build_exe.ps1 and a uv venv: Python 3.12.13, PyInstaller 6.22.3, numpy 2.5.5, scipy 1.18.1.
-live:sdp included (numpy and scipy bundled); test plans fw39-bench and fw39-ffoff bundled.
-sha256 229cfb0285dc41e38ad2241b07cb42a0f8b5a23f491c9cedff38227da38c4d65
-size 52398063 bytes
+PiEmulator_1.3.0.zip (round-20261203-1: WQ-082 Bench Plan Validity, WQ-081 Emulator Node Clock)
+Built from commit 76cd783 with tools/pi_emulator/build_exe.ps1 and a uv venv: Python 3.12.13, PyInstaller 6.22.3, numpy 2.5.5, scipy 1.18.1.
+live:sdp included (numpy and scipy bundled); test plans fw39-bench, fw39-bench-wq073 and fw39-ffoff bundled.
+sha256 7180d108a768bea6c46107fe60bacfcb76ed71a0bfca6c3b30fb24282c2cee65
+size 52440763 bytes
+Executable self-test: SELF-TEST PASS (clock line: the nodes' monotonic() is perf_counter: True).
 Recipe: docs/LAPTOP_PI_EMULATOR.md section 7.5.
