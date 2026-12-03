@@ -236,8 +236,8 @@ takes about 34 min with the 20 s rest gaps.
 | 12 | `live-sweep` | live | `live sweep`, staircase, `period_s` 20.0, `v_hold` 1.0, 120 s, rosbag on | WQ-077 |
 | 13 | `live-sdp-ftp75` | live | `live sdp` on the FTP-75 smoothed cycle, rosbag on | WQ-077 |
 
-`fw39-ffoff` needs `fw=1039` and `USE_DRIVE_FEEDFORWARD=0` (the FF-off build). It has 3 steps, about 8 min:
-`ripple-ffoff` (as step 5), `ftp75-ffoff` (as step 7) and `step-22-ffoff` (as step 9). Run it after you flash the
+`fw39-ffoff` needs `fw=1039` and `USE_DRIVE_FEEDFORWARD=0` (the FF-off build). It has 4 steps, about 9 min: the unscored `vesc-warmup` first (as in the other plans),
+then `ripple-ffoff` (as step 5), `ftp75-ffoff` (as step 7) and `step-22-ffoff` (as step 9). Run it after you flash the
 FF-off build.
 
 NOTE: Every step uses the Run log unless the table says otherwise. An Idle-rates step sends SAFE frames (`mode_cmd`
@@ -331,7 +331,7 @@ rule that the emulator uses is the operator's answer.
 |---|---|---|
 | `fw39-bench` | 1-2 Idle rates, 3 `vesc-warmup`, 4 `ripple-fb`, 5 `step-22`, 6-8 the live steps, 9 `exact-tick-log`, 10 `exact-tick-nolog`, 11 `ripple-ff`, 12 `ftp75-ff`, 13 `ftp75-drop10`, 14 `la-fallback` | on any fw v39 image |
 | `fw39-bench-wq073` | 1-2 Idle rates, 3 `vesc-warmup`, then steps 3 to 13 of the section 8.1 table as steps 4 to 14 (33-byte steps first) | only on an image with WQ-073 |
-| `fw39-ffoff` | unchanged | the FF-off build (no latch) |
+| `fw39-ffoff` | `vesc-warmup` added as step 1 | the FF-off build (no latch) |
 
 Step 3 `vesc-warmup` is not scored. It is a 16 s 22-byte cruise at 1.2 m/s (`hil:purge-dip`, look-ahead off, no Run
 log). The first Run of a boot closes MOT_PWR and powers the VESC, which holds about 5 s at +12 A with v 0 before

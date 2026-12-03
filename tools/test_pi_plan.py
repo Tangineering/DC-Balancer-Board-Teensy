@@ -116,7 +116,7 @@ def test_shipped_plans_load_with_their_steps():
     by = dict((p.id, p) for p in plans)
     assert sorted(by) == ["fw39-bench", "fw39-bench-wq073", "fw39-ffoff"]
     b, w, f = by["fw39-bench"], by["fw39-bench-wq073"], by["fw39-ffoff"]
-    assert len(b.steps) == 14 and len(w.steps) == 14 and len(f.steps) == 3
+    assert len(b.steps) == 14 and len(w.steps) == 14 and len(f.steps) == 4
     # WQ-082: the latch-safe order runs every fw v38-law step before the
     # first 33-byte step; fw39-bench-wq073 keeps the WQ-079 order
     assert [s.id for s in b.steps] == [
@@ -131,7 +131,7 @@ def test_shipped_plans_load_with_their_steps():
     assert sorted(s.id for s in b.steps) == sorted(s.id for s in w.steps)
     for s in b.steps:                          # the same step definitions
         assert s.raw == w.step([x.id for x in w.steps].index(s.id) + 1).raw
-    assert [s.id for s in f.steps] == ["ripple-ffoff", "ftp75-ffoff", "step-22-ffoff"]
+    assert [s.id for s in f.steps] == ["vesc-warmup", "ripple-ffoff", "ftp75-ffoff", "step-22-ffoff"]
     assert b.required_build == {"fw": 39, "use_drive_feedforward": 1, "bench_test": 1}
     assert w.required_build == b.required_build
     assert f.required_build == {"fw": 1039, "use_drive_feedforward": 0}
@@ -169,7 +169,7 @@ def test_plan_list_command_prints_both_plans_with_durations():
     text = buf.getvalue()
     assert rc == 0
     assert "fw39-bench" in text and "fw39-ffoff" in text and "fw39-bench-wq073" in text
-    assert "14 of 14 steps, about" in text and "3 of 3 steps, about" in text
+    assert "14 of 14 steps, about" in text and "4 of 4 steps, about" in text
     # WQ-082: only the original order carries the latch note
     assert text.count("NOTE: on an image without WQ-073") == 1
     assert "step(s) 7, 10, 12, 13, 14 run after the 33-byte step 4" in text
@@ -199,9 +199,9 @@ def test_malformed_plan_file_fails_at_load_naming_plan_and_step():
         assert "unknown profile" in msg
 
         def unknown_cycle(d):
-            d["plans"][2]["steps"][1]["profile"] = "cycle:NoSuchCycle"
+            d["plans"][2]["steps"][2]["profile"] = "cycle:NoSuchCycle"
         msg = _bad(tmp, unknown_cycle)
-        assert "plan 'fw39-ffoff' step 2 'ftp75-ffoff'" in msg
+        assert "plan 'fw39-ffoff' step 3 'ftp75-ffoff'" in msg
 
         def unknown_live_cycle(d):
             d["plans"][0]["steps"][5]["cycle"] = "NoSuchCycle"

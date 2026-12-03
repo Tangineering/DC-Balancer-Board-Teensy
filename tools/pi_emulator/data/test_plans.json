@@ -52,6 +52,7 @@
    "required_build": {"fw": 1039, "use_drive_feedforward": 0},
    "rest_gap_s": 20.0,
    "steps": [
+    {"id": "vesc-warmup", "kind": "profile", "purpose": "unscored warm-up: the first Run of a boot closes MOT_PWR and powers the VESC, which holds about 5 s at +12 A with v 0 before motion; this 22-byte Run absorbs that VESC boot so no scored step starts on it", "profile": "hil:purge-dip", "lookahead": "off", "run_log": false},
     {"id": "ripple-ffoff", "kind": "profile", "purpose": "WQ-064: ripple and ramp criteria (FF 6.6) against the FF-off build", "profile": "hil:drive-ripple-meas-ff", "lookahead": "on", "run_log": true, "rate_every": 5.0},
     {"id": "ftp75-ffoff", "kind": "profile", "purpose": "WQ-064: FTP-75 smoothed against the FF-off build", "profile": "cycle:FTP75_smoothed_50Hz_3.5mps", "lookahead": "on", "run_log": true},
     {"id": "step-22-ffoff", "kind": "profile", "purpose": "WQ-064 step 29 against the FF-off build", "profile": "step:2p0-1p2", "run_log": true}
