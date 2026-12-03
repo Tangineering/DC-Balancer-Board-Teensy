@@ -921,7 +921,7 @@ ledgers under `HIL Results/hil_report_20261130_*` / `_20261201_*` and `HIL Resul
   and Run rates with and without the Run log, WQ-064 ripple / FTP-75 / drop_every 10 / 22-byte step / fall-back,
   WQ-077 live simple / sweep / sdp) and `fw39-ffoff` (3 steps on the fw 1039 build); each step is one run folder
   inside `runs\plan_<id>_<stamp>\` with `plan.json`; `plan-collect --card` copies each step's RLnnnn.BLG into
-  its folder (plan runs are not seen by `correlate`). Release `tools/pi_emulator/release/PiEmulator_1.2.0.zip`.
+  its folder (plan runs are not seen by `correlate`). Release 1.2.0 then; since round-20261203-1 the release is `PiEmulator_1.3.0.zip` (WQ-082 reordered `fw39-bench` and added `fw39-bench-wq073`, 14 steps each, and a 4-step `fw39-ffoff`).
 - **fw39-bench fixes (round-20261201-2, fw v39 revisions, merged, NOT FLASHED; tests 6490 / 932 / 6773 / 51):**
   WQ-073 Look-Ahead Fallback Unlatch: 3 consecutive 22-byte packets with no valid 33-byte packet clear
   `driveFfLa_laSeen` (also in Idle, so a 22-byte step after a 33-byte step on one boot runs the fw v38 law from Run
@@ -949,3 +949,31 @@ ledgers under `HIL Results/hil_report_20261130_*` / `_20261201_*` and `HIL Resul
 - **Standing classified FAILs:** comm-loss (simulator artefact); ems-mpc / ems-ftp75-mpc (planner HOLD gap, I-18);
   ems-dp-replay (stale 0.95 A floor of the retired table); drive-ripple-force-ff ripple_step_settle (phase-blind
   prediction; scoring defect). No board defect outside the FFL-18 warm-reset latch; no host stall.
+
+## Status & session addendum (2026-12-03: round-20261203-1, fw v39 revisions WQ-085 and WQ-086 PENDING FLASH; PiEmulator 1.3.0)
+
+The HIL Teensy still runs main `acebc17` (WQ-073 + WQ-080); the bench Teensy runs a laptop build of the same. Main
+`7ed96fb`+ carries two more fw v39 revisions, NOT FLASHED (`FW_VERSION` and `[BUILD]` stay 39). Tests 6626 / 1068 /
+6849 / 51; Teensy 0 warnings (HIL code 339048 B, bench 323432 B).
+
+- **WQ-086 Encoder Loss Guard (D-151, proposed):** `encLossGuardTick()`, last in `detectFaults()` and outside the
+  `!BENCH_TEST` blocks, latches `ERR_ENC_LOSS` 0x11 (fault word 0x8000 alone) when the speed loop is closed on the
+  encoder (State 2; State-98 `D`/`Y`; `V`, and `R` in `V` mode; never `A`/`T`/`W`) and |current| >= 6.0 A, |v_actual| <
+  0.10 m/s and bus-side P_fc + P_batt > 2.0 W hold for 300 ms (>= 50 ticks, up to 4 dip ticks absorbed). Compiled out
+  under HIL_SIM. All bounds `TODO(calibrate)`; the power bound assumes no charger draw on VBUS (`TODO(fw40)`, revisit in
+  WQ-043). A locked wheel at the rail also latches. Signal table `references/FCHEV_Signal_Table_2026-12-03A.xlsx`
+  (0x11, rule S-29). The direction detector has the same `A`-during-`D`/`Y` gap: WQ-087 Direction Detector Mode Gate.
+- **WQ-085 Ag105 Poll Stall:** the Teensy 4 Wire library has NO timeout setter (bus-busy wait 16 ms + transfer 50 ms,
+  about 67 ms per call, `WireIMXRT.cpp` 1.62.0). `pollAg105()` issues no Wire transaction while `chargerHasPower()` is
+  false and skips the 0x06 read after a failed pointer write; the State-98 `S` dump ends with `Ag105 I2C: wireFail=
+  pollMax= slow(>=5000us)=` then `encLossGuard:`. The permanent fix is the FR-07 non-blocking engine (WQ-043).
+- **PiEmulator 1.3.0** (`tools/pi_emulator/release/`): WQ-082 Bench Plan Validity (D-152, proposed) - `fw39-bench` runs
+  its 22-byte steps before the first 33-byte step, `fw39-bench-wq073` keeps the old order, every plan's first Run is an
+  unscored `vesc-warmup` (the first-Run VESC boot stall), the operator answers whether the image has the WQ-073 unlatch,
+  and the packet-rate verdict replays the sender's re-anchor rule (FAIL: counter breaks, a gap > 250 ms = half of
+  `PI_TIMEOUT_MS`, or lost slots > max(0.1 %, 3)). WQ-081 Emulator Node Clock (D-153, proposed): `stalls.csv` in every
+  run folder; the 3.12 exe's `monotonic()` is 15.625 ms and the nodes see `perf_counter()`.
+- **Owner bench checks** (all four items wait at `blocked:owner-machine`): flash a bench image from main; a Run with the
+  encoder unplugged must latch 0x11 before about 1 m/s; then `fw39-bench` on PiEmulator 1.3.0 with no 0x11 trip, no Run
+  loop pass above 1 ms after the first second, no ff_bits bit0 on the 22-byte steps, and three live-simple starts past
+  cycle time 0. WQ-073 and WQ-080 wait only for the ratification of D-149 and D-150.
