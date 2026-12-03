@@ -1,0 +1,7 @@
+folder,tag_hex,profile,blg_name,teensy_ms_log_open,teensy_ms_first,teensy_ms_last,end_reason,laptop_start_local
+05_ripple-ff_20261202_173610,0x28E486CE,hil:drive-ripple-meas-ff,RL0269.BLG,67555,67320,135464,complete,2026-12-02T17:36:11-0800
+06_ripple-fb_20261202_173740,0x94CD12B0,hil:drive-ripple-meas-ff,RL0270.BLG,156662,156641,165657,stopped: S-02/S-26 telemetry lost > 450 ms,2026-12-02T17:37:41-0800
+06_ripple-fb_20261202_175050,0xADF26AA8,hil:drive-ripple-meas-ff,RL0271.BLG,666906,666554,734796,complete,2026-12-02T17:50:51-0800
+07_ftp75-ff_20261202_175220,0x92278D72,cycle:FTP75_smoothed_50Hz_3.5mps,RL0272.BLG,756157,756006,1099740,complete,2026-12-02T17:52:21-0800
+09_step-22_20261202_175824,0x6C6AC247,step:2p0-1p2,RL0273.BLG,1121080,1120908,1143674,complete,2026-12-02T17:58:25-0800
+13_live-sdp-ftp75_20261202_175908,0x406F8B67,live:sdp+FTP75_smoothed_50Hz_3.5mps,RL0274.BLG,1165097,1164884,1511654,complete,2026-12-02T17:59:09-0800
