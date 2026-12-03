@@ -23,6 +23,12 @@ Step kinds and their keys (STEP_KEYS):
                run_log, rate_every
   idle-rates   dwell_s, run_log: in Idle, optionally arm the Run log ('L'),
                send '#', dwell, send '#', close the Run log.
+  profile and live steps may carry needs_latch_clear (WQ-082): the step is
+               meant for the fw v38 law, so the board's look-ahead latch must
+               be clear at its Run entry.  Without WQ-073 Look-Ahead Fallback
+               Unlatch on the image the latch set by a 33-byte step survives
+               Idle until a reboot; a plan that puts such a step after a
+               33-byte step prints a warning (latch_conflicts()).
 
 Stdlib only; Python 3.8 compatible; prints ASCII.
 """
@@ -40,6 +46,7 @@ from . import __version__
 from . import profiles as P
 from . import correlate as C
 from . import preflight as PF
+from . import grid
 from .runner import RunSession
 
 STATUSES = ("pending", "done", "stopped", "refused", "skipped")
@@ -47,9 +54,10 @@ KINDS = ("profile", "live", "idle-rates")
 COMMON_KEYS = {"id", "kind", "purpose", "run_log"}
 STEP_KEYS = {
     "profile": COMMON_KEYS | {"profile", "lookahead", "share", "drop_every", "late_every",
-                              "late_ms", "rate_every"},
+                              "late_ms", "rate_every", "needs_latch_clear"},
     "live": COMMON_KEYS | {"ems", "cycle", "ems_params", "cycle_params", "bridge_params",
-                           "duration_s", "gaps_s", "tail_s", "record", "rate_every"},
+                           "duration_s", "gaps_s", "tail_s", "record", "rate_every",
+                           "needs_latch_clear"},
     "idle-rates": COMMON_KEYS | {"dwell_s"},
 }
 PLAN_KEYS = {"id", "title", "required_build", "rest_gap_s", "steps"}
@@ -59,6 +67,12 @@ STEP_OVERHEAD_S = 2.0        # pre-run check, Idle check and Run-log arm, per st
 IDLE_TAIL_S = 1.0            # after the end '#', before the Idle step ends
 IDLE_WAIT_S = 10.0           # between steps: wait this long for the Idle reply
 SAFE_ID = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
+# WQ-082: how the emulator tells whether the image has the WQ-073 unlatch.
+UNLATCH_RULE = ("FW_VERSION and the [BUILD] line read 39 with and without WQ-073 Look-Ahead "
+                "Fallback Unlatch, so the emulator cannot tell them apart; the rule used is "
+                "the operator's answer (the prompt, or `plan run --unlatch yes|no`)")
+UNLATCH_PROMPT = ("Does the flashed image include WQ-073 Look-Ahead Fallback Unlatch (main since "
+                  "round-20261201-2)? [Y] yes  [N] no  [U] not sure: ")
 
 
 class PlanError(ValueError):
@@ -84,6 +98,19 @@ class Step(object):
     def get(self, key, default=None):
         v = self.raw.get(key, default)
         return default if v is None else v
+
+    @property
+    def sets_latch(self):
+        """WQ-082: the step sends 33-byte look-ahead frames (sets the board's
+        look-ahead latch)."""
+        if self.kind != "profile":
+            return False
+        la = self.raw.get("lookahead")
+        return self.profile.lookahead if la is None else la == "on"
+
+    @property
+    def needs_latch_clear(self):
+        return bool(self.raw.get("needs_latch_clear", False))
 
     def describe(self):
         r = self.raw
@@ -112,6 +139,8 @@ class Step(object):
         bits.append("Run log %s" % ("on" if r.get("run_log", True) else "off"))
         if r.get("rate_every"):
             bits.append("'#' every %g s" % float(r["rate_every"]))
+        if r.get("needs_latch_clear"):
+            bits.append("needs the look-ahead latch clear (fw v38 law)")
         return ", ".join(bits)
 
 
@@ -216,6 +245,8 @@ def validate_step(raw, number, plan_id, profs):
         raise PlanError("%s: run_log must be true or false" % where)
     if "rate_every" in raw:
         _num(raw["rate_every"], where, "rate_every", lo=0.0, allow_none=True)
+    if not isinstance(raw.get("needs_latch_clear", False), bool):
+        raise PlanError("%s: needs_latch_clear must be true or false" % where)
     if kind == "profile":
         key = raw.get("profile")
         if not isinstance(key, str):
@@ -238,7 +269,11 @@ def validate_step(raw, number, plan_id, profs):
             A.build_stream(_step_args(raw), prof)    # the same checks as a single run
         except ValueError as exc:
             raise PlanError("%s: %s" % (where, exc))
-        return Step(number, raw, profile=prof, est_s=prof.duration_s + STEP_OVERHEAD_S)
+        st = Step(number, raw, profile=prof, est_s=prof.duration_s + STEP_OVERHEAD_S)
+        if st.needs_latch_clear and st.sets_latch:
+            raise PlanError("%s: needs_latch_clear on a step that sends 33-byte look-ahead "
+                            "frames (it sets the latch itself)" % where)
+        return st
     if kind == "idle-rates":
         dwell = _num(raw.get("dwell_s"), where, "dwell_s", lo=1.0)
         return Step(number, raw, est_s=dwell + IDLE_TAIL_S + STEP_OVERHEAD_S)
@@ -391,6 +426,67 @@ def fmt_dur(s):
     return "%d min %02d s" % (s // 60, s % 60) if s >= 60 else "%d s" % s
 
 
+# ── the look-ahead latch (WQ-082) ───────────────────────────────────────────
+def latch_conflicts(plan, numbers=None):
+    """[(step, setter)]: each selected step that needs the look-ahead latch
+    clear but runs after a selected 33-byte step (`setter`, the first one).
+    Empty on a plan whose required build has the feedforward compiled out."""
+    if plan.required_build.get("use_drive_feedforward", 1) == 0:
+        return []
+    sel = [s for s in plan.steps if numbers is None or s.number in numbers]
+    setter, out = None, []
+    for s in sel:
+        if s.needs_latch_clear and setter is not None:
+            out.append((s, setter))
+        if setter is None and s.sets_latch:
+            setter = s
+    return out
+
+
+def latch_steps(plan, numbers=None):
+    if plan.required_build.get("use_drive_feedforward", 1) == 0:
+        return []
+    return [s for s in plan.steps
+            if (numbers is None or s.number in numbers) and s.needs_latch_clear]
+
+
+def latch_warning(plan, numbers, unlatch, pending=None):
+    """The warning lines for `unlatch` (True: the operator says the image
+    has WQ-073; False: it has not; None: not known).  Empty when nothing
+    needs the latch clear or the image has the unlatch.  `pending` (a
+    resume): report only these steps; a 33-byte step that is already done
+    still counts as the step that set the latch."""
+    keep = (lambda s: True) if pending is None else (lambda s: s.number in pending)
+    need = [s for s in latch_steps(plan, numbers) if keep(s)]
+    if unlatch is True or not need:
+        return []
+    known = "the image has no WQ-073 unlatch" if unlatch is False else "WQ-073 is not confirmed"
+    lines = []
+    conf = [(s, x) for s, x in latch_conflicts(plan, numbers) if keep(s)]
+    if conf:
+        lines.append("WARNING: look-ahead latch (%s): these steps are meant for the fw v38 law but "
+                     "run after the 33-byte step %d %s, so they would run FFL-18 under the hold "
+                     "rule:" % (known, conf[0][1].number, conf[0][1].id))
+        for s, _setter in conf:
+            lines.append("  step %d %s" % (s.number, s.id))
+        lines.append("  Use a plan order that runs them before the first 33-byte step (fw39-bench), "
+                     "or reboot the Teensy before them.")
+    lines.append("NOTE: steps %s need the look-ahead latch clear. Unless the image has WQ-073, "
+                 "power-cycle the Teensy before the plan if a 33-byte run has happened since "
+                 "boot." % ", ".join("%d" % s.number for s in need))
+    lines.append("Rule used: %s." % UNLATCH_RULE)
+    return lines
+
+
+def ask_unlatch(choose):
+    k = choose(UNLATCH_PROMPT, "ynu")
+    return True if k == "y" else False if k == "n" else None
+
+
+def unlatch_word(v):
+    return "yes" if v is True else "no" if v is False else "unknown"
+
+
 def format_plan(plan, selected=None, out=print, marks=False):
     sel = selected if selected is not None else [s.number for s in plan.steps]
     out("%s  %s" % (plan.id, plan.title))
@@ -402,6 +498,11 @@ def format_plan(plan, selected=None, out=print, marks=False):
         out("  %s%2d  %-18s %-10s %9s  %s" % ("[x] " if (marks and on) else "[ ] " if marks else "",
                                              s.number, s.id, s.kind, fmt_dur(s.est_s), s.purpose))
         out("  %s    %s" % ("    " if marks else "", s.describe()))
+    conf = latch_conflicts(plan, sel)
+    if conf:
+        out("  NOTE: on an image without WQ-073 Look-Ahead Fallback Unlatch, step(s) %s run "
+            "after the 33-byte step %d and run FFL-18 under the hold rule, not the fw v38 law."
+            % (", ".join("%d" % s.number for s, _ in conf), conf[0][1].number))
 
 
 # ── build check ─────────────────────────────────────────────────────────────
@@ -472,12 +573,14 @@ def new_record(plan, numbers, build_detail):
         "build_seen": build_detail, "rest_gap_s": plan.rest_gap_s,
         "created_local": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "created_time": time.time(),
         "steps_selected": list(numbers), "status": "pending", "sessions": [],
+        "latch_check": None,
         "definition": plan.raw,
         "steps": [{"number": s.number, "id": s.id, "purpose": s.purpose, "kind": s.kind,
                    "status": "pending" if s.number in numbers else "skipped",
                    "end_reason": None if s.number in numbers else "not selected",
                    "run_folder": None, "blg_name": None, "teensy_ms_at_open": None,
                    "blg_closed": None, "rosbag": None, "packet_rate_verdict": None,
+                   "packet_rate_detail": None,
                    "rate_lines": [], "board_state_final": None, "attempts": []}
                   for s in plan.steps],
     }
@@ -703,7 +806,9 @@ class PlanRunner(object):
         live = res.get("live") or {}
         srec["rosbag"] = (os.path.relpath(live["rosbag"], self.plan_dir)
                           if live.get("rosbag") else None)
-        srec["packet_rate_verdict"] = (res.get("packet_rate") or {}).get("verdict")
+        pr = res.get("packet_rate") or {}
+        srec["packet_rate_verdict"] = pr.get("verdict")
+        srec["packet_rate_detail"] = grid.detail(pr) if pr.get("spacings") else pr.get("verdict")
         srec["rate_lines"] = [ln for _p, ln in (res.get("rate_lines") or [])]
         srec["board_state_final"] = res.get("board_state_final")
         srec["attempts"].append({"run_folder": srec["run_folder"], "end_reason": er,
@@ -784,6 +889,9 @@ def start_new(plan, args, link, console, numbers, out=print, runs_dir=None, **ru
         out("--force: the [BUILD] check is overridden; every step still keeps the pre-run "
             "check and the Idle check.")
         detail = "FORCED (--force) past a mismatch: " + detail
+    latch = latch_check(plan, args, numbers, out, runner_kw.get("choose"))
+    if latch is None:
+        return None, None
     runs_dir = runs_dir or args.runs_dir or default_runs_dir()
     stamp = time.strftime("%Y%m%d_%H%M%S")
     d = os.path.join(runs_dir, "plan_%s_%s" % (plan.id, stamp))
@@ -793,10 +901,38 @@ def start_new(plan, args, link, console, numbers, out=print, runs_dir=None, **ru
         d = os.path.join(runs_dir, "plan_%s_%s_%d" % (plan.id, stamp, n))
     os.makedirs(d)
     rec = new_record(plan, numbers, detail)
+    rec["latch_check"] = latch
     write_record(d, rec)
     out("Plan folder: %s" % d)
     PlanRunner(plan, args, link, console, d, rec, out=out, **runner_kw).run()
     return rec, d
+
+
+def latch_check(plan, args, numbers, out=print, choose=None):
+    """WQ-082: ask (or read --unlatch) whether the image has the WQ-073
+    unlatch when a selected step needs the latch clear; print the warning.
+    The record's latch_check dict, or None when the operator aborts."""
+    need = latch_steps(plan, numbers)
+    rec = {"rule": UNLATCH_RULE, "answer": None,
+           "needs_latch_clear": [s.number for s in need],
+           "conflicts": [[s.number, setter.number] for s, setter in latch_conflicts(plan, numbers)]}
+    if not need:
+        return rec
+    given = getattr(args, "unlatch", None)
+    if given in ("yes", "no"):
+        ans = given == "yes"
+    elif getattr(args, "yes", False):
+        ans = None                     # unattended: not known
+    else:
+        ans = ask_unlatch(choose or default_choose)
+    rec["answer"] = unlatch_word(ans)
+    for ln in latch_warning(plan, numbers, ans):
+        out(ln)
+    if rec["conflicts"] and ans is not True and not getattr(args, "yes", False):
+        if (choose or default_choose)("[C] continue anyway  [A] abort: ", "ca") == "a":
+            out("Plan %s NOT STARTED (look-ahead latch)." % plan.id)
+            return None
+    return rec
 
 
 def plan_from_record(rec, profs=None):
@@ -827,6 +963,12 @@ def resume(plan_dir, args, link, console, out=print, profs=None, **runner_kw):
         out("--force: the [BUILD] check is overridden; every step still keeps the pre-run "
             "check and the Idle check.")
         rec.setdefault("build_forced", []).append(detail)
+    lc = rec.get("latch_check") or {}
+    ans = {"yes": True, "no": False}.get(lc.get("answer"))
+    pending = [s["number"] for s in rec["steps"] if s["status"] not in ("done", "skipped")]
+    kept = [s["number"] for s in rec["steps"] if s["status"] != "skipped"]
+    for ln in latch_warning(plan, kept, ans, pending=pending):
+        out(ln)
     out("Resuming plan %s at step %d %s (%s)." % (plan.id, nxt["number"], nxt["id"], plan_dir))
     PlanRunner(plan, args, link, console, plan_dir, rec, out=out, **runner_kw).run()
     return rec
@@ -834,7 +976,8 @@ def resume(plan_dir, args, link, console, out=print, profs=None, **runner_kw):
 
 # ── collect ─────────────────────────────────────────────────────────────────
 SUMMARY_COLS = ["step", "id", "purpose", "status", "end_reason", "blg", "run_folder",
-                "rosbag", "packet_rate_verdict", "first_rate_line", "last_rate_line"]
+                "rosbag", "packet_rate_verdict", "first_rate_line", "last_rate_line",
+                "packet_rate_detail", "teensy_check"]
 
 
 def collect(card_dir, plan_dir, out=print):
@@ -870,7 +1013,9 @@ def collect(card_dir, plan_dir, out=print):
         rows.append([s["number"], s["id"], s["purpose"], s["status"], s.get("end_reason") or "",
                      blg, s.get("run_folder") or "", s.get("rosbag") or "",
                      s.get("packet_rate_verdict") or "", rl[0] if rl else "",
-                     rl[-1] if rl else ""])
+                     rl[-1] if rl else "",
+                     s.get("packet_rate_detail") or s.get("packet_rate_verdict") or "",
+                     grid.TEENSY_CHECK])
     unmatched = []
     for h in hdrs:
         if key(h["path"]) in used:
@@ -886,7 +1031,14 @@ def collect(card_dir, plan_dir, out=print):
             w.writerow(row)
     lines = ["Plan %s (%s)" % (rec["plan_id"], rec.get("title", "")),
              "Plan folder: %s" % plan_dir, "Card: %s" % card_dir,
-             "Plan status: %s" % rec.get("status"), ""]
+             "Plan status: %s" % rec.get("status")]
+    lc = rec.get("latch_check")
+    if lc and lc.get("needs_latch_clear"):
+        lines.append("Look-ahead latch: steps %s need it clear; WQ-073 on the image: %s "
+                     "(operator's answer); conflicts (step, after 33-byte step): %s"
+                     % (lc["needs_latch_clear"], lc.get("answer"), lc.get("conflicts") or "none"))
+    lines.append("Packet rate: %s." % grid.RULE)
+    lines.append("")
     for row in rows:
         lines.append("Step %2d %s [%s]" % (row[0], row[1], row[3]))
         lines.append("  purpose:     %s" % row[2])
@@ -894,7 +1046,8 @@ def collect(card_dir, plan_dir, out=print):
         lines.append("  Run log:     %s" % row[5])
         lines.append("  run folder:  %s" % (row[6] or "-"))
         lines.append("  rosbag:      %s" % (row[7] or "-"))
-        lines.append("  packet rate: %s" % (row[8] or "-"))
+        lines.append("  packet rate: %s" % (row[11] or "-"))
+        lines.append("  Teensy side: %s" % row[12])
         lines.append("  first '#':   %s" % (row[9] or "-"))
         lines.append("  last '#':    %s" % (row[10] or "-"))
     lines.append("")
@@ -937,7 +1090,7 @@ def plan_menu(args, link, console):
         out("")
         out("Test plans:")
         for i, p in enumerate(plans, 1):
-            out("  %d  %-12s %2d steps, about %-12s %s" % (i, p.id, len(p.steps),
+            out("  %d  %-17s %2d steps, about %-12s %s" % (i, p.id, len(p.steps),
                                                          fmt_dur(p.est_s()), p.title))
         d, rec = newest_incomplete(runs_dir)
         if d is not None:

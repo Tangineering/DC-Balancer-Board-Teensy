@@ -974,7 +974,10 @@ def test_b6_the_rate_summary_reports_percentiles_and_the_outlier_fraction():
         t += 0.020 if i % 100 else 0.0205
         st.add(t, {"len": 33, "counter": i & 0xFFFF, "frame": i & 0xFFFF})
     s = st.summary(None)
-    assert s["verdict"] == "FAIL" and s["outside_20pm0p2"] == 10
+    # WQ-082: the spacing count is report-only; the verdict is the send-grid
+    # rule, and a sender that slips 0.5 ms every 100 frames drifts off grid.
+    assert s["verdict"] == "WARN" and s["outside_20pm0p2"] == 10
+    assert any(r.startswith("grid p99") for r in s["warn_reasons"]), s
     assert abs(s["outside_fraction"] - 0.01) < 1e-9
     assert abs(s["p50_ms"] - 20.0) < 1e-6 and s["p999_ms"] >= s["p99_ms"] >= s["p50_ms"]
 

@@ -18,7 +18,8 @@ PASS/FAIL line per check and returns 0 only when all pass.
   live      WQ-077: the Pi's bridge, simple EMS and drive-cycle nodes on a 2 s
             cycle: Idle -> Run -> Finish -> Idle, 22-byte frames only, the
             rosbag written with /vehicle_state, /ems_command, /drive_cycle.
-  plans     WQ-079: the bundled test_plans.json loads (fw39-bench, fw39-ffoff).
+  plans     WQ-079: the bundled test_plans.json loads (fw39-bench, fw39-bench-wq073,
+            fw39-ffoff); WQ-082: fw39-bench has no look-ahead latch conflict.
   plan      WQ-079: a two-step test plan (Idle rates with the Run log, the
             loopback profile) on one fake Teensy: both steps done, and
             plan.json's BLG names and '#' rate lines equal the sidecars'.
@@ -290,9 +291,10 @@ def run_selftest(out=print):
             rec("loopback", ok, "board states %s, Run log %s, folder %s"
                 % (states, res["run_log"]["blg_name"], os.path.basename(res["folder"])))
             pr = res["packet_rate"]
-            rec("timing", True, "mean %.3f ms, min %.3f, max %.3f, %d of %d outside 20 +/- 0.2 ms "
-                "(informational)" % (pr["mean_ms"], pr["min_ms"], pr["max_ms"],
-                                     pr["outside_20pm0p2"], pr["spacings"]))
+            rec("timing", True, "send grid %s: grid p99 %.3f ms, %d stall(s), max gap %.3f ms; "
+                "mean %.3f ms, %d of %d outside 20 +/- 0.2 ms (informational)"
+                % (pr["verdict"], pr["grid_p99_ms"], pr["stalls"], pr["max_ms"],
+                   pr["mean_ms"], pr["outside_20pm0p2"], pr["spacings"]))
         except Exception as exc:
             rec("loopback", False, "error: %r" % (exc,))
         try:
@@ -335,9 +337,17 @@ def run_selftest(out=print):
             rec("live", False, "error: %r" % (exc,))
         try:
             from . import plan as PL
-            ids = [pl.id for pl in PL.load_plans()]
-            rec("plans", {"fw39-bench", "fw39-ffoff"} <= set(ids),
-                "bundled test_plans.json loads: %s" % ", ".join(ids))
+            plans = PL.load_plans()
+            ids = [pl.id for pl in plans]
+            by = dict((pl.id, pl) for pl in plans)
+            ok = {"fw39-bench", "fw39-bench-wq073", "fw39-ffoff"} <= set(ids)
+            # WQ-082: the latch-safe order has no latch conflict; the original
+            # order (fw39-bench-wq073) has one per fw v38-law step after step 3.
+            nb = len(PL.latch_conflicts(by["fw39-bench"])) if ok else -1
+            nw = len(PL.latch_conflicts(by["fw39-bench-wq073"])) if ok else -1
+            rec("plans", ok and nb == 0 and nw == 5,
+                "bundled test_plans.json loads: %s; look-ahead latch conflicts: fw39-bench %d, "
+                "fw39-bench-wq073 %d" % (", ".join(ids), nb, nw))
         except Exception as exc:
             rec("plans", False, "error: %r" % (exc,))
         try:

@@ -114,22 +114,48 @@ def _three_step_def(tmp):
 def test_shipped_plans_load_with_their_steps():
     plans = PL.load_plans()
     by = dict((p.id, p) for p in plans)
-    assert sorted(by) == ["fw39-bench", "fw39-ffoff"]
-    b, f = by["fw39-bench"], by["fw39-ffoff"]
-    assert len(b.steps) == 13 and len(f.steps) == 3
+    assert sorted(by) == ["fw39-bench", "fw39-bench-wq073", "fw39-ffoff"]
+    b, w, f = by["fw39-bench"], by["fw39-bench-wq073"], by["fw39-ffoff"]
+    assert len(b.steps) == 14 and len(w.steps) == 14 and len(f.steps) == 3
+    # WQ-082: the latch-safe order runs every fw v38-law step before the
+    # first 33-byte step; fw39-bench-wq073 keeps the WQ-079 order
     assert [s.id for s in b.steps] == [
-        "idle-rates-nolog", "idle-rates-log", "exact-tick-log", "exact-tick-nolog",
+        "idle-rates-nolog", "idle-rates-log", "vesc-warmup", "ripple-fb", "step-22",
+        "live-simple-ftp75", "live-sweep", "live-sdp-ftp75",
+        "exact-tick-log", "exact-tick-nolog", "ripple-ff", "ftp75-ff", "ftp75-drop10",
+        "la-fallback"]
+    assert [s.id for s in w.steps] == [
+        "idle-rates-nolog", "idle-rates-log", "vesc-warmup", "exact-tick-log", "exact-tick-nolog",
         "ripple-ff", "ripple-fb", "ftp75-ff", "ftp75-drop10", "step-22", "la-fallback",
         "live-simple-ftp75", "live-sweep", "live-sdp-ftp75"]
+    assert sorted(s.id for s in b.steps) == sorted(s.id for s in w.steps)
+    for s in b.steps:                          # the same step definitions
+        assert s.raw == w.step([x.id for x in w.steps].index(s.id) + 1).raw
     assert [s.id for s in f.steps] == ["ripple-ffoff", "ftp75-ffoff", "step-22-ffoff"]
     assert b.required_build == {"fw": 39, "use_drive_feedforward": 1, "bench_test": 1}
+    assert w.required_build == b.required_build
     assert f.required_build == {"fw": 1039, "use_drive_feedforward": 0}
-    # live steps last, Idle steps first (shortest risk first)
     assert [s.kind for s in b.steps[:2]] == ["idle-rates"] * 2
-    assert [s.kind for s in b.steps[-3:]] == ["live"] * 3
-    assert b.step(8).raw["drop_every"] == 10 and b.step(6).raw["lookahead"] == "off"
-    assert b.step(4).raw["run_log"] is False and b.step(1).raw["run_log"] is False
-    assert b.step(12).raw["duration_s"] == 120.0
+    need = ["vesc-warmup", "ripple-fb", "step-22", "live-simple-ftp75", "live-sweep",
+            "live-sdp-ftp75"]
+    # review M3: the first Run of a boot is the unscored 22-byte VESC warm-up
+    for p in (b, w):
+        first_run = [s for s in p.steps if s.kind != "idle-rates"][0]
+        assert first_run.id == "vesc-warmup" and first_run.number == 3
+        assert not first_run.sets_latch and first_run.raw["run_log"] is False
+        assert "unscored" in first_run.purpose and "VESC" in first_run.purpose
+    assert [s.id for s in b.steps if s.needs_latch_clear] == need
+    assert [s.id for s in b.steps if s.sets_latch] == [
+        "exact-tick-log", "exact-tick-nolog", "ripple-ff", "ftp75-ff", "ftp75-drop10",
+        "la-fallback"]
+    first33 = min(s.number for s in b.steps if s.sets_latch)
+    assert all(s.number < first33 for s in b.steps if s.needs_latch_clear)
+    assert not any(s.needs_latch_clear for s in f.steps)
+    bs = dict((s.id, s) for s in b.steps)
+    assert bs["ftp75-drop10"].raw["drop_every"] == 10 and bs["ripple-fb"].raw["lookahead"] == "off"
+    assert bs["exact-tick-nolog"].raw["run_log"] is False
+    assert bs["idle-rates-nolog"].raw["run_log"] is False
+    assert bs["live-sweep"].raw["duration_s"] == 120.0
     for p in plans:
         assert p.est_s() > sum(s.est_s for s in p.steps)      # plus the gaps
         for s in p.steps:
@@ -142,8 +168,11 @@ def test_plan_list_command_prints_both_plans_with_durations():
         rc = A.main(["plan", "list"])
     text = buf.getvalue()
     assert rc == 0
-    assert "fw39-bench" in text and "fw39-ffoff" in text
-    assert "13 of 13 steps, about" in text and "3 of 3 steps, about" in text
+    assert "fw39-bench" in text and "fw39-ffoff" in text and "fw39-bench-wq073" in text
+    assert "14 of 14 steps, about" in text and "3 of 3 steps, about" in text
+    # WQ-082: only the original order carries the latch note
+    assert text.count("NOTE: on an image without WQ-073") == 1
+    assert "step(s) 7, 10, 12, 13, 14 run after the 33-byte step 4" in text
 
 
 def _bad(tmp, mutate):
@@ -164,37 +193,53 @@ def test_malformed_plan_file_fails_at_load_naming_plan_and_step():
     tmp = _tmp()
     try:
         def unknown_profile(d):
-            d["plans"][0]["steps"][2]["profile"] = "hil:no-such-leg"
+            d["plans"][1]["steps"][3]["profile"] = "hil:no-such-leg"
         msg = _bad(tmp, unknown_profile)
-        assert "plan 'fw39-bench' step 3 'exact-tick-log'" in msg and "unknown profile" in msg
+        assert "plan 'fw39-bench-wq073' step 4 'exact-tick-log'" in msg
+        assert "unknown profile" in msg
 
         def unknown_cycle(d):
-            d["plans"][1]["steps"][1]["profile"] = "cycle:NoSuchCycle"
+            d["plans"][2]["steps"][1]["profile"] = "cycle:NoSuchCycle"
         msg = _bad(tmp, unknown_cycle)
         assert "plan 'fw39-ffoff' step 2 'ftp75-ffoff'" in msg
 
         def unknown_live_cycle(d):
-            d["plans"][0]["steps"][10]["cycle"] = "NoSuchCycle"
+            d["plans"][0]["steps"][5]["cycle"] = "NoSuchCycle"
         msg = _bad(tmp, unknown_live_cycle)
-        assert "step 11 'live-simple-ftp75'" in msg and "unknown drive cycle" in msg
+        assert "step 6 'live-simple-ftp75'" in msg and "unknown drive cycle" in msg
 
         def typo_key(d):
-            d["plans"][0]["steps"][4]["rate_evry"] = 5
+            d["plans"][0]["steps"][10]["rate_evry"] = 5
         msg = _bad(tmp, typo_key)
-        assert "step 5 'ripple-ff'" in msg and "rate_evry" in msg
+        assert "step 11 'ripple-ff'" in msg and "rate_evry" in msg
 
         def faults_without_lookahead(d):
-            d["plans"][0]["steps"][7]["lookahead"] = "off"
+            d["plans"][0]["steps"][12]["lookahead"] = "off"
         msg = _bad(tmp, faults_without_lookahead)
-        assert "step 8 'ftp75-drop10'" in msg and "look-ahead" in msg
+        assert "step 13 'ftp75-drop10'" in msg and "look-ahead" in msg
 
         def no_purpose(d):
             del d["plans"][0]["steps"][0]["purpose"]
         assert "step 1 'idle-rates-nolog'" in _bad(tmp, no_purpose)
 
         def bad_build(d):
-            d["plans"][1]["required_build"]["usedriveff"] = 0
+            d["plans"][2]["required_build"]["usedriveff"] = 0
         assert "plan 'fw39-ffoff'" in _bad(tmp, bad_build)
+
+        # WQ-082: needs_latch_clear is a boolean, and never on a 33-byte step
+        def latch_not_bool(d):
+            d["plans"][0]["steps"][3]["needs_latch_clear"] = "yes"
+        msg = _bad(tmp, latch_not_bool)
+        assert "step 4 'ripple-fb'" in msg and "needs_latch_clear" in msg
+
+        def latch_on_33(d):
+            d["plans"][0]["steps"][10]["needs_latch_clear"] = True
+        msg = _bad(tmp, latch_on_33)
+        assert "step 11 'ripple-ff'" in msg and "sets the latch itself" in msg
+
+        def latch_on_idle(d):
+            d["plans"][0]["steps"][0]["needs_latch_clear"] = True
+        assert "unknown key(s) for a idle-rates step: needs_latch_clear" in _bad(tmp, latch_on_idle)
 
         def dup_id(d):
             d["plans"][0]["steps"][1]["id"] = "idle-rates-nolog"
@@ -425,6 +470,11 @@ def test_plan_collect_copies_matched_logs_and_leaves_the_card_unchanged():
         with io.open(os.path.join(d, "summary.txt"), encoding="utf-8") as fh:
             txt = fh.read()
         assert "Card files that match no step: 3" in txt
+        # WQ-082: the grid rule, its detail and the post-hoc Teensy-side check
+        assert PL.SUMMARY_COLS[-2:] == ["packet_rate_detail", "teensy_check"]
+        assert rows[1][11] == "PASS" and rows[1][12].startswith("post-hoc: the D-623 phase error")
+        assert txt.count("  Teensy side: post-hoc: the D-623 phase error") == 3
+        assert "Packet rate: WQ-082 send-grid rule" in txt
         for n in ("RL0009.BLG", "RL0010.BLG", "ML0001.BLG"):
             assert n in txt
         assert "RL0010.BLG" in buf.getvalue()
@@ -599,7 +649,7 @@ def test_l4_write_record_retries_a_held_file():
 
 
 def test_l5_plan_menu_rejects_zero_and_negative_numbers():
-    answers = ["0", "-1", "3", "b"]
+    answers = ["0", "-1", "4", "b"]
     seen = []
     orig_ask, orig_start = A.ask, PL.start_new
     A.ask = lambda prompt, default="": answers.pop(0)
@@ -611,7 +661,7 @@ def test_l5_plan_menu_rejects_zero_and_negative_numbers():
             from pi_emulator.selftest import plan_args
             PL.plan_menu(plan_args(tmp), None, None)
         assert not answers and not seen
-        assert buf.getvalue().count("Type a plan number from 1 to 2.") == 3
+        assert buf.getvalue().count("Type a plan number from 1 to 3.") == 3
     finally:
         A.ask, PL.start_new = orig_ask, orig_start
         shutil.rmtree(tmp, ignore_errors=True)
@@ -639,6 +689,123 @@ def test_l6_live_ems_params_are_checked_and_doubles_coerced():
                 raise AssertionError(bad)
         assert "cost_j_path" in PL.node_parameters("sdp")
         assert {"soc_low", "soc_high"} <= PL.node_parameters("simple")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ── WQ-082 Bench Plan Validity: the look-ahead latch ───────────────────────
+def test_wq082_latch_conflicts_and_warning_lines():
+    by = dict((p.id, p) for p in PL.load_plans())
+    b, w, f = by["fw39-bench"], by["fw39-bench-wq073"], by["fw39-ffoff"]
+    assert PL.latch_conflicts(b) == [] and PL.latch_conflicts(f) == []
+    conf = PL.latch_conflicts(w)
+    assert [(s.number, s.id, x.number) for s, x in conf] == [
+        (7, "ripple-fb", 4), (10, "step-22", 4), (12, "live-simple-ftp75", 4),
+        (13, "live-sweep", 4), (14, "live-sdp-ftp75", 4)]
+    # a selection without the 33-byte steps has no conflict
+    assert PL.latch_conflicts(w, [1, 2, 3, 7, 10]) == []
+    assert [s.number for s, _x in PL.latch_conflicts(w, [6, 10])] == [10]
+    # the image has the unlatch: no warning at all
+    assert PL.latch_warning(w, None, True) == []
+    for ans, word in ((False, "the image has no WQ-073 unlatch"),
+                      (None, "WQ-073 is not confirmed")):
+        lines = PL.latch_warning(w, None, ans)
+        assert lines[0].startswith("WARNING: look-ahead latch (%s)" % word), lines
+        assert "  step 7 ripple-fb" in lines and "  step 14 live-sdp-ftp75" in lines
+        assert "  step 3 vesc-warmup" not in lines        # before the first 33-byte step
+        assert lines[-1] == "Rule used: %s." % PL.UNLATCH_RULE
+        assert "cannot tell them apart" in lines[-1] and "operator's answer" in lines[-1]
+        assert all(ord(c) < 128 for ln in lines for c in ln)
+    # the latch-safe order: no WARNING, only the power-cycle note
+    lines = PL.latch_warning(b, None, None)
+    assert not any(ln.startswith("WARNING") for ln in lines)
+    assert lines[0].startswith("NOTE: steps 3, 4, 5, 6, 7, 8 need the look-ahead latch clear")
+    assert PL.latch_warning(f, None, None) == []             # FF compiled out
+    assert PL.latch_warning(b, [1, 2, 9], None) == []        # nothing needs it clear
+    # a resume: the done 33-byte step 3 still set the latch; only pending steps are listed
+    lines = PL.latch_warning(w, list(range(1, 15)), None, pending=[10, 11, 12])
+    assert lines[0].endswith("run after the 33-byte step 4 exact-tick-log, so they would run "
+                             "FFL-18 under the hold rule:"), lines[0]
+    assert [ln for ln in lines if ln.startswith("  step ")] == ["  step 10 step-22",
+                                                               "  step 12 live-simple-ftp75"]
+    assert PL.latch_warning(w, list(range(1, 15)), None, pending=[11]) == []
+
+
+def _latch_def():
+    d = loopback_plan_def()
+    d["steps"][0] = {"id": "loop22", "kind": "profile", "purpose": "test: 22-byte, latch clear",
+                     "profile": "selftest:loopback", "lookahead": "off", "run_log": True,
+                     "rate_every": 0.5, "needs_latch_clear": True}
+    d["steps"].reverse()            # the 33-byte loopback first, then the 22-byte step
+    return d
+
+
+class _NoPrompt(object):
+    def __call__(self, prompt, valid):
+        raise AssertionError("unexpected prompt %r" % prompt)
+
+
+def test_wq082_start_asks_and_the_operator_can_abort_before_a_folder():
+    tmp = _tmp()
+    try:
+        sc = Script(["n", "a"])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rec, d, _fake = loopback_plan(tmp, plan_def=_latch_def(), choose=sc, quiet=False)
+        assert rec is None and d is None
+        assert [p for p, _a in sc.asked] == [PL.UNLATCH_PROMPT, "[C] continue anyway  [A] abort: "]
+        text = buf.getvalue()
+        assert "WARNING: look-ahead latch (the image has no WQ-073 unlatch)" in text
+        assert "  step 2 loop22" in text and "Rule used: " in text
+        assert "NOT STARTED (look-ahead latch)" in text
+        assert not any(x.startswith("plan_") for x in os.listdir(tmp))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_wq082_unlatch_yes_runs_without_a_warning_and_records_the_answer():
+    tmp = _tmp()
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rec, d, fake = loopback_plan(tmp, plan_def=_latch_def(), choose=_NoPrompt(),
+                                         quiet=False, args_kw={"unlatch": "yes"})
+        assert rec["status"] == "complete", rec["status"]
+        assert "WARNING: look-ahead latch" not in buf.getvalue()
+        lc = _on_disk(d)["latch_check"]
+        assert lc["answer"] == "yes" and lc["needs_latch_clear"] == [2]
+        assert lc["conflicts"] == [[2, 1]] and lc["rule"] == PL.UNLATCH_RULE
+        # the fake saw a 33-byte frame before step 1's Run
+        assert fake.la_seen_at_run_entry[0] is True
+        for s in _on_disk(d)["steps"]:
+            v = s["packet_rate_verdict"]
+            assert v in ("PASS", "WARN", "FAIL"), v            # a verdict of the grid rule
+            assert s["packet_rate_detail"].startswith(v + " - "), s["packet_rate_detail"]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_wq082_unattended_run_warns_without_asking():
+    tmp = _tmp()
+    try:
+        plan = PL.validate_plan(_latch_def(), _profs())
+        from pi_emulator.selftest import plan_args
+        args = plan_args(tmp, yes=True)
+        lines = []
+        lc = PL.latch_check(plan, args, [1, 2], out=lines.append, choose=_NoPrompt())
+        assert lc["answer"] == "unknown" and lc["conflicts"] == [[2, 1]]
+        assert lines[0].startswith("WARNING: look-ahead latch (WQ-073 is not confirmed)")
+        args = plan_args(tmp, unlatch="no")
+        lines = []
+        lc = PL.latch_check(plan, args, [1, 2], out=lines.append, choose=Script(["c"]))
+        assert lc["answer"] == "no" and lines[0].startswith("WARNING")
+        # no step needs the latch clear: no question, no line
+        lines = []
+        lc = PL.latch_check(plan, plan_args(tmp), [1], out=lines.append, choose=_NoPrompt())
+        assert lc["answer"] is None and lc["needs_latch_clear"] == [] and lines == []
+        # the command line takes --unlatch
+        a = A.build_parser().parse_args(["plan", "run", "fw39-bench", "--unlatch", "no"])
+        assert a.unlatch == "no"
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
