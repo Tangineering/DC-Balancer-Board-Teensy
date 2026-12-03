@@ -23,6 +23,8 @@ What it models, and how it differs from ROS 2:
     subscription (the DDS compatibility rule), and the pair is logged once.
   * Timers keep their phase (next = previous + period) and skip missed
     periods, as rcl timers do; the first call is one period after creation.
+    With a Graph.stalls recorder (WQ-081) each timer firing is ticked as
+    "<node>/timer<i>", so a timer more than 30 ms late is a stalls.csv row.
   * Parameters: `--ros-args -p name:=value` overrides with the ROS type rules
     (integer, double, bool, string); an override whose type differs from the
     declared default raises InvalidParameterTypeException, as rclpy does
@@ -275,8 +277,14 @@ class Timer(object):
         self.node = node
         self.period = float(period)
         self.callback = callback
-        self.next = time.perf_counter() + self.period
+        now = time.perf_counter()
+        self.next = now + self.period
         self.cancelled = False
+        # WQ-081: the run's stall record names each timer <node>/timer<i>.
+        self.stall_key = "%s/timer%d" % (node._name, len(node._timers))
+        st = getattr(node._graph, "stalls", None)
+        if st is not None:
+            st.seed(self.stall_key, st.clock())
 
     def cancel(self):
         self.cancelled = True
@@ -393,16 +401,19 @@ class Node(object):
             while self._ready:
                 sub = self._ready.popleft()
                 if sub.queue:
-                    work.append((sub.callback, sub.queue.popleft()))
+                    work.append((sub.callback, sub.queue.popleft(), None))
             for t in due:
                 t.next += t.period
                 if t.next <= now:                       # skip missed periods, keep the phase
                     t.next += (int((now - t.next) / t.period) + 1) * t.period
-                work.append((t.callback, None))
-        for cb, msg in work:
+                work.append((t.callback, None, t))
+        st = getattr(self._graph, "stalls", None)      # WQ-081 stall record
+        for cb, msg, timer in work:
             if self._stop.is_set():
                 return
-            if msg is None:
+            if timer is not None:
+                if st is not None:
+                    st.tick(timer.stall_key, expected_s=timer.period)
                 cb()
             else:
                 cb(msg)
@@ -431,6 +442,7 @@ class Graph(object):
         self.qos_mismatch = set()
         self.errors = []            # (node thread name, text)
         self.shutting_down = False
+        self.stalls = None          # WQ-081: a stalls.StallRecorder, or None
 
     def activate(self):
         install_modules()

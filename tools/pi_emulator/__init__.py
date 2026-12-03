@@ -15,6 +15,10 @@ Version 1.2 (WQ-079 Bench Test Plans) adds test plans (plan.py,
 data/test_plans.json): a whole bench session queued once and run step by
 step through the single-run path, with plan.json, resume and plan-collect.
 
+Version 1.3 adds the send-grid verdict (WQ-082 Bench Plan Validity, grid.py)
+and the stall record (WQ-081 Emulator Node Clock, stalls.py: stalls.csv in
+every run folder; the clock record in self-test and sidecar.json).
+
 Operator procedure: docs/LAPTOP_PI_EMULATOR.md.  Stdlib only; Python 3.8+
 (the SDP node also needs numpy and scipy).
 """
