@@ -8,7 +8,10 @@ LOGS = {
     "RL0261": "plan_fw39-ffoff_20261202_145223/01_ripple-ffoff_*",
     "RL0269": "plan_fw39-bench_20261202_173610/05_ripple-ff_*",
     "RL0271": "plan_fw39-bench_20261202_173610/06_ripple-fb_20261202_175050",
-    "RL0232": "plan_fw39-bench_20261201_203437/05_ripple-ff_*",
+    "RL0246": "plan_fw39-bench_20261202_134354/07_ftp75-ff_*",
+    "RL0266": "plan_fw39-bench_20261202_165139/07_ftp75-ff_*",
+    "RL0272": "plan_fw39-bench_20261202_173610/07_ftp75-ff_*",
+    "RL0232":"plan_fw39-bench_20261201_203437/05_ripple-ff_*",
     "RL0233": "plan_fw39-bench_20261201_203437/06_ripple-fb_*",
 }
 _cache = {}

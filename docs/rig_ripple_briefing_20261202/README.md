@@ -120,13 +120,28 @@ encoder is on a different shaft, so the angle origin of the state-C trace differ
 In states A and B the current follows one large swing per revolution. In state C this swing is about one third as
 large, and the smaller twice-per-revolution content becomes visible.
 
+Figure 4 shows the speed, the tracking error and the motor current command over 2 s of the 2.2 m/s hold.
+
+![Figure 4](fig5_trace_constant_speed.png)
+
+*Figure 4 - Top: speed reference and measured speed. Middle: tracking error (measured minus reference speed).
+Bottom: motor current command. Feedforward + feedback controller. Window: 30-32 s from the start of motion (about
+9 revolutions inside the last 6 s of the 2.2 m/s hold), in a run of about 64 s.*
+
+The motor current command shows the effect of the rig changes most clearly: its once-per-revolution swing is about
+1 A peak to peak in state A, smaller in state B and smallest in state C. Apart from brief dips, the tracking error
+stays within about +/-30 mm/s in all three states, and much of it is at frequencies above the once-per-revolution
+rate. The brief
+dips of 40-75 mm/s once per revolution in states A and B last only a few milliseconds, which is too short for a real
+change of flywheel speed. They are an encoder measurement effect, which is outside the scope of this briefing.
+
 ### 4.3 Drive cycles
 
-Figure 4 shows the ripple and the speed-tracking error on the two drive cycles.
+Figure 5 shows the ripple and the speed-tracking error on the two drive cycles.
 
-![Figure 4](fig4_cycles.png)
+![Figure 5](fig4_cycles.png)
 
-*Figure 4 - Left: once-per-revolution motor current. Right: RMS speed-tracking error. Window: from 2 s after the
+*Figure 5 - Left: once-per-revolution motor current. Right: RMS speed-tracking error. Window: from 2 s after the
 start of motion to the end of the speed command (311-316 s of a 313-318 s cycle); the ripple fit uses the samples
 above 0.8 m/s (about 81 % of the window).*
 
@@ -135,6 +150,18 @@ the flywheel offset and to 0.12 A with the encoder move; on the energy-managemen
 and to 0.11 A. The speed-tracking error fell from 15.7 mm/s to 14.3 mm/s and to 13.2 mm/s on the FTP-75 cycle, and
 from 16.3 mm/s to 14.9 mm/s and to 13.8 mm/s on the energy-management run. The total reduction is 16 % on both
 cycles.
+
+Figure 6 shows the same three signals over 4 s of the FTP-75 cycle.
+
+![Figure 6](fig6_trace_ftp75.png)
+
+*Figure 6 - Top: speed reference and measured speed. Middle: tracking error. Bottom: motor current command.
+Feedforward + feedback controller. Window: 166-170 s from the start of motion, a gentle deceleration and
+acceleration at 1.07-1.21 m/s, in a cycle of about 318 s.*
+
+All three states follow the reference within about 35 mm/s. In state A the tracking error and the current command
+swing once per revolution; in state C this swing is much smaller, and the current command follows the slow change of
+the reference more closely.
 
 ## 5 Limits of the interpretation
 

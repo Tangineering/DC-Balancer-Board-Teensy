@@ -90,4 +90,28 @@ ax[1].set_ylim(0, 18)
 h, l = ax[0].get_legend_handles_labels(); fig.legend(h, l, fontsize=8, frameon=False, ncol=3, loc="upper center")
 fig.tight_layout(rect=(0, 0, 1, 0.92)); fig.savefig(OUT + "/fig4_cycles.png"); plt.close(fig)
 
+
+# ---- Figures 5 and 6: time traces (reference and speed, tracking error, motor current), states A/B/C overlaid
+def traces(logs, t0, t1, fname):
+  with plt.rc_context({"font.size": 11.5}):
+    fig, ax = plt.subplots(3, 1, figsize=(7.2, 4.6), sharex=True)
+    for i, (s, n) in enumerate(zip("ABC", logs)):
+        D = load(n); t = D["t"]; j = np.flatnonzero(D["v_sp"] > 0.005)[0]; tau = t - t[j]
+        m = (tau >= t0) & (tau <= t1)
+        if i == 0:
+            ax[0].plot(tau[m], D["v_sp"][m], color="k", lw=1.2, ls="--", label="Reference", zorder=5)
+        ax[0].plot(tau[m], D["v_act"][m], color=C[s], lw=0.8, label="State " + s)
+        ax[1].plot(tau[m], 1000 * (D["v_act"][m] - D["v_sp"][m]), color=C[s], lw=0.8)
+        ax[2].plot(tau[m], D["I_cmd"][m], color=C[s], lw=0.8)
+    ax[0].set_ylabel("Speed [m/s]"); ax[1].set_ylabel("Tracking error\n[mm/s]"); ax[2].set_ylabel("Motor current\ncommand [A]")
+    ax[1].axhline(0, color="0.3", lw=0.6)
+    ax[2].set_xlabel("Time from start of motion [s]"); ax[2].set_xlim(t0, t1)
+    for a in ax: a.grid(alpha=.3)
+    ax[0].legend(fontsize=10, frameon=False, ncol=4, loc="lower center", bbox_to_anchor=(0.5, 1.0))
+    fig.tight_layout(); fig.savefig(OUT + "/" + fname); plt.close(fig)
+
+
+traces(LOGS[FF], 30.0, 32.0, "fig5_trace_constant_speed.png")   # 2.2 m/s hold (profile time 33-35 s)
+traces(["RL0246", "RL0266", "RL0272"], 166.0, 170.0, "fig6_trace_ftp75.png")
+
 print("ok")
