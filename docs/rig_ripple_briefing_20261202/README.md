@@ -30,15 +30,24 @@ Two speed controllers were tested:
 - A **feedforward + feedback** controller, which adds a term computed from the upcoming speed command.
 
 Table 1 defines the three rig states and gives the reduction of the once-per-revolution ripple against the previous
-state. The ranges cover both controllers at the 1.5-2.7 m/s holds and the two drive cycles (section 4).
+row. For comparison, the first row is the original feedback controller of firmware v18, measured on the rig in
+August. The ranges cover both present controllers at the 1.5-2.7 m/s holds and the two drive cycles (section 4); the
+comparison with the original controller uses the 1.0 and 1.5 m/s holds, the only matching speeds.
 
-Table 1 - Rig states tested and ripple reduction against the previous state.
+Table 1 - Configurations tested and ripple reduction against the previous row.
 
-| State | Rear flywheels | Encoder location | Ripple reduction, constant speed | Ripple reduction, drive cycles |
-|---|---|---|---|---|
-| A | Approximately in phase | Rear driveshaft | Reference | Reference |
-| B | 180 degrees apart | Rear driveshaft | 16-36 % | 15-16 % |
-| C | 180 degrees apart | Front driveshaft | 33-69 % (57-75 % against A) | 60-64 % (67-69 % against A) |
+| Configuration | Drive controller | Rear flywheels | Encoder location | Ripple reduction, constant speed | Ripple reduction, drive cycles |
+|---|---|---|---|---|---|
+| Original | Firmware v18 feedback controller | (August rig) | Rear driveshaft | Reference | Not measured |
+| A | Present controllers | Approximately in phase | Rear driveshaft | 54-82 % | Not measured (reference for B) |
+| B | Present controllers | 180 degrees apart | Rear driveshaft | 16-36 % | 15-16 % |
+| C | Present controllers | 180 degrees apart | Front driveshaft | 33-69 % (57-75 % against A; 92-94 % against the original at 1.5 m/s) | 60-64 % (67-69 % against A) |
+
+The original-controller values come from four holds in two logs: 1.22-1.49 A at 1.0 m/s and 2.43 A at 1.5 m/s,
+against 0.43-0.56 A in state A. The step from the original row to state A is not one change. It combines the new
+controller with the rig changes made between August and December, including a new encoder disc; in August the
+measured speed ripple at 1.5 m/s was about three times larger (0.051 m/s against 0.015 m/s). In addition, the August
+sample is small (one 7 s hold at 1.5 m/s), and no drive cycle was run on the original controller.
 
 ## 3 Tests and method
 
@@ -120,13 +129,13 @@ encoder is on a different shaft, so the angle origin of the state-C trace differ
 In states A and B the current follows one large swing per revolution. In state C this swing is about one third as
 large, and the smaller twice-per-revolution content becomes visible.
 
-Figure 4 shows the speed, the tracking error and the motor current command over 2 s of the 2.2 m/s hold.
+Figure 4 shows the speed, the tracking error and the motor current command over 1 s of the 2.2 m/s hold.
 
 ![Figure 4](fig5_trace_constant_speed.png)
 
 *Figure 4 - Top: speed reference and measured speed. Middle: tracking error (measured minus reference speed).
-Bottom: motor current command. Feedforward + feedback controller. Window: 30-32 s from the start of motion (about
-9 revolutions inside the last 6 s of the 2.2 m/s hold), in a run of about 64 s.*
+Bottom: motor current command. Feedforward + feedback controller. Window: 30-31 s from the start of motion (about
+4.6 revolutions inside the last 6 s of the 2.2 m/s hold), in a run of about 64 s.*
 
 The motor current command shows the effect of the rig changes most clearly: its once-per-revolution swing is about
 1 A peak to peak in state A, smaller in state B and smallest in state C. Apart from brief dips, the tracking error
@@ -151,13 +160,13 @@ and to 0.11 A. The speed-tracking error fell from 15.7 mm/s to 14.3 mm/s and to 
 from 16.3 mm/s to 14.9 mm/s and to 13.8 mm/s on the energy-management run. The total reduction is 16 % on both
 cycles.
 
-Figure 6 shows the same three signals over 4 s of the FTP-75 cycle.
+Figure 6 shows the same three signals over 2 s of the FTP-75 cycle.
 
 ![Figure 6](fig6_trace_ftp75.png)
 
 *Figure 6 - Top: speed reference and measured speed. Middle: tracking error. Bottom: motor current command.
-Feedforward + feedback controller. Window: 166-170 s from the start of motion, a gentle deceleration and
-acceleration at 1.07-1.21 m/s, in a cycle of about 318 s.*
+Feedforward + feedback controller. Window: 167-169 s from the start of motion, around a speed minimum and
+the start of an acceleration at 1.07-1.14 m/s, in a cycle of about 318 s.*
 
 All three states follow the reference within about 35 mm/s. In state A the tracking error and the current command
 swing once per revolution; in state C this swing is much smaller, and the current command follows the slow change of

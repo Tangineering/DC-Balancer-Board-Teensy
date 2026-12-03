@@ -111,7 +111,7 @@ def traces(logs, t0, t1, fname):
     fig.tight_layout(); fig.savefig(OUT + "/" + fname); plt.close(fig)
 
 
-traces(LOGS[FF], 30.0, 32.0, "fig5_trace_constant_speed.png")   # 2.2 m/s hold (profile time 33-35 s)
-traces(["RL0246", "RL0266", "RL0272"], 166.0, 170.0, "fig6_trace_ftp75.png")
+traces(LOGS[FF], 30.0, 31.0, "fig5_trace_constant_speed.png")   # 2.2 m/s hold (profile time 33-34 s)
+traces(["RL0246", "RL0266", "RL0272"], 167.0, 169.0, "fig6_trace_ftp75.png")
 
 print("ok")
