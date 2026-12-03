@@ -1,0 +1,10 @@
+136577.417316 [BUILD] fw=39 BENCH_TEST=1 HIL_SIM=0 USE_ETHERNET=1 USE_DRIVE_FEEDFORWARD=1 FC_CHARGE_ALLOWED=0
+136577.417326 Idle keys: T = State 98 (TEST) | S = 1 Hz sensor stream on/off | L = Run log on/off (RLnnnn.BLG, samples Idle/Run/Finish) | # = loop/share/drive rates since the last # (also in Run) | ? = this list
+136577.449673 Run log: armed (opens now; 'L' again in Idle closes it)
+136577.561882 [SD] logging -> RL0270.BLG
+136577.561912 [SD] Run log open in 113 ms (samples through Idle, Run and Finish)
+136580.563794 State 1 -> State 2 (RUN)
+136580.584729 rate: dt=24613960us loops=42828 share=19 drive=11 | loop=1739.99Hz share=0.77Hz drive=0.45Hz
+136585.581631 rate: dt=4996903us loops=8467 share=4233 drive=2499 | loop=1694.45Hz share=847.12Hz drive=500.11Hz
+136586.472236 [pi_emulator] USB COM8 lost: serial read failed (WinError 995)
+136590.923585 [pi_emulator] USB not connected: b'L' not sent
