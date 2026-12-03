@@ -11,12 +11,13 @@ The telemetry `error_code` obeys the following rule from fw v39 (WQ-086 revision
 - 0x11 `ENC_LOSS` names a latch by the encoder loss guard. The guard latches when, in a closed-loop drive mode (State 2, or the State-98 `D`, `Y` and `V` modes), the drive command is at or above 6 A, the published speed `v_actual` is under 0.10 m/s and the bus-side source power is over 2.0 W, all for 300 ms.
 - The telemetry `fault_flags` word for this latch is 0x8000 ERROR alone, because `fault_flags` has no free cause bit. `error_code` is the only name of the cause. The Pi rule S-11 (any `fault_flags` bit set → SAFE) fires as for every other latch.
 - The guard is not compiled under `HIL_SIM`, so an HIL run never reports 0x11.
+- The new rule S-29 on the sheet Safety & Timeouts records the guard; its owner is the Teensy, and the Pi needs no new action.
 
 The previous Signal Table list of `error_code` values (Signal Table N24) also lacked 0x10 `HIL_STALE`; this revision adds it with 0x11.
 
 ## 3. Row insertions
 
-No row was inserted, moved or deleted on any sheet. The cell references in Section 4 are the same in both revisions.
+One row was appended: row 31 of the sheet Safety & Timeouts (rule S-29), after the last row. No row was moved or deleted, so every other cell reference in Section 4 is the same in both revisions.
 
 ## 4. Changed cells
 
@@ -40,11 +41,18 @@ Table 2 lists the 2 changed cells of the sheet Packet Format. For A1, only the f
 
 ### 4.3 Safety & Timeouts
 
-Table 3 lists the 1 changed cell of the sheet Safety & Timeouts.
+Table 3 lists the 1 changed cell and the 7 new cells of the sheet Safety & Timeouts. Row 31 takes the row format of row 29 (the white/grey stripe continues).
 
 | Cell | Old row | Old value | New value | Source |
 |---|---|---|---|---|
 | A1 | 1 | Safety Rules, Timeouts & Fallback Logic \| Rev 2026-11-30B \| Teensy thresholds verified against teensy_controller.ino fw v39 (WQ-059 revision) | Safety Rules, Timeouts & Fallback Logic \| Rev 2026-12-03A \| Teensy thresholds verified against teensy_controller.ino fw v39 (WQ-086 revision) | Revision and firmware labels only |
+| A31 | new | (empty) | S-29 | WQ-086, D-151 |
+| B31 | new | (empty) | Encoder loss: closed velocity loop at \|I_cmd\| >= 6.0 A, \|v_actual\| < 0.10 m/s and bus-side source power > 2.0 W | WQ-086, D-151 |
+| C31 | new | (empty) | Teensy | WQ-086 |
+| D31 | new | (empty) | 300 ms and 50 ticks; up to 4 failing ticks per window tolerated | `ENC_LOSS_DWELL_MS`, `ENC_LOSS_MIN_SAMPLES`, `ENC_LOSS_DIP_MAX` |
+| E31 | new | (empty) | Flag FAULT_ERROR (0x8000) alone, error_code 0x11 ENC_LOSS → State 99; motor stopped on the same pass | `encLossGuardTick()`, `doState99()` |
+| F31 | new | (empty) | Latched | — |
+| G31 | new | (empty) | encLossGuardTick() in detectFaults() (fw v39 WQ-086, D-151); all bounds TODO(calibrate). Runs in State 2 and in State 98 'D' / 'Y' / 'V', also under BENCH_TEST 1; never in manual current, 'T' or 'W'; compiled out under HIL_SIM. fault_flags has no free cause bit, so only error_code names it. A locked wheel at the rail also latches. The power bound assumes no charger draw on VBUS (revisit with fw v40 FC charging, WQ-043). | D-151 |
 
 ### 4.4 Interface Config
 

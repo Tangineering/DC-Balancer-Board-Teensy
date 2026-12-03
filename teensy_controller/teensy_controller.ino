@@ -176,12 +176,16 @@
  *   throughout while the railed drive loop ran the rig away (bus-side source power past 45 W, no
  *   fault). encLossGuardTick(), called last in detectFaults() OUTSIDE the !BENCH_TEST blocks,
  *   latches triggerFault(FAULT_ERROR, ERR_ENC_LOSS = 0x11) when, for ENC_LOSS_DWELL_MS 300 ms and
- *   at least ENC_LOSS_MIN_SAMPLES 50 ticks, the velocity loop is closed on the encoder (State 2;
- *   State 98 'D' / 'Y' / 'V'; never manual current, 'T' or 'W'), |current| >= 6.0 A
- *   (ENC_DIR_RUNAWAY_I_FRAC reused), |v_actual| < ENC_LOSS_V_MAX 0.10 m/s and P_fc_actual +
- *   P_batt_actual > ENC_LOSS_P_MIN_W 2.0 W (all TODO(calibrate)). The power bound clears the
- *   first-Run VESC boot stall (0.1 W); the dwell clears a working launch (longest 0.137 s over 34
- *   Run logs). State 99 phase 0 stops the motor on the same pass. Compiled out under HIL_SIM. A
+ *   at least ENC_LOSS_MIN_SAMPLES 50 ticks, the velocity loop is closed on the encoder (State 2
+ *   whatever manualMotorMode holds; State 98 'D' / 'Y' always, 'V' and 'R' in 'V' mode; never
+ *   manual current 'A', 'T' or 'W', nor the standalone 'V' branch during a 'G' bring-up),
+ *   |current| >= 6.0 A (ENC_DIR_RUNAWAY_I_FRAC reused), |v_actual| < ENC_LOSS_V_MAX 0.10 m/s and
+ *   P_fc_actual + P_batt_actual > ENC_LOSS_P_MIN_W 2.0 W (all TODO(calibrate); the power bound
+ *   assumes no charger draw on VBUS, TODO(fw40)). Up to ENC_LOSS_DIP_MAX 4 ticks per window that
+ *   fail only the current / speed / power conditions are absorbed (review round); a loop that is
+ *   no longer closed closes the window at once. The power bound clears the first-Run VESC boot
+ *   stall (0.1 W); the dwell clears a working launch (longest 0.145 s over 33 Run logs with the
+ *   dip tolerance). State 99 phase 0 stops the motor on the same pass. Compiled out under HIL_SIM. A
  *   locked wheel at the rail also latches. fault_flags has no free bit, so the latch word is
  *   0x8000 alone. The State-98 'S' dump prints an encLossGuard line. No wire, BLG or HIL-frame
  *   layout change; error_code gains a value (signal table 2026-12-03A). Records:
@@ -3318,7 +3322,7 @@ constexpr float ENC_SLOT_PITCH_M = (TWO_PI_F * FLYWHEEL_RADIUS_M) / ENCODER_SLOT
 // velocity loop pushes hard, the published speed stays at standstill and the sources are
 // delivering real power - all three for ENC_LOSS_DWELL_MS. Evidence: the 2026-12-02 17:37 bench
 // runaway (logs/plan_fw39-bench_20261202_173610/06_ripple-fb_20261202_173740/telemetry.csv,
-// v_actual -0.0 on every packet while the bus-side source power rose past 45 W) and the 34 Run
+// v_actual -0.0 on every packet while the bus-side source power rose past 45 W) and the 33 Run
 // logs RL0230-RL0274 of the fw39-bench plans. Every figure is TODO(calibrate) on the bench.
 //
 // Current gate: the direction detector's fraction, reused (0.5 x MOTOR_I_CMD_MAX = 6.0 A). A
@@ -3334,15 +3338,29 @@ constexpr float ENC_SLOT_PITCH_M = (TWO_PI_F * FLYWHEEL_RADIUS_M) / ENCODER_SLOT
 // computeDerivedSignals() publishes). The first-Run VESC boot stall (+12 A commanded, motor not
 // driven) reads 0.00-0.13 W in RL0264 / RL0269 / RL0271 and 0.26-0.51 W in the runaway's own
 // pre-launch telemetry (one 0.008 A ADC count of I_batt is 0.13 W at 16 V). The runaway passed
-// 2.05 W 0.38 s after Run entry and 11.4 W 0.68 s after it. 2.0 W is 4x the highest stall
-// reading. TODO(calibrate)
+// 2.05 W 0.38 s after Run entry and 11.4 W 0.68 s after it. 2.0 W is about 3.9x the highest
+// pre-launch reading (0.51 W). TODO(calibrate)
+// TODO(fw40): the bound is on TOTAL bus-side power and assumes no charger draws from VBUS. With
+// FC charging (fw v40, D-143, WQ-043) or a State-98 charger session during a 'V' run, charger
+// draw plus the first-Run VESC boot stall could pass it; revisit there. Not gated on
+// FC_CHARGE_ENABLE, which would blind the guard while charging.
 #define ENC_LOSS_P_MIN_W          2.0f     // W, bus-side source power
-// Dwell. Over the 34 fw39-bench Run logs the longest unbroken span with all three conditions
-// true on a WORKING encoder is 0.137 s (RL0248, at the instant of a launch; 0.157 s at a 1 W
-// bound); 300 ms is 2.2x that. The runaway would have latched 0.68 s after Run entry, at a
-// bus-side power of about 11 W, below the 12.4 W at which RL0271's working launch read
-// 0.58 m/s. TODO(calibrate)
+// Dwell. Over the 33 fw39-bench Run logs the longest qualifying span on a WORKING encoder is
+// 0.138 s with no dip tolerance and 0.145 s with ENC_LOSS_DIP_MAX 4 (RL0248 / RL0245, at the
+// instant of a launch); 300 ms is 2.07x the latter. The runaway would have latched 0.68 s after
+// Run entry, at a bus-side power of about 11 W, below the 12.4 W at which RL0271's working launch
+// read 0.58 m/s. TODO(calibrate)
 #define ENC_LOSS_DWELL_MS         300u
+// Dip tolerance (review round), the WQ-063 pattern (ENC_DIR_RUNAWAY_DIP_MAX 4): up to this many
+// ticks per window that fail ONLY the current / speed / power conditions are absorbed - they
+// neither close the window nor count toward ENC_LOSS_MIN_SAMPLES; the next one closes it. A loop
+// that is no longer closed on the encoder closes the window at once. Without it one flicker of
+// the power reading near 2.0 W or one EMI speed spike restarts the 300 ms window, so a noisy real
+// loss could never latch. 4 covers a 1-2 tick ADC flicker twice per window and is 1.5 % of the
+// ~264 ticks of a 300 ms window at the vehicle's ~1136 us loop; it lengthens the longest working
+// span of the 33-log replay by 7 ms (0.138 -> 0.145 s). A working encoder that leaves the region
+// fails every tick, so the window closes 5 ticks later. TODO(calibrate)
+#define ENC_LOSS_DIP_MAX          4u
 // Sample floor, as OV_BUS_PERSIST_MIN_SAMPLES: a loop stall (an SD open, about 35 ms) must not let
 // two samples bracketing the stall count as a sustained window. 300 ms is about 264 passes at the
 // vehicle's ~1136 us loop, so 50 samples only bites on a stalled loop.
@@ -8681,19 +8699,24 @@ const char* errorCodeStr(uint8_t code) {
 // |v_actual| of at least ENC_DIR_RUNAWAY_V_MIN, and under BENCH_TEST detectFaults() runs only the
 // overvoltage and UV-dwell checks.
 //
-// THE PER-TICK CONDITION, all required on the same tick (any miss closes the window):
-//   0. the velocity loop is CLOSED on the measured encoder (encLossLoopClosed() below);
+// THE PER-TICK CONDITIONS:
+//   0. the velocity loop is CLOSED on the measured encoder (encLossLoopClosed() below). A tick
+//      that fails it closes the window AT ONCE;
 //   1. |current| >= ENC_LOSS_I_FRAC x MOTOR_I_CMD_MAX (6.0 A, the previous tick's post-clamp
 //      command, the direction detector's pairing);
 //   2. |v_actual| <  ENC_LOSS_V_MAX (0.10 m/s, no valid speed);
 //   3. P_fc_actual + P_batt_actual > ENC_LOSS_P_MIN_W (2.0 W bus-side: the motor is driven).
-// The window latches when it has stayed open for ENC_LOSS_DWELL_MS (300 ms) AND counted
-// ENC_LOSS_MIN_SAMPLES ticks. Condition 3 is what separates the runaway from the first-Run VESC
-// boot stall (+12 A commanded for about 5 s at 0.1 W, the VESC not yet driving); the dwell is
-// what separates it from a working launch, whose encoder reports speed within about 0.14 s of
-// the current onset. A mechanically locked wheel at the rail also satisfies all three (copper
-// loss alone is about 4.9 W bus-side at 12 A, R = 22.6 mOhm) and latches too; the guard does not
-// separate the two, and both end with the motor stopped.
+// A window opens on a tick that meets 0-3. Inside it, a tick that meets 0 but fails any of 1-3
+// is a DIP (review round, the WQ-063 pattern): up to ENC_LOSS_DIP_MAX dips per window are
+// absorbed (they do not close the window and do not count toward ENC_LOSS_MIN_SAMPLES); the next
+// one closes it. The window latches on a tick that meets 0-3 once it has been open for
+// ENC_LOSS_DWELL_MS (300 ms) AND counted ENC_LOSS_MIN_SAMPLES qualifying ticks. Condition 3 is
+// what separates the runaway from the first-Run VESC boot stall (+12 A commanded for about 5 s at
+// 0.1 W, the VESC not yet driving); the dwell is what separates it from a working launch, whose
+// encoder reports speed within about 0.15 s of the current onset. A mechanically locked wheel at
+// the rail also satisfies all three (copper loss alone is about 4.9 W bus-side at 12 A,
+// R = 22.6 mOhm) and latches too; the guard does not separate the two, and both end with the
+// motor stopped.
 //
 // ON TRIP: triggerFault(FAULT_ERROR, ERR_ENC_LOSS) -> State 99, whose phase 0 runs on this same
 // loop pass (the state machine follows detectFaults()) and stops the motor through
@@ -8705,28 +8728,42 @@ const char* errorCodeStr(uint8_t code) {
 // simulator artefacts ending a campaign leg (a plant held at standstill against the rail). The
 // function keeps its symbol and clears its window, so callers and tests link identically.
 bool     encLossArmed       = false;   // condition 0 held on the last evaluation ('S' dump)
-bool     encLossWindowOpen  = false;   // conditions 0-3 have held on every tick since encLossSinceMs
+bool     encLossWindowOpen  = false;   // a window is open (opened on a qualifying tick at encLossSinceMs)
 uint32_t encLossSinceMs     = 0;       // millis() at the window's first tick
-uint16_t encLossSamples     = 0;       // ticks counted in the open window (saturating)
-uint32_t encLossMaxMs       = 0;       // longest window that closed WITHOUT a trip this boot (calibration aid)
+uint32_t encLossLastOkMs    = 0;       // millis() at the window's last qualifying tick
+uint16_t encLossSamples     = 0;       // qualifying ticks counted in the open window (saturating)
+uint8_t  encLossDips        = 0;       // dips absorbed in the open window (<= ENC_LOSS_DIP_MAX)
+uint32_t encLossMaxMs       = 0;       // longest window (first to last qualifying tick) that closed WITHOUT a trip this boot
 uint16_t encLossTripCount   = 0;       // trips this boot (a trip latches, so 0 or 1 on the vehicle)
 float    encLossTripPowerW  = 0.0f;    // bus-side power at the trip ('S' dump)
 
-// Closed-loop gate (condition 0). Mirrors the writer of `current`: State 2 runs
-// motorControlGated(); in State 98 the 'D' drive cycle and the 'Y' combined profile do, the 'W'
-// and 'T' current profiles do not, and the standalone / 'R' branches do only in 'V' manual
-// velocity (applyManualMotor()). Manual current (MOTOR_TEST_CURRENT, the 'A' key) is excluded in
-// every state, as the direction detector's condition 0 excludes it.
+// Closed-loop gate (condition 0). Mirrors the writer of `current`, branch for branch:
+//   - State 2: doState2() always runs motorControlGated() and never reads manualMotorMode;
+//   - State 98 'D' / 'Y': motorControlGated() every tick, whatever manualMotorMode holds (an 'A'
+//     typed during a run does not stop the profile's velocity loop - review M1);
+//   - State 98 'W' / 'T': current profiles, no velocity loop;
+//   - State 98 'R' and the standalone branch: applyManualMotor(), a velocity loop only in 'V'
+//     (MOTOR_TEST_VELOCITY); manual current 'A' (MOTOR_TEST_CURRENT) is open-loop. The standalone
+//     branch is suppressed while a 'G' bring-up runs (bringupActive), the 'R' branch is not.
 #if !HIL_SIM
 static bool encLossLoopClosed() {
-    if (manualMotorMode == MOTOR_TEST_CURRENT) return false;
     if (mainState == 2) return true;
-    if (mainState == 98) {
-        if (driveCycleActive || combinedProfileActive) return true;
-        if (wProfileActive || trapProfileActive)       return false;
-        return manualMotorMode == MOTOR_TEST_VELOCITY;
+    if (mainState != 98) return false;
+    if (driveCycleActive || combinedProfileActive) return true;
+    if (wProfileActive || trapProfileActive)       return false;
+    if (manualMotorMode != MOTOR_TEST_VELOCITY)    return false;
+    return powerShareProfileActive || !bringupActive;
+}
+
+// Close the open window, recording its qualifying span when it beats the boot maximum.
+static void encLossWindowClose() {
+    if (encLossWindowOpen) {
+        const uint32_t spanMs = (uint32_t)(encLossLastOkMs - encLossSinceMs);
+        if (spanMs > encLossMaxMs) encLossMaxMs = spanMs;
     }
-    return false;
+    encLossWindowOpen = false;
+    encLossSamples    = 0;
+    encLossDips       = 0;
 }
 #endif
 
@@ -8735,7 +8772,9 @@ void encLossGuardReset() {
     encLossArmed      = false;
     encLossWindowOpen = false;
     encLossSinceMs    = 0;
+    encLossLastOkMs   = 0;
     encLossSamples    = 0;
+    encLossDips       = 0;
     encLossMaxMs      = 0;
     encLossTripCount  = 0;
     encLossTripPowerW = 0.0f;
@@ -8747,30 +8786,35 @@ void encLossGuardTick() {
     encLossArmed      = false;
     encLossWindowOpen = false;
     encLossSamples    = 0;
+    encLossDips       = 0;
     return;
 #else
     const uint32_t nowMs = millis();
     encLossArmed = encLossLoopClosed();
+    if (!encLossArmed) {               // condition 0: no dip tolerance
+        encLossWindowClose();
+        return;
+    }
     const float pBus = P_fc_actual + P_batt_actual;
-    // A NaN anywhere makes a comparison false, so a non-finite input closes the window.
-    const bool cond = encLossArmed &&
-                      fabsf(current)  >= ENC_LOSS_I_FRAC * MOTOR_I_CMD_MAX &&
+    // A NaN anywhere makes a comparison false, so a non-finite input is a failing tick.
+    const bool cond = fabsf(current)  >= ENC_LOSS_I_FRAC * MOTOR_I_CMD_MAX &&
                       fabsf(v_actual) <  ENC_LOSS_V_MAX &&
                       pBus            >  ENC_LOSS_P_MIN_W;
     if (!cond) {
-        if (encLossWindowOpen) {
-            const uint32_t spanMs = (uint32_t)(nowMs - encLossSinceMs);
-            if (spanMs > encLossMaxMs) encLossMaxMs = spanMs;
+        if (encLossWindowOpen && encLossDips < ENC_LOSS_DIP_MAX) {
+            encLossDips++;             // absorbed: not counted, window kept
+            return;
         }
-        encLossWindowOpen = false;
-        encLossSamples    = 0;
+        encLossWindowClose();
         return;
     }
     if (!encLossWindowOpen) {
         encLossWindowOpen = true;
         encLossSinceMs    = nowMs;
         encLossSamples    = 0;
+        encLossDips       = 0;
     }
+    encLossLastOkMs = nowMs;
     if (encLossSamples < 65535u) encLossSamples++;
     const uint32_t spanMs = (uint32_t)(nowMs - encLossSinceMs);
     if (spanMs >= ENC_LOSS_DWELL_MS && encLossSamples >= ENC_LOSS_MIN_SAMPLES) {
@@ -8778,6 +8822,7 @@ void encLossGuardTick() {
         encLossTripPowerW = pBus;
         encLossWindowOpen = false;
         encLossSamples    = 0;
+        encLossDips       = 0;
         Serial.print("ENC LOSS: |I|=");
         Serial.print(fabsf(current), 2);
         Serial.print(" A, |v|=");
@@ -14763,7 +14808,8 @@ void printTestStatus() {
     Serial.print(", ");         Serial.print(1.0f - wProfileBoundLo, 2);
     Serial.println("]");
     // WQ-086: the encoder loss guard (D-151). armed = the velocity loop is closed on the encoder
-    // this pass; window = the open window's age / ENC_LOSS_DWELL_MS and its tick count; maxMiss =
+    // this pass; window = the open window's age / ENC_LOSS_DWELL_MS, its qualifying tick count and
+    // its absorbed dips / ENC_LOSS_DIP_MAX; maxMiss =
     // the longest window that closed without a trip this boot (the calibration margin); trips =
     // latches this boot, with the bus-side power at the last one. HIL_SIM: compiled out.
     Serial.print("encLossGuard:       ");
@@ -14774,6 +14820,8 @@ void printTestStatus() {
     Serial.print(" window=");   Serial.print(encLossWindowOpen ? (uint32_t)(millis() - encLossSinceMs) : 0u);
     Serial.print("/");          Serial.print((unsigned)ENC_LOSS_DWELL_MS);
     Serial.print("ms n=");      Serial.print(encLossSamples);
+    Serial.print(" dips=");     Serial.print((unsigned)encLossDips);
+    Serial.print("/");          Serial.print((unsigned)ENC_LOSS_DIP_MAX);
     Serial.print(" maxMiss=");  Serial.print(encLossMaxMs);
     Serial.print("ms trips=");  Serial.print(encLossTripCount);
     Serial.print(" P@trip=");   Serial.print(encLossTripPowerW, 1);

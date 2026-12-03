@@ -72,6 +72,7 @@ static void test_wq086_constants() {
     check(std::string(errorCodeStr(0x10)) == "HIL link dead", "errorCodeStr(0x10) unchanged");
     check(ENC_LOSS_DWELL_MS == 300u, "constants: dwell 300 ms");
     check(ENC_LOSS_MIN_SAMPLES == 50u, "constants: sample floor 50");
+    check(ENC_LOSS_DIP_MAX == 4u, "constants: dip tolerance 4 ticks per window (the WQ-063 pattern)");
     check(fabsf(ENC_LOSS_V_MAX - 0.10f) < 1e-6f, "constants: speed bound 0.10 m/s");
     check(fabsf(ENC_LOSS_P_MIN_W - 2.0f) < 1e-6f, "constants: power bound 2.0 W bus-side");
     check(fabsf(ENC_LOSS_I_FRAC * MOTOR_I_CMD_MAX - 6.0f) < 1e-6f,
@@ -183,7 +184,8 @@ static void test_wq086_manual_modes_never_trip() {
     check(!wq086_run_signature(2000) && !encLossArmed, "'A' manual current: 2 s at the signature, not armed, no trip");
     reset_test_state();
     mainState = 2; manualMotorMode = MOTOR_TEST_CURRENT;
-    check(!wq086_run_signature(2000) && !encLossArmed, "manual current left set in State 2: not armed, no trip");
+    check(wq086_run_signature(2000) && error_code == ERR_ENC_LOSS,
+          "manual current left set in State 2: doState2() never reads it, so armed and latches (review M1)");
     reset_test_state();
     mainState = 98; trapProfileActive = true;
     check(!wq086_run_signature(2000) && !encLossArmed, "'T' trapezoid: not armed, no trip");
@@ -196,6 +198,10 @@ static void test_wq086_manual_modes_never_trip() {
     reset_test_state();
     mainState = 98;   // no profile, manual mode OFF
     check(!wq086_run_signature(2000) && !encLossArmed, "State 98 idle (no writer): no trip");
+    reset_test_state();
+    mainState = 98; manualMotorMode = MOTOR_TEST_VELOCITY; bringupActive = true;
+    check(!wq086_run_signature(2000) && !encLossArmed,
+          "State 98 'V' during a 'G' bring-up (standalone branch suppressed): not armed, no trip");
     reset_test_state();
     mainState = 1;
     check(!wq086_run_signature(2000) && !encLossArmed, "State 1: not armed, no trip");
@@ -218,20 +224,38 @@ static void test_wq086_manual_modes_never_trip() {
     mainState = 98; powerShareProfileActive = true; manualMotorMode = MOTOR_TEST_VELOCITY;
     check(wq086_run_signature(2000) && error_code == ERR_ENC_LOSS,
           "'R' share profile with the motor in 'V' velocity: latches (the loop is closed)");
+    // Review M1: an 'A' typed during a running 'D' / 'Y' does not stop the profile's velocity loop.
+    reset_test_state();
+    mainState = 98; driveCycleActive = true; manualMotorMode = MOTOR_TEST_CURRENT;
+    check(wq086_run_signature(2000) && error_code == ERR_ENC_LOSS, "'D' with a CURRENT manual mode set: latches");
+    reset_test_state();
+    mainState = 98; combinedProfileActive = true; manualMotorMode = MOTOR_TEST_CURRENT;
+    check(wq086_run_signature(2000) && error_code == ERR_ENC_LOSS, "'Y' with a CURRENT manual mode set: latches");
+    // Review L-2: the bring-up suppression applies only to the standalone branch.
+    reset_test_state();
+    mainState = 98; driveCycleActive = true; bringupActive = true;
+    check(wq086_run_signature(2000) && error_code == ERR_ENC_LOSS, "'D' with bringupActive set: latches (unaffected)");
+    reset_test_state();
+    mainState = 98; powerShareProfileActive = true; manualMotorMode = MOTOR_TEST_VELOCITY; bringupActive = true;
+    check(wq086_run_signature(2000) && error_code == ERR_ENC_LOSS,
+          "'R' in 'V' with bringupActive set: latches (the 'R' branch is not suppressed)");
     reset_test_state();
 }
 
 // -- 6. window edges: a failed tick restarts it, the sample floor, NaN, gates at their bounds -------
 
 static void test_wq086_window_edges() {
-    test_group("WQ-086: one failed tick restarts the window; the 50-sample floor; non-finite power; "
+    test_group("WQ-086: the fifth failing tick closes the window; the 50-sample floor; non-finite power; "
                "each gate at its bound");
     reset_test_state();
     mainState = 2;
     for (int k = 0; k < 299; k++) wq086_tick(0.0f, 12.0f, 20.0f);
     check(mainState == 2 && encLossWindowOpen, "edges: 299 ms open, no trip yet");
-    wq086_tick(0.10f, 12.0f, 20.0f);   // |v| == 0.10 is NOT under the bound
-    check(!encLossWindowOpen && encLossMaxMs == 299u, "edges: |v| = 0.10 m/s closes the window (recorded 299 ms)");
+    for (int k = 0; k < 4; k++) wq086_tick(0.10f, 12.0f, 20.0f);   // |v| == 0.10 is NOT under the bound
+    check(encLossWindowOpen && encLossDips == 4u, "edges: four ticks at |v| = 0.10 m/s are absorbed as dips");
+    wq086_tick(0.10f, 12.0f, 20.0f);
+    check(!encLossWindowOpen && encLossMaxMs == 298u,
+          "edges: the fifth closes the window (recorded 298 ms, first to last qualifying tick)");
     int n = 0;
     while (mainState == 2 && n < 1000) { wq086_tick(0.0f, 12.0f, 20.0f); n++; }
     check(n == 301, "edges: the reopened window trips on its 301st tick (opens at tick 1, + 300 ms)");
@@ -296,7 +320,7 @@ static void test_wq086_inverted_encoder_flips_first() {
               start == 0 ? "inverted from standstill: no encoder-loss fault before the flip"
                          : "inverted from 0.6 m/s: no encoder-loss fault before the flip");
         if (start == 0)
-            check(encLossMaxMs >= 49u && encLossMaxMs <= 51u,
+            check(encLossMaxMs >= 47u && encLossMaxMs <= 50u,
                   "inverted from standstill: the guard's window opened and closed at |v| = 0.10 m/s (50 ms)");
     }
     reset_test_state();
@@ -311,12 +335,90 @@ static void test_wq086_status_dump() {
     for (int k = 0; k < 120; k++) wq086_tick(0.0f, 12.0f, 20.0f);
     Serial.tx_clear();
     printTestStatus();
-    check(Serial.tx_contains("encLossGuard:       armed=Y window=119/300ms n=120 maxMiss=0ms trips=0 P@trip=0.0W"),
+    check(Serial.tx_contains("encLossGuard:       armed=Y window=119/300ms n=120 dips=0/4 maxMiss=0ms trips=0 P@trip=0.0W"),
           "'S': armed, the open window's age and count, no trip");
     for (int k = 0; k < 400 && mainState == 98; k++) wq086_tick(0.0f, 12.0f, 20.0f);
     Serial.tx_clear();
     printTestStatus();
     check(Serial.tx_contains("trips=1 P@trip=20.0W"), "'S': after the latch, trips=1 and the power at the trip");
+    reset_test_state();
+}
+
+// -- 9. review round: dip tolerance, +-6.0 A at the gate, millis() wrap ------------------------------
+
+static void test_wq086_dip_tolerance() {
+    test_group("WQ-086 review: up to 4 dips per window are absorbed; the fifth closes it; a loop-open "
+               "tick closes it at once; dips do not count as samples");
+    // (a) four single-tick power dips inside the window: still latches on schedule.
+    reset_test_state();
+    mainState = 2;
+    int n = 0;
+    while (mainState == 2 && n < 1000) {
+        n++;
+        const bool dip = (n % 50 == 0) && n <= 200;          // ticks 50, 100, 150, 200
+        wq086_tick(0.0f, 12.0f, dip ? 1.0f : 20.0f);
+    }
+    check(n == 301 && error_code == ERR_ENC_LOSS,
+          "dips within the limit: 4 power dips, the window still latches on its 301st tick");
+
+    // (b) five dips: the fifth closes the window.
+    reset_test_state();
+    mainState = 2;
+    for (n = 1; n <= 301; n++) {
+        const bool dip = (n % 50 == 0) && n <= 250;          // ticks 50, 100, 150, 200, 250
+        wq086_tick(0.0f, 12.0f, dip ? 1.0f : 20.0f);
+    }
+    check(mainState == 2 && encLossMaxMs == 248u,
+          "one dip over the limit: the fifth (tick 250) closes the window (recorded 248 ms); no trip at 301");
+    n = 301;   // ticks run so far (the for loop leaves n one past its last tick)
+    while (mainState == 2 && n < 1000) { wq086_tick(0.0f, 12.0f, 20.0f); n++; }
+    check(n == 551, "one dip over the limit: the window reopened at tick 251 latches 300 ms later (tick 551)");
+
+    // (c) a loop-open tick closes the window with dips to spare.
+    reset_test_state();
+    mainState = 98; manualMotorMode = MOTOR_TEST_VELOCITY;
+    for (int k = 0; k < 100; k++) wq086_tick(0.0f, 12.0f, 20.0f);
+    manualMotorMode = MOTOR_TEST_OFF;
+    wq086_tick(0.0f, 12.0f, 20.0f);
+    check(!encLossWindowOpen && encLossDips == 0u && encLossMaxMs == 99u && !encLossArmed,
+          "loop open for one tick: the window closes at once (no dip used)");
+
+    // (d) a dip is not a sample.
+    reset_test_state();
+    mainState = 2;
+    for (int k = 0; k < 10; k++) wq086_tick(0.0f, 12.0f, 20.0f);
+    wq086_tick(0.5f, 12.0f, 20.0f);
+    check(encLossWindowOpen && encLossSamples == 10u && encLossDips == 1u,
+          "a speed dip: absorbed, the sample count stays 10");
+    wq086_tick(0.0f, 0.0f, 20.0f);
+    wq086_tick(0.0f, 12.0f, NAN);
+    check(encLossWindowOpen && encLossSamples == 10u && encLossDips == 3u,
+          "a current dip and a non-finite power dip: absorbed, still 10 samples");
+    reset_test_state();
+}
+
+static void test_wq086_gate_at_six_amps() {
+    test_group("WQ-086 review: exactly +6.0 A and -6.0 A (20 W, v 0) open the window");
+    reset_test_state();
+    mainState = 2;
+    wq086_tick(0.0f, 6.0f, 20.0f);
+    check(encLossWindowOpen && encLossSamples == 1u, "+6.0 A: the window opens");
+    reset_test_state();
+    mainState = 2;
+    wq086_tick(0.0f, -6.0f, 20.0f);
+    check(encLossWindowOpen && encLossSamples == 1u, "-6.0 A: the window opens");
+    reset_test_state();
+}
+
+static void test_wq086_millis_wrap() {
+    test_group("WQ-086 review: a window spanning the millis() wrap (0xFFFFFFFF -> 0) latches on schedule");
+    reset_test_state();
+    mainState = 2;
+    g_mock_millis = 0xFFFFFFFFu - 150u;
+    int n = 0;
+    while (mainState == 2 && n < 1000) { wq086_tick(0.0f, 12.0f, 20.0f); n++; }
+    check(n == 301 && error_code == ERR_ENC_LOSS && g_mock_millis < 1000u,
+          "wrap: opens before the wrap, latches on the 301st tick after it");
     reset_test_state();
 }
 

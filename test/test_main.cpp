@@ -32417,6 +32417,9 @@ int main() {
     test_wq086_window_edges();
     test_wq086_inverted_encoder_flips_first();
     test_wq086_status_dump();
+    test_wq086_dip_tolerance();
+    test_wq086_gate_at_six_amps();
+    test_wq086_millis_wrap();
 #else
     test_wq086_hil_compiled_out();
 #endif
