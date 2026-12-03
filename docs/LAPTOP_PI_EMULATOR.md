@@ -180,7 +180,7 @@ the topic counts, the bridge datagram count and the frames where the share, the 
 | Rosbag | `ros2 bag record -a`, chunked MCAP | every node topic and `/rosout`, unchunked MCAP |
 | Topics not recorded | none | `/parameter_events`, `/events/write_split` |
 | Hung bridge or EMS | board watchdog latches PI_TIMEOUT after 500 ms | SAFE after 0.3 s, run stops, no fault |
-| Telemetry into the bridge | one packet about every 21 ms | in bursts, once per emulator loop (about 10 ms) |
+| Telemetry into the bridge | one packet about every 21 ms | one packet about every 21 ms (21.7 ms median receive spacing on the fw39-bench plan), up to one emulator loop (about 10 ms) late |
 | `time.monotonic()` in the nodes | Linux clock, ns resolution | `time.perf_counter()` (since 1.2.1) |
 
 NOTE: Before 1.2.1 the nodes saw Windows Python 3.12's `time.monotonic()`, which steps every 15.6 ms. The drive-cycle
@@ -188,9 +188,17 @@ node then read an elapsed time of exactly 0.0 at playback start and died ("not e
 got 2)"), which stopped the live steps of a plan. The node defect is real but latent on the Pi; it is reported in
 `docs/pi_drive_cycle_change_request_20261202.md`.
 
-NOTE: The bridge's SoC EKF and H2 integrators take dt from `time.monotonic()` between packets. In a burst one packet
-gets the whole gap and the others about 0 s, so the integrated coulombs and grams are kept, but the dt of one sample
-is not.
+NOTE: The bridge's SoC EKF and H2 integrators take dt from `time.monotonic()` between packets. The emulator gives the
+bridge one packet or none per loop; two packets arrive together only after a loop stall (section 7.6). Before 1.2.1,
+2.4 to 2.8 % of the bridge samples had dt = 0, which the EKF skips. These samples came from the 15.6 ms steps of the
+clock, not from bursts. The next sample then got the whole interval, so the integrated coulombs and grams were kept.
+Since 1.2.1, dt is always more than 0.
+
+NOTE (WQ-081): The emulator sends a share of 0.16 for each EMS share below 0.16 (unless `--share-override`). An EMS
+that asks for battery-only (share 0) gets 0.16 on the board. The simple and SDP EMS do this above a SoC of about
+0.75. On the board, the Run log and the telemetry, a battery-only request and a 0.16 request are therefore the same.
+The EMS request is in the rosbag (`/ems_command`); `sidecar.json` gives the number of clamped frames
+(`share_clamped_frames`).
 
 ### 7.5 Build with numpy and scipy
 
@@ -206,6 +214,41 @@ NOTE: The build prints "numpy and scipy found: live:sdp is included". With an in
 `.venv_benchlog`) it prints "live:sdp is unavailable in the exe" and the build continues. The 1.2.0 release was built
 with Python 3.12, PyInstaller, numpy and scipy 1.18.1 (versions in `release/BUILD_INFO.txt`); its zip is
 `tools/pi_emulator/release/PiEmulator_1.2.0.zip`.
+
+### 7.6 Node clock and stall record (WQ-081)
+
+The node clock applies since 1.2.1 and the stall record since 1.3.0.
+
+Table 7.6-1 gives the clocks of the build interpreters, as `time.get_clock_info()` reports them.
+
+| Interpreter | `monotonic()` | `perf_counter()` |
+|---|---|---|
+| uv CPython 3.12.13 (the 1.2.0 release build) | `GetTickCount64()`, 0.015625 s | `QueryPerformanceCounter()`, 1e-07 s |
+| CPython 3.13.13 and 3.14.5 | `QueryPerformanceCounter()`, 1e-07 s | `QueryPerformanceCounter()`, 1e-07 s |
+
+The node files see `time.perf_counter()` as `time.monotonic()` on every interpreter. The 3.0 s start delay of the
+drive-cycle node is 192 steps of 15.625 ms. On the 3.12 clock, the first tick after the start delay therefore read an
+elapsed time of exactly 0.0, and the node stopped. `self-test` prints the two clocks of the running program on its
+`clock` line, and `sidecar.json` records them in `laptop.clock_info`.
+
+Each run folder holds `stalls.csv`. It has one `gap` row for each loop or timer that resumed more than 30 ms late,
+and one `gc` row for each Python garbage collection of 1 ms or more and for each generation-2 collection.
+
+| Source | What it measures |
+|---|---|
+| `sender` | the time between two passes of the 50 Hz sender thread |
+| `main-rx` | the time between two passes of the main loop (telemetry receive, USB, safety) |
+| `bridge-rx` | live runs: the time from one return of the bridge's receive call to the next call |
+| `<node>/timer<i>` | live runs: the time that a node timer fired after its period (`expected_ms`) |
+| `gc` | the time of one garbage collection, and its generation |
+
+NOTE: `length_ms` is the gap (for a timer, the time after its period); `run_t_s` is the time from the first frame.
+`sidecar.json` has a `stalls` block with the number of passes, the gaps over 30 ms and the longest gap of each source,
+and the count, total and longest time of the collections of each generation.
+
+NOTE: A whole-process stall shows as gaps of the same length in `sender`, `main-rx` and the node timers at the same
+`run_t_s`. A `gc` row at that time gives the cause. A stall without a `gc` row has a different cause, for example the
+operating system, the disk, or one long call that holds the Python interpreter.
 
 ## 8 Test plans (WQ-079)
 

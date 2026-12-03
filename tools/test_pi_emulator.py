@@ -312,10 +312,20 @@ def test_loopback_run_writes_the_folder_and_correlates_the_run_log():
         assert res["run_log"]["blg_name"] == "RL0007.BLG" and res["run_log"]["closed"]
         assert res["run_log"]["teensy_ms_at_open"] is not None
         assert res["rate_lines"], "no '#' rate line recorded"
-        for f in ("commands.csv", "telemetry.csv", "usb.log", "sidecar.json"):
+        for f in ("commands.csv", "telemetry.csv", "usb.log", "sidecar.json", "stalls.csv"):
             assert os.path.exists(os.path.join(res["folder"], f)), f
         side = json.load(io.open(os.path.join(res["folder"], "sidecar.json"), encoding="utf-8"))
         assert side["run_tag"] and side["firmware_banner"]["fw_version_logged"] == 39
+        # WQ-081: the stall record and the clock record
+        with io.open(os.path.join(res["folder"], "stalls.csv"), encoding="ascii") as fh:
+            assert fh.readline().strip() == ",".join(
+                ["perf_s", "run_t_s", "source", "kind", "length_ms", "interval_ms",
+                 "expected_ms", "thread", "detail"])
+        src = side["stalls"]["sources"]
+        assert src["sender"]["ticks"] > 50 and src["main-rx"]["ticks"] > 50, src
+        assert side["stalls"]["gap_min_ms"] == 30.0 and side["stalls"]["write_error"] is None
+        ci = side["laptop"]["clock_info"]
+        assert ci["perf_counter"]["resolution"] > 0 and ci["monotonic"]["implementation"]
         assert "laptop" in side and side["results"]["packet_rate"]["packets"] > 0
         assert os.path.exists(os.path.join(d, "index.csv"))
         # the packets the board got are the packets the folder logged

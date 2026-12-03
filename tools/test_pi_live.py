@@ -161,6 +161,137 @@ def test_drive_cycle_node_still_dies_at_elapsed_exactly_zero():
         mod.time = real
 
 
+def _drive_cycle_ticks(clock, now, ticks, jitter_s=0.002):
+    """WQ-081: build the real DriveCycleNode under rosshim with `clock` as its
+    time.monotonic(), then call its 20 Hz publish callback `ticks` times on a
+    simulated timeline (creation at now[0], tick k at + 0.05 k + jitter_s, as
+    rosshim's timer fires one period after creation).  Returns (published
+    data lists, the tick that raised or None, the exception or None)."""
+    g = rosshim.Graph().activate()
+    mod = L.load_node_module("drive_cycle")
+    mod.time = clock
+    out = []
+    try:
+        rosshim._init(["--ros-args", "-p", "start_delay:=3.0"])
+        node = mod.DriveCycleNode()                 # no csv_path: the 120 s sine profile
+
+        class _Cap(object):
+            def publish(self, msg):
+                out.append(list(msg.data))
+        node._pub_dc = _Cap()
+        t_create = now[0]
+        for k in range(1, ticks + 1):
+            now[0] = t_create + 0.05 * k + jitter_s
+            try:
+                node._publish()
+            except ValueError as exc:
+                return out, k, exc
+        node.destroy_node()
+        return out, None, None
+    finally:
+        rosshim._init(None)
+        g.deactivate()
+
+
+def test_drive_cycle_node_passes_its_start_delay_on_the_pi_clock():
+    # WQ-081 acceptance.  The 2026-12-02 plan analysis: the drive-cycle node
+    # died on 8 of 8 attempts at its 60th tick, because start_delay 3.0 s is
+    # exactly 192 steps of Windows Python 3.12's monotonic() (GetTickCount64,
+    # 15.625 ms), so a tick a few ms after the start delay reads elapsed 0.0.
+    step = 0.015625
+    now = [1000.001]                               # 1000.0 = 64000 steps exactly
+    coarse = L.pi_time_module(clock=lambda: math.floor(now[0] / step) * step)
+    out, k, exc = _drive_cycle_ticks(coarse, now, 80)
+    assert k == 60 and "not enough values to unpack" in str(exc), (k, exc)
+    # The same timeline and the same node with the emulator's node clock
+    # (pi_time_module: monotonic() = a fine clock, here the simulated time
+    # itself): the clock lands 2 ms after _start_t, so the node plays.
+    now = [1000.001]
+    fine = L.pi_time_module(clock=lambda: now[0])
+    out, k, exc = _drive_cycle_ticks(fine, now, 100)
+    assert k is None and exc is None, (k, exc)
+    assert len(out) == 100
+    assert all(d == [0.0] * 5 for d in out[:59])           # the start delay
+    assert out[59][2] > 0.0 and len(out[59]) == 5            # tick 60: playback, elapsed > 0
+    assert all(d[0] > 0.0 for d in out[59:])                  # the sine profile, 3 +/- 2 m/s
+    # The default node clock is perf_counter (1e-07 s on Windows): it cannot
+    # read the same value 3 s apart, so elapsed is never exactly 0.0.
+    assert L.pi_time_module().monotonic is time.perf_counter
+    assert time.get_clock_info("perf_counter").resolution <= 1e-6
+
+
+def test_stall_recorder_gap_rows_gc_rows_and_summary():
+    import csv
+    import gc
+    from pi_emulator.stalls import StallRecorder, HEADER
+    with _Tmp() as d:
+        r = StallRecorder(d)
+        assert not os.path.exists(r.path)                  # opened at start()
+        r.start(100.0)
+        r.tick("sender", now=100.000)
+        r.tick("sender", now=100.005)
+        r.tick("sender", now=100.0861)                    # 81.1 ms: a stall
+        r.tick("sender", now=100.1151)                    # 29.0 ms: under 30 ms
+        r.seed("n/timer0", 100.0)
+        r.tick("n/timer0", expected_s=0.05, now=100.05)   # on time
+        r.tick("n/timer0", expected_s=0.05, now=100.19)   # 90 ms late
+        r.tick("n/timer0", expected_s=0.05, now=100.24)   # on time
+        assert r._on_gc in gc.callbacks
+        gc.collect()                                       # a generation-2 collection: a row
+        r.close()
+        assert r._on_gc not in gc.callbacks
+        with io.open(r.path, encoding="ascii") as fh:
+            rows = list(csv.DictReader(fh))
+            fh.seek(0)
+            assert fh.readline().strip() == ",".join(HEADER)
+        gaps = [(x["source"], x["length_ms"], x["expected_ms"], x["run_t_s"])
+                for x in rows if x["kind"] == "gap"]
+        assert gaps == [("sender", "81.100", "0.000", "0.086100"),
+                        ("n/timer0", "90.000", "50.000", "0.190000")], gaps
+        gcr = [x for x in rows if x["kind"] == "gc"]
+        assert any(x["detail"].startswith("generation 2 ") for x in gcr), gcr
+        s = r.summary()
+        assert s["sources"]["sender"] == {"ticks": 4, "gaps_over_min": 1, "max_gap_ms": 81.1}
+        assert s["sources"]["n/timer0"]["gaps_over_min"] == 1
+        assert s["gc"]["2"]["count"] >= 1 and s["write_error"] is None
+
+
+def test_a_late_node_timer_is_a_stall_row():
+    # WQ-081: rosshim reports each node timer that fires more than 30 ms after
+    # its period (a callback that blocked the node's thread for 100 ms).
+    from pi_emulator.stalls import StallRecorder
+    with _Tmp() as d:
+        rec = StallRecorder(d)
+        rec.start(time.perf_counter())
+        g = rosshim.Graph().activate()
+        g.stalls = rec
+        n_calls = {"n": 0}
+        try:
+            def main(args):
+                import rclpy
+                from rclpy.node import Node
+                rclpy.init(args=args)
+                n = Node("slow")
+
+                def tick():
+                    n_calls["n"] += 1
+                    if n_calls["n"] == 3:
+                        time.sleep(0.1)
+                n.create_timer(0.02, tick)
+                rclpy.spin(n)
+                n.destroy_node()
+            g.start_node("slow", main, [])
+            time.sleep(0.4)
+            g.stop_node("slow")
+        finally:
+            g.deactivate()
+            rec.close()
+        s = rec.summary()["sources"]["slow/timer0"]
+        assert s["gaps_over_min"] >= 1 and s["max_gap_ms"] >= 60.0, s
+        with io.open(rec.path, encoding="ascii") as fh:
+            assert "slow/timer0,gap," in fh.read()
+
+
 def test_ros_args_and_the_parameter_type_rule():
     assert rosshim.parse_ros_args(["--ros-args", "-p", "a:=20", "-p", "b:=20.0", "-p",
                                    "c:=true", "-p", "d:=staircase", "-p", "e:=1e-9"]) == {
@@ -403,6 +534,15 @@ def test_live_simple_run_end_to_end():
         assert all(v[14] == 0 for v in vs)                         # no fault, no stale mark
         assert os.path.exists(os.path.join(res["folder"], "ros_nodes.log"))
         assert all(not th.is_alive() for th in sess.graph.threads.values())
+        # WQ-081: a loopback live run writes stalls.csv; the sender, the main
+        # loop, the bridge's receive thread and every node timer are tracked.
+        assert os.path.exists(os.path.join(res["folder"], "stalls.csv"))
+        src = sc["stalls"]["sources"]
+        assert {"sender", "main-rx", "bridge-rx"} <= set(src), sorted(src)
+        timers = [k for k in src if "/timer" in k]
+        assert any(k.startswith("drive_cycle_node/") for k in timers), timers
+        assert len(timers) >= 5, timers          # bridge 3, simple 1, drive cycle 2
+        assert src["bridge-rx"]["ticks"] > 10
 
 
 def test_live_operator_stop_sends_safe_until_idle():

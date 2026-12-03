@@ -61,12 +61,16 @@ Differences from the Pi, each a TODO(verify: Pi bridge):
   * the 22-byte packet only: the deployed bridge has no look-ahead, so on
     fw v39 the board runs the fw v38 drive law (WQ-064).
   * the bridge sees telemetry up to one main-loop pass (about 10 ms) later
-    than the run session receives it, and in BURSTS: the run session drains
-    the socket once per pass and hands every packet to the bridge at once.
-    The bridge's EKF and H2 integrators take dt from time.monotonic() between
-    packets, so a burst gives one packet the whole gap and the others about
-    0 s: the integrated time (coulombs, grams) is preserved, the per-sample
-    dt is not (review F4).
+    than the run session receives it: the run session drains the socket once
+    per pass.  At one packet about every 21 ms (the fw39-bench plan measured a
+    21.7 ms median receive spacing) a pass hands the bridge one packet or
+    none; two arrive together only after a main-loop stall (stalls.csv,
+    WQ-081).  The bridge's EKF and H2 integrators take dt from
+    time.monotonic() between packets.  The dt = 0 samples of the 1.2.0 runs
+    (2.4-2.8 %, skipped by the EKF) came from Windows Python 3.12's 15.6 ms
+    monotonic() steps, not from bursts; since 1.2.1 the nodes see
+    perf_counter() (pi_time_module) and dt is positive.  The integrated time
+    (coulombs, grams) is preserved either way (review F4, WQ-081).
 
 Stdlib only (the SDP node needs numpy and scipy); Python 3.8 compatible.
 """
@@ -109,6 +113,7 @@ LIVE_V_MAX = P.CYCLE_PEAK_MAX_MPS    # 4.0 m/s, the WQ-076 drive-cycle ceiling
 NODE_STOP_GAP_S = 0.3                # between node stops (fchev_run.sh --stop uses 1 s)
 BRIDGE_SILENT_S = 0.3                # no bridge datagram for this long = a hung bridge
 BRIDGE_FIRST_S = 2.0                 # the bridge's first datagram is due by then
+BRIDGE_RX_SOURCE = "bridge-rx"           # WQ-081 stall record: the bridge's receive thread
 EMS_SILENT_S = 0.6                   # /ems_command count flat this long = a hung EMS
 EMS_GRACE_S = 1.5                    # after the EMS starts, before EMS_SILENT_S applies
 
@@ -199,7 +204,7 @@ def load_node_module(key):
     return mod
 
 
-def pi_time_module():
+def pi_time_module(clock=None, clock_ns=None):
     """The `time` module a node file sees: the real one, except that
     monotonic() is perf_counter() (sub-microsecond, like the Pi's Linux clock).
 
@@ -214,11 +219,22 @@ def pi_time_module():
     few microseconds positive and the exit is never reached. The node files stay
     byte copies (D-102, D-148); the emulator supplies the Pi's clock resolution.
     perf_counter() is monotonic on every platform, and each node keeps its own
-    epoch, so no node compares it with another clock."""
+    epoch, so no node compares it with another clock.
+
+    WQ-081 (clock record): the 1.2.0 build interpreter (uv CPython 3.12.13)
+    reports get_clock_info("monotonic") = GetTickCount64(), resolution
+    0.015625 s; perf_counter = QueryPerformanceCounter(), 1e-07 s.  The exe
+    records both in self-test and in sidecar.json (laptop.clock_info).
+    `clock` / `clock_ns` replace perf_counter in a test (a simulated clock)."""
     m = types.ModuleType("time")
     m.__dict__.update(time.__dict__)
-    m.monotonic = time.perf_counter
-    m.monotonic_ns = time.perf_counter_ns
+    m.monotonic = time.perf_counter if clock is None else clock
+    if clock_ns is not None:
+        m.monotonic_ns = clock_ns
+    elif clock is None:
+        m.monotonic_ns = time.perf_counter_ns
+    else:
+        m.monotonic_ns = lambda: int(round(clock() * 1e9))
     return m
 
 
@@ -362,11 +378,19 @@ class _FakeUdp(object):
     def recvfrom(self, n):
         if self.closed:
             raise OSError("socket closed")
+        # WQ-081: the bridge's receive thread, from one return to the next call.
+        st = self._link.stalls
+        if st is not None:
+            st.tick(BRIDGE_RX_SOURCE)
         try:
             data = self._link.rxq.get(timeout=self._timeout) if self._timeout else \
                 self._link.rxq.get_nowait()
         except queue.Empty:
+            if st is not None:
+                st.seed(BRIDGE_RX_SOURCE, st.clock())
             raise _socket.timeout("timed out")
+        if st is not None:
+            st.seed(BRIDGE_RX_SOURCE, st.clock())
         return data[:n], (wire.TEENSY_IP, wire.TELEMETRY_PORT)
 
     def sendto(self, data, addr):
@@ -409,6 +433,7 @@ class BridgeLink(object):
         self.dropped_rx = 0
         self.dest = collections.Counter()
         self.modes = collections.Counter()
+        self.stalls = None              # WQ-081: the session's StallRecorder (live runs)
 
     def feed(self, data):
         self.fed += 1
@@ -626,6 +651,7 @@ class LiveRunSession(RunSession):
         self._mains = None
         self._ems_count_seen = (None, None)    # (count, perf time it last rose)
         self._run_requested = False
+        self.bridge.stalls = self.stalls       # WQ-081: the bridge-rx gaps
 
     # -- node logs --------------------------------------------------------------
     def _log_sink(self, level, name, text):
@@ -669,6 +695,7 @@ class LiveRunSession(RunSession):
         if self._mains is None:
             self._load_modules()
         self.graph = rosshim.Graph(recorder=None, log_sink=self._log_sink).activate()
+        self.graph.stalls = self.stalls          # WQ-081: the node timer gaps
         for e in self.load_errors:
             self.graph._note_error(e.split(":", 1)[0], e)
         self._launch_t = time.perf_counter()

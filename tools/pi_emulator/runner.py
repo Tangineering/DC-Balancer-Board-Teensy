@@ -53,6 +53,7 @@ except ImportError:                     # pragma: no cover
 
 from . import wire
 from . import grid
+from .stalls import StallRecorder
 from .profiles import packet_fields, la_valid
 from . import __version__
 
@@ -432,6 +433,21 @@ def laptop_clock():
             "tz": time.tzname}
 
 
+def clock_info():
+    """time.get_clock_info() of monotonic and perf_counter (WQ-081): Windows
+    Python before 3.13 has monotonic() = GetTickCount64(), 15.625 ms steps;
+    the Pi nodes see perf_counter() (live.pi_time_module)."""
+    out = {}
+    for name in ("monotonic", "perf_counter"):
+        try:
+            ci = time.get_clock_info(name)
+            out[name] = {"implementation": ci.implementation, "resolution": ci.resolution,
+                         "monotonic": ci.monotonic, "adjustable": ci.adjustable}
+        except Exception as exc:              # pragma: no cover
+            out[name] = {"error": repr(exc)}
+    return out
+
+
 def append_index(runs_dir, row):
     """runs/index.csv: one row per run (folder, tag, BLG name, Teensy ms)."""
     path = os.path.join(runs_dir, "index.csv")
@@ -484,6 +500,8 @@ class RunSession(object):
         self.tm = TelemetryMonitor(expect_ip)
         self.stats = PacketStats()
         self.folder = RunFolder(runs_dir, stream.profile.key, name=folder_name)
+        # WQ-081: stalls.csv (loop and timer gaps over 30 ms, GC collections).
+        self.stalls = StallRecorder(self.folder.path, clock=clock)
         self.board_state = None
         self.state_lines = []
         self.rate_lines = []
@@ -606,6 +624,7 @@ class RunSession(object):
         """The sender thread: frames only.  No console, file or USB I/O."""
         try:
             while not self._sender_stop.is_set():
+                self.stalls.tick("sender")
                 with self._lock:
                     nxt = self.t0 + self.stream.next_due()
                 sleep_until(min(nxt, self.clock() + 0.005), self.clock)
@@ -702,11 +721,13 @@ class RunSession(object):
                 "firmware_build_line": self.build_line,
                 "laptop": {"clock_at_start": self._clock_start,
                            "python": sys.version, "platform": platform.platform(),
+                           "clock_info": clock_info(),
                            "frozen_exe": bool(getattr(sys, "frozen", False))},
                 "link": {"teensy": list(self.link.teensy), "bind": list(self.link.bind)},
                 "usb": {"connected": self.console is not None,
                         "port": getattr(self.console, "port", None)},
                 "profile_title": prof.title,
+                "stalls": self.stalls.summary(),
                 "results": results}
 
     def _refuse(self, why):
@@ -717,6 +738,7 @@ class RunSession(object):
                "valid_33_byte_before_run_request": None, "board_state_final": self.board_state,
                "run_log": {"armed": False, "blg_name": None, "closed": None, "notes": []},
                "rate_lines": [], "folder": self.folder.path}
+        self.stalls.close()
         self.folder.write_sidecar(self.sidecar(res))
         self.folder.close()
         self.hold_done.set()
@@ -749,12 +771,14 @@ class RunSession(object):
             # back within 0.5 ms when the main thread runs Python code.
             sys.setswitchinterval(0.0005)
             self.t0 = self.clock()
+            self.stalls.start(self.t0)
             sender.start()
             stop_deadline = None
             try:
                 while True:
                     try:
                         now = self.clock()
+                        self.stalls.tick("main-rx", now=now)
                         t = now - self.t0
                         self._drain_sent()
                         self._poll_link(now)
@@ -802,6 +826,7 @@ class RunSession(object):
                             last_live = now
                             self.out_live(self.live_text(now, t))
                         self.folder.maybe_flush(now)
+                        self.stalls.maybe_flush(now)
                         time.sleep(0.01)
                     except KeyboardInterrupt:
                         try:
@@ -917,6 +942,7 @@ class RunSession(object):
         # Run-log close still leaves the run's results on disk.
         self.folder.write_sidecar(self.sidecar(self._results()))
         self.folder.flush()
+        self.stalls.flush()
         self.results_saved.set()
         if self.console is not None:
             self._wait_console(lambda: self.board_state in (1, 99), 2.0)
@@ -927,6 +953,7 @@ class RunSession(object):
                 self._wait_console(lambda: False, 0.3)
             self._poll_console(self.clock())
         self._drain_sent()
+        self.stalls.close()
         res = self._results()
         self.folder.write_sidecar(self.sidecar(res))
         self.folder.flush()

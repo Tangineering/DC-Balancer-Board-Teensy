@@ -17,7 +17,11 @@ PASS/FAIL line per check and returns 0 only when all pass.
   nodes     WQ-077: the Pi node copies match tools/pi_ros_nodes/SOURCES.json.
   live      WQ-077: the Pi's bridge, simple EMS and drive-cycle nodes on a 2 s
             cycle: Idle -> Run -> Finish -> Idle, 22-byte frames only, the
-            rosbag written with /vehicle_state, /ems_command, /drive_cycle.
+            rosbag written with /vehicle_state, /ems_command, /drive_cycle;
+            WQ-081: stalls.csv written, with the sender, the main loop, the
+            bridge receive thread and the node timers tracked.
+  clock     WQ-081: time.get_clock_info() of monotonic and perf_counter, and
+            the nodes' monotonic() is perf_counter().
   plans     WQ-079: the bundled test_plans.json loads (fw39-bench, fw39-bench-wq073,
             fw39-ffoff); WQ-082: fw39-bench has no look-ahead latch conflict.
   plan      WQ-079: a two-step test plan (Idle rates with the Run log, the
@@ -265,6 +269,21 @@ def run_selftest(out=print):
     out("Pi emulator self-test (Python %s, %s)" % (
         sys.version.split()[0], "executable" if getattr(sys, "frozen", False) else "script"))
     try:
+        # WQ-081: the clock record.  Windows Python before 3.13 has
+        # monotonic() = GetTickCount64() (15.625 ms); the Pi nodes see
+        # perf_counter() instead (live.pi_time_module).
+        from . import live as L
+        mono = time.get_clock_info("monotonic")
+        perf = time.get_clock_info("perf_counter")
+        node_clock = L.pi_time_module().monotonic
+        ok = node_clock is time.perf_counter and perf.resolution <= 1e-3
+        rec("clock", ok, "monotonic %s %.7f s; perf_counter %s %.7f s; the nodes' "
+            "monotonic() is perf_counter: %s" % (mono.implementation, mono.resolution,
+                                                 perf.implementation, perf.resolution,
+                                                 node_clock is time.perf_counter))
+    except Exception as exc:
+        rec("clock", False, "error: %r" % (exc,))
+    try:
         share = P.find_profile("hil:share-step")
         for la in (True, False):
             n, dig, bad = stream_digest(P.CommandStream(share, lookahead=la))
@@ -328,11 +347,20 @@ def run_selftest(out=print):
                 mc = os.path.join(bag, os.path.basename(bag) + "_0.mcap")
                 topics = set(m[0] for m in rosbag_mcap.read_messages(mc))
             lens = set(len(d) for _, d in fake.packets)
+            # WQ-081: stalls.csv in the run folder, with the sender, the main
+            # loop, the bridge receive thread and the node timers tracked.
+            srcs = set(sess.stalls.summary()["sources"])
+            stalls_ok = (os.path.exists(os.path.join(res["folder"], "stalls.csv"))
+                         and {"sender", "main-rx", "bridge-rx"} <= srcs
+                         and any("/timer" in s for s in srcs))
             ok = (res["end_reason"] == "complete" and states[:4] == [1, 2, 3, 1]
                   and not res["live"]["node_errors"] and lens == {22}
-                  and {"/vehicle_state", "/ems_command", "/drive_cycle"} <= topics)
-            rec("live", ok, "simple EMS: end %s, board states %s, packet lengths %s, bag topics %d"
-                % (res["end_reason"], states, sorted(lens), len(topics)))
+                  and {"/vehicle_state", "/ems_command", "/drive_cycle"} <= topics
+                  and stalls_ok)
+            rec("live", ok, "simple EMS: end %s, board states %s, packet lengths %s, bag topics %d, "
+                "stalls.csv %s (%d sources)"
+                % (res["end_reason"], states, sorted(lens), len(topics),
+                   "written" if stalls_ok else "MISSING", len(srcs)))
         except Exception as exc:
             rec("live", False, "error: %r" % (exc,))
         try:
