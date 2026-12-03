@@ -82,10 +82,11 @@ error fell by 7.6 % and 7.8 %. Against the 13:43 run the RMS speed error is 16.1
 
 ### 3.3 Other observations
 
-- The first step-06 attempt (17:37) stopped 8.7 s after Run entry with `S-02/S-26 telemetry lost > 450 ms`: the laptop
-  lost COM8 (`WinError 995`) while the motor sat in the VESC boot stall (`v_actual` 0, `I_batt` about 4 A). RL0270 is
-  not in the folder.
-- The Teensy rebooted between the stopped attempt and the retry. RL0269 opened at `millis` 67555 at 17:36:11 and
+- The first step-06 attempt (17:37) was a speed runaway. `v_actual` read 0 from Run entry while the source power rose
+  from 0.2 to 45 W in 5.6 s, so the motor drove the rig with no speed feedback. The operator pulled the battery, the
+  laptop lost COM8 (`WinError 995`) and the emulator stopped on `S-02/S-26 telemetry lost > 450 ms`. No fault was
+  raised. RL0270 is not in the folder. The incident is logged in `docs/boost-bringup-debug.md` (2026-12-02 entry).
+- The Teensy restarted between the stopped attempt and the retry (the battery pull). RL0269 opened at `millis` 67555 at 17:36:11 and
   RL0270 at 156662 at 17:37:41, which fits one boot at about 17:35:04. RL0271 opened at 666906 at 17:50:51, which
   puts a second boot at about 17:39:44. The retry's VESC boot stall is consistent with that reboot.
 - Before RL0271 opened, the board had run 45822 drive ticks (91.6 s of Run) since the second boot (the first `#` line
@@ -113,9 +114,9 @@ and set the sign to -1, 5.78 s after the first nonzero setpoint. From then on `v
 RL0269 are valid. The flip is stored in EEPROM.
 
 In RL0271, RL0272 and RL0274 the decoder counts forwards with sign +1, and the duty values differ from RL0269 by 0.07-0.08
-pitch. Therefore the encoder mount most probably changed during the 13-minute gap before RL0271. The flip counter reads
-1 since the second boot, which is consistent with the stored -1 sign being reversed again during the unlogged 91.6 s
-Run. This sequence is inferred from the logs; the operator can confirm it.
+pitch. The operator confirmed that the encoder was remounted during the 13-minute gap before RL0271. The flip counter
+reads 1 since the second boot, which is consistent with the stored -1 sign being reversed again during the unlogged
+91.6 s Run (inferred).
 
 On the second front mount, the A/B phase is 0.105 pitch (38 degrees), against 0.27 pitch (97 degrees) on the rear. The
 decoder reads B at each A edge, so the margin is min(phase, 0.5 - phase) = 0.105 pitch, against 0.23 pitch on the

@@ -1754,6 +1754,68 @@ I_fc ~ 0 here says nothing. Still needs I_fc > 0 under a real load.
 **No safety rule or firmware assumption changes.** Not a blocker for the fw39-bench emulator plan:
 the bus is regulated and fault-free, and the VESC has booted long before any Run request.
 
+### Speed runaway with `v_actual` reading 0 - operator pulled the battery; no fault raised (2026-12-02 ~17:37; laptop-emulator telemetry `logs/plan_fw39-bench_20261202_173610/06_ripple-fb_20261202_173740/`; SD log `RL0270.BLG` on the card, not pulled; no scope)
+
+**Source:** operator report (2026-12-02: "the vehicle started to runaway in speed so I pulled the battery
+and restarted") + the PiEmulator 1.2.0 step folder of the stopped attempt (`telemetry.csv` at 50 Hz,
+`commands.csv`, `usb.log`, `sidecar.json`). The 1 kHz Run log `RL0270.BLG` was opened on the card
+(`[SD] logging -> RL0270.BLG`) but is not in the plan folder.
+
+**Conditions:** vehicle Teensy, fw v39 FF-on bench image (`[BUILD] fw=39 BENCH_TEST=1 HIL_SIM=0
+USE_ETHERNET=1 USE_DRIVE_FEEDFORWARD=1 FC_CHARGE_ALLOWED=0`). Plan `fw39-bench` step 06 ripple-fb
+(`hil:drive-ripple-meas-ff` profile, 22-byte packets, so the fw v38 law; setpoint ramp to 1.0 m/s
+from t = 3.0 s). FC terminal: bench DC supply (~10 V); BT: the 2S pack at 8.17 V. Ag105 removed.
+**What changed since the previous Run (RL0269, 22 s earlier on the same boot):** nothing on the
+board. However, the encoder had just been moved from the rear driveshaft to the front driveshaft
+before this plan, and in RL0269 it counted backwards: the runaway detector logged `ENC DIR FLIP #1:
+runaway 500 ticks, |v|=0.846 m/s vs I=12.00 A - sign now -1` and stored sign -1 in EEPROM. After the
+flip RL0269 measured speed correctly to its end.
+
+**Observed (telemetry, t from the emulator's step start):**
+- `State 1 -> State 2 (RUN)` at about t = 3.1 s; `switch_state` 38 -> 39.
+- `v_actual` reads **-0.0 on every packet from Run entry to the last packet (t = 8.87 s)**. The
+  negative zero is the stored -1 sign applied to a zero estimate.
+- Source power (V_batt x I_batt + V_fc x I_fc) rises from **0.2 W at t = 3.0 s to 45.3 W at
+  t = 8.57 s** and is still rising: I_batt 0.06 -> 3.96 A, I_fc 0 -> 1.29 A, V_batt 8.17 -> 7.88 V,
+  V_bus 15.94 -> 15.49 V minimum. `fault_flags` and `error_code` are 0 on every packet.
+- For comparison, the two real first-Run VESC boot stalls on either side of this attempt (RL0269 at
+  17:36 and RL0271 at 17:50, same profile) draw 0.00-0.01 A of I_batt with `v_actual` 0 for about
+  5 s. This attempt drew current from Run entry, so the VESC was driving the motor.
+- `usb.log`: `[pi_emulator] USB COM8 lost` at 5.9 s after Run entry, consistent with the battery
+  pull removing the board's power. The emulator then stopped on `S-02/S-26 telemetry lost > 450 ms`.
+- Board `millis` at the next log open (RL0271, 666906 ms at 17:50:51) puts the restart at about
+  17:39:44.
+
+**Inferred:**
+- With `v_actual` at 0 against a 1.0 m/s setpoint, the drive law sits on the +12 A rail
+  (`MOTOR_I_CMD_MAX`), so the rig accelerated at full torque with no speed feedback. This is the
+  runaway the operator saw. The rail command is inferred: the telemetry does not carry `I_cmd`
+  (RL0270.BLG does).
+- Speed reached: during RL0271's +12 A launch the source power rose about 6.3 W per m/s (4.0 W at
+  0.11 m/s, 9.0 W at 0.90 m/s). A linear extrapolation of that slope puts 45 W at about 6 m/s, above
+  the 3.57 m/s FTP-75 peak. **UNCONFIRMED** - losses are not linear in speed; RL0270.BLG gives
+  `encoder_pos` and the edge counters, but not the true speed if the encoder saw no edges.
+- No firmware fault could trip. The fw v28 runaway detector needs a published |v_actual| of at least
+  `ENC_DIR_RUNAWAY_V_MIN` = 0.30 m/s opposing the current (`teensy_controller.ino:3243`), so an
+  estimate that sits at exactly 0 never enters its window. No other check compares motor current or
+  source power against measured speed. Under `BENCH_TEST` the board does not watchdog a zero speed at
+  rail current, and the motor kept running until the battery was pulled.
+- Why the encoder read zero is **UNKNOWN**. The front mount worked 22 s earlier (RL0269 after the
+  flip), and the operator remounted the encoder after this attempt. Candidates: the first front mount
+  moved so the sensors lost the disc, or the encoder lost power or a connection. **Measurement that
+  settles it:** pull `RL0270.BLG` from the card (card index 0270, `logs/plan_.../06_ripple-fb_20261202_173740/`)
+  and read `encoder_pos`, `enc_edge_count_a/b` and `I_cmd`. Edge counts that stay flat mean no edges
+  reached the Teensy.
+
+**After the restart:** the encoder was remounted (operator-confirmed). On the second front mount the
+decoder counts forwards; the stored -1 sign was reversed by a second detector flip during about 91.6 s
+of unlogged Run after the restart (inferred from `enc_dir_flips` 1 and the `#` drive-tick count). The
+A/B phase on the second mount is 0.105 pitch (38 deg), against 0.27 pitch on the rear; all later logs
+count cleanly (`logs/plan_fw39-bench_20261202_173610/PLAN_SUMMARY.md` section 3.4).
+
+**Hardware damage:** none observed. Every later step ran to completion with a regulated bus and no
+fault. Not assessed beyond that.
+
 ## Scope-metrology conventions (adopted 2026-08-03, review BOOST-R1-N6)
 
 Two transcription errors survived into this log during the OV investigation (a 3.9× current
@@ -1915,6 +1977,11 @@ value — it is the **PCB layout** (see ROOT CAUSE above: the BT output-cap hot 
   scope-armed `G` before the next powered session of any kind. The
   Ag105's reg 0x02 is still 12.848 V (below the bus) in EPROM, so any path that feeds the charger
   from the bus will try to charge.
+- **A dead encoder gives an uncontrolled speed runaway with no fault (2026-12-02).** With `v_actual`
+  at exactly 0 the drive law rails at +12 A and the runaway detector cannot trip (it needs |v| >=
+  0.30 m/s). After any encoder mount or wiring change, turn the wheel forwards by hand and confirm on
+  the live `enc_pos` stream that the count rises before a Run. During the first Run after such a change,
+  keep a hand on the battery disconnect, and stop if the rig moves while `v_actual` reads 0.
 
 ---
 
