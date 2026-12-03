@@ -118,6 +118,9 @@ static void reset_test_state() {
     ag105Configured      = false;
     ag105HadPower        = false;
     ag105PowerOnMs       = 0;
+    ag105WireFailCount   = 0;   // WQ-085 Wire diagnostics (boot value 0)
+    ag105PollMaxUs       = 0;
+    ag105PollSlowCount   = 0;
     fault_flags          = 0;
     faultFlagsLatched    = 0;   // WQ-059: the telemetry fault word clears with error_code
     error_code           = ERR_NONE;
@@ -750,6 +753,9 @@ static void test_poll_ag105() {
     test_group("pollAg105() byte decoding");
     reset_test_state();
 
+    // WQ-085: pollAg105() issues no Wire transaction while chargerHasPower() is false, so the
+    // scripted read below needs an open charger path (powered, not yet settled: no config writes).
+    g_pin_value[FC_CHARGE_ENABLE] = HIGH;
     // Inject: status byte = 0x02 (GENSTAT=charging), current byte = 100 (→ 1.1A)
     Wire.rx_queue.push(0x02);
     Wire.rx_queue.push(100);
@@ -2697,6 +2703,9 @@ static void test_hil_wiring_pollag105_real_i2c_before_first_frame() {
     g_mock_millis = 1000;
     check(!hilHaveFrame, "HIL pollAg105 (pre-frame): (setup) no injection frame has arrived yet");
 
+    // WQ-085: pollAg105() issues no Wire transaction while chargerHasPower() is false, so the
+    // scripted read below needs an open charger path (powered, not yet settled: no config writes).
+    g_pin_value[FC_CHARGE_ENABLE] = HIGH;
     // Script a real-I2C response distinct from anything a HIL frame would carry, exactly like the
     // pre-existing (non-HIL) test_poll_ag105() fixture.
     Wire.rx_queue.push(0x03);   // GENSTAT = fully charged
@@ -9364,6 +9373,9 @@ static void test_i2c_fault_injection() {
 
     // pollAg105: normal read succeeds → no fault
     reset_test_state();
+    // WQ-085: pollAg105() issues no Wire transaction while chargerHasPower() is false, so the
+    // scripted read below needs an open charger path (powered, not yet settled: no config writes).
+    g_pin_value[FC_CHARGE_ENABLE] = HIGH;
     Wire.rx_queue.push(0x02);   // GENSTAT=charging
     Wire.rx_queue.push(50);     // 50 * 0.011 = 0.55A
     mainState = 2;
@@ -31632,6 +31644,7 @@ static void test_wq59_second_cause_same_pass() {
 #include "test_wq078.h"   // WQ-078: the [BUILD] line in the Idle '?' reply and the 'S' dump
 #include "test_wq073.h"   // WQ-073: the 3-packet look-ahead fall-back unlatch and the a_ref hold
 #include "test_wq080.h"   // WQ-080: Run-log preallocation end, 64 MiB, failed preAllocate()
+#include "test_wq085.h"   // WQ-085: no Ag105 Wire transaction while unpowered; Wire diagnostics
 
 int main() {
     printf("teensy_controller.ino — unit tests\n");
@@ -32404,6 +32417,10 @@ int main() {
     test_wq080_short_run_log_unchanged();
     test_wq080_profile_log_32mib_and_fault_override();
     test_wq080_run_log_cap_in_idle_is_reported();
+    // WQ-085 Ag105 Poll Stall (every build).
+    test_wq085_unpowered_no_wire();
+    test_wq085_powered_settled_unchanged();
+    test_wq085_counters_and_dump();
 
     printf("\n===================================\n");
     printf("Results: %d passed, %d failed\n", g_tests_passed, g_tests_failed);

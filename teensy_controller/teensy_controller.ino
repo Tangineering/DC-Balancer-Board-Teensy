@@ -171,6 +171,20 @@
  *   unreserved, growing file. Same rules for the State-98 profile and 'K 1' logs (one open path).
  *   Record-rate comments corrected. No record, header or packet layout change; LOG_FORMAT_VERSION
  *   stays 10. Record: docs/firmware-versions.md row 39 (WQ-080 block).
+ * fw v39 REV (WQ-085 Ag105 Poll Stall, 2026-12-03, PENDING FLASH; FW_VERSION stays 39) - NO
+ *   AG105 WIRE TRANSACTION WHILE THE CHARGER IS UNPOWERED. The fw39-bench / fw39-ffoff plans of
+ *   2026-12-02 (Ag105 removed) showed 12 single loop passes of 51.02-51.06 ms in 2190 s of Run
+ *   logs: pollAg105() read reg 0x06 on every 50 Hz slot whether or not a charger path was open, and
+ *   a rare read waited out the Teensy 4 Wire library's hard-coded 50 ms transfer timeout
+ *   (WireIMXRT.cpp 1.62.0; no setter exists). (1) pollAg105()'s real-I2C half (now pollAg105Hw())
+ *   returns before any Wire call while chargerHasPower() is false, leaving the same state the old
+ *   unpowered NAK left (ag105_status_raw 0 plus the unchanged !powered clears). (2) The 0x06 read
+ *   issues requestFrom() only after its pointer write returned 0. Worst-case bound per Wire call
+ *   about 67 ms (16 ms bus-busy wait + 51 ms), stated at pollAg105Hw(). (3) Since-boot diagnostics
+ *   ag105WireFailCount / ag105PollMaxUs / ag105PollSlowCount (>= AG105_POLL_SLOW_US 5000 us),
+ *   printed as the last line of the State-98 'S' dump. The HIL branch, the 'J' session and the
+ *   fault rules are unchanged. No telemetry, BLG or HIL-frame change. Record:
+ *   docs/firmware-versions.md row 39 (WQ-085 block).
  *
  * DRIVE REFERENCE FEEDFORWARD PROTOTYPE (2026-11-23, branch claude/drive-ff on fw v38; NOT A
  *   VERSION, default OFF). USE_DRIVE_FEEDFORWARD 1 adds a reference shaper (rate limit 2.0 m/s^2,
@@ -4382,6 +4396,23 @@ bool     ag105DataValid    = false;    // true while ag105_status_raw/I_charge r
 bool     ag105Configured   = false;    // true once 0x00/0x01 written this powered session
 bool     ag105HadPower     = false;    // power on/off edge detector for the settle timer
 uint32_t ag105PowerOnMs    = 0;        // millis() when input power was first observed (settle base)
+
+// WQ-085 Ag105 Poll Stall: Wire diagnostics, since boot (never cleared at run time; printed in the
+// State-98 'S' dump only - NOT in telemetry or the BLG, so no layout change). Observability only:
+// no control path reads them.
+//   ag105WireFailCount - Ag105 Wire transactions that ended in a non-zero endTransmission() return
+//                        (2 NACK, 4 timeout / arbitration lost / bus busy, 5 FIFO error; see
+//                        WireIMXRT.cpp 1.62.0) or a short requestFrom() (NACK or the 50 ms
+//                        timeout). Counted at every Ag105 site: pollAg105()'s 0x06 read,
+//                        ag105ReadConfigReg() and ag105WriteConfigRegChecked() (these two also
+//                        serve the State-98 'J' session, whose reads are therefore counted too).
+//   ag105PollMaxUs     - longest single pollAg105() call (micros()), lazy config writes included.
+//   ag105PollSlowCount - pollAg105() calls that took >= AG105_POLL_SLOW_US: the Wire-timeout class
+//                        that a fast NACK (about 200 us) never reaches.
+#define AG105_POLL_SLOW_US  5000UL
+uint32_t ag105WireFailCount = 0;
+uint32_t ag105PollMaxUs     = 0;
+uint32_t ag105PollSlowCount = 0;
 
 // ── Ag105 MPPT threshold manager (fw v24) ────────────────────────────────────
 // State machine driven from pollAg105()'s successful-ACK path; see ag105ManageMpptThreshold().
@@ -14582,6 +14613,14 @@ void printTestStatus() {
     Serial.print("A band=[");   Serial.print(wProfileBoundLo, 2);
     Serial.print(", ");         Serial.print(1.0f - wProfileBoundLo, 2);
     Serial.println("]");
+    // WQ-085: Ag105 Wire diagnostics since boot (pollAg105Hw(); see the WIRE TIMEOUT BOUND note
+    // there). wireFail counts failed Ag105 Wire transactions; pollMax is the longest pollAg105()
+    // call; slow counts calls >= AG105_POLL_SLOW_US (the Wire-timeout class). A run with no
+    // charger path open issues no Ag105 transaction, so all three stay 0 there.
+    Serial.print("Ag105 I2C:          wireFail="); Serial.print(ag105WireFailCount);
+    Serial.print(" pollMax=");  Serial.print(ag105PollMaxUs);
+    Serial.print("us slow(>="); Serial.print((unsigned long)AG105_POLL_SLOW_US);
+    Serial.print("us)=");       Serial.println(ag105PollSlowCount);
     Serial.println("=======================");
 }
 
@@ -17871,8 +17910,9 @@ bool ag105ReadConfigReg(uint8_t reg, uint8_t &out) {
     // than using a repeated start. pollAg105() is the pattern that has been exercised against this
     // part; a repeated start is more textbook-correct but is not what this device has been shown to
     // accept, and this is not the place to introduce an untested I2C variation.
-    if (Wire.endTransmission() != 0) return false;
-    if (Wire.requestFrom((uint8_t)AG105_ADDR, (uint8_t)2) != 2) return false;
+    // WQ-085: each failure is counted in ag105WireFailCount (diagnostic only; return unchanged).
+    if (Wire.endTransmission() != 0) { ag105WireFailCount++; return false; }
+    if (Wire.requestFrom((uint8_t)AG105_ADDR, (uint8_t)2) != 2) { ag105WireFailCount++; return false; }
     (void)Wire.read();          // status byte (Table 6) — discarded here
     out = (uint8_t)Wire.read(); // the register value
     return true;
@@ -17900,7 +17940,7 @@ Ag105WriteResult ag105WriteConfigRegChecked(uint8_t reg, uint8_t want) {
     Wire.beginTransmission(AG105_ADDR);
     Wire.write(reg);
     Wire.write(want);
-    if (Wire.endTransmission() != 0) return AG105_WR_FAIL;
+    if (Wire.endTransmission() != 0) { ag105WireFailCount++; return AG105_WR_FAIL; }   // WQ-085
 
     // Verify: prove the value actually landed rather than trusting the ACK.
     if (!ag105ReadConfigReg(reg, got)) return AG105_WR_FAIL;
@@ -18330,6 +18370,7 @@ void ag105ManageMpptThreshold() {
     }
 }
 
+void pollAg105Hw();   // WQ-085: the real-I2C half, defined below
 void pollAg105() {
 #if HIL_SIM
     // ── HIL charger sourcing (fw v21 charger extension) ──────────────────────────────────────
@@ -18403,6 +18444,44 @@ void pollAg105() {
         return;
     }
 #endif
+    // WQ-085 Ag105 Poll Stall: the hardware path is timed as a whole (lazy config writes and the
+    // MPPT manager included) for the State-98 'S' dump. Observability only.
+    const uint32_t wq085T0 = micros();
+    pollAg105Hw();
+    const uint32_t wq085Dt = micros() - wq085T0;   // wrap-safe unsigned difference
+    if (wq085Dt > ag105PollMaxUs) ag105PollMaxUs = wq085Dt;
+    if (wq085Dt >= AG105_POLL_SLOW_US) ag105PollSlowCount++;
+}
+
+// WQ-085 Ag105 Poll Stall: the real-I2C half of pollAg105(), split out unchanged apart from the
+// two WQ-085 edits marked below so its duration can be measured at a single exit.
+//
+// WIRE TIMEOUT BOUND (Teensy core 1.62.0, libraries/Wire/WireIMXRT.cpp / WireIMXRT.h). The
+// Teensy 4 Wire library has NO run-time timeout control: WireIMXRT.h declares no setTimeout() /
+// setWireTimeout(), and the limits are hard-coded:
+//   - wait_idle(): waits for a busy bus (MSR.BBF) up to `timeout > 16` ms (elapsedMillis), then
+//     force_clock() (9 SCL pulses, about 0.1 ms); called at the top of endTransmission() and
+//     requestFrom();
+//   - endTransmission() / requestFrom() transfer loops: `timeout > 50` ms (elapsedMillis, so up to
+//     about 51 ms - the 51.02-51.06 ms passes of the fw39-bench plan of 2026-12-02), or the
+//     PLTF pin-low timeout CLOCK_STRETCH_TIMEOUT 15000 us; NACK (NDF) and arbitration loss (ALF)
+//     end the loop at once.
+// So ONE Wire call is bounded by about 16.1 + 51 = 67 ms. A shorter bound needs a non-blocking
+// transport (FR-07 engine, WQ-043), which is outside this fw v39 interim. The documented
+// alternative used here bounds HOW OFTEN and HOW MANY calls can stall:
+//   (1) no transaction at all while chargerHasPower() is false (an unpowered or absent charger
+//       cannot ACK; every bench state with no charger path open, and the 2026-12-02 evidence runs
+//       with the Ag105 removed);
+//   (2) the 0x06 read issues requestFrom() only after its register-pointer write succeeded, so a
+//       timed-out pointer write costs one call, not two. Worst-case 0x06 read: a slow-success
+//       pointer write (16.1 ms bus-busy wait + transfer) then a timed-out read (the bus is still
+//       owned after the repeated start, so requestFrom()'s wait_idle() passes at once: <= 51 ms),
+//       i.e. about 68 ms, against about 134 ms before;
+//   (3) the lazy config path (initAg105Charger() -> ag105WriteConfigRegChecked() ->
+//       ag105ReadConfigReg()) and the MPPT manager return on their first failed call, so a
+//       timeout there adds at most one more call (about 67 ms) to that tick.
+// A timeout on a powered, settled charger in State 2/3 still latches FAULT_I2C_CHARGER as before.
+void pollAg105Hw() {
     // Power-aware service: tracks when the charger has input power, lazily configures it once
     // it has booted, polls measured current/status, and faults only when the charger genuinely
     // should be responding. Called at ~50 Hz from loop() in every state.
@@ -18423,6 +18502,17 @@ void pollAg105() {
     }
     ag105HadPower = powered;
 
+    // WQ-085 edit 1: an unpowered charger cannot ACK, so issue NO Wire transaction. The outcome is
+    // the one the old unpowered NAK left behind: the !powered block above has already cleared
+    // ag105Configured / ag105DataValid / I_charge / ag105MeasUnavailable and the MPPT session, and
+    // the NAK branch's one remaining write, ag105_status_raw = 0 (the Pi's "no charger data" at
+    // telemetry offset 51), is repeated here. faultArmed is false when unpowered, so no fault was
+    // ever reachable on this path. Mirrors the HIL branch's !powered return above.
+    if (!powered) {
+        ag105_status_raw = 0;
+        return;
+    }
+
     // The charger only responds reliably after it has powered up and finished bring-up.
     bool settled = powered && (millis() - ag105PowerOnMs >= AG105_SETTLE_MS);
     // Fault only when the charger genuinely should respond: powered, past the settle window,
@@ -18435,8 +18525,16 @@ void pollAg105() {
     // For a 1-byte field, Wire.requestFrom must request 2 bytes: first is status, second is data.
     Wire.beginTransmission(AG105_ADDR);
     Wire.write(AG105_REG_ICHG_MEAS);
-    Wire.endTransmission(false);             // repeated-start (keep bus active)
-    if (Wire.requestFrom((uint8_t)AG105_ADDR, (uint8_t)2) == 2) {
+    // WQ-085 edit 2: the pointer write's result is now checked. On failure the read is NOT issued
+    // (a second timed-out call would double the stall, and a read after a failed pointer write
+    // would decode an unknown register as I_charge); the pass takes the NAK branch below. Both
+    // failures are counted in ag105WireFailCount.
+    const uint8_t wq085PtrRc = Wire.endTransmission(false);   // repeated-start (keep bus active)
+    if (wq085PtrRc != 0) ag105WireFailCount++;
+    const bool wq085ReadOk = (wq085PtrRc == 0) &&
+                             (Wire.requestFrom((uint8_t)AG105_ADDR, (uint8_t)2) == 2);
+    if (wq085PtrRc == 0 && !wq085ReadOk) ag105WireFailCount++;
+    if (wq085ReadOk) {
         ag105_status_raw = Wire.read();      // Table 6 status byte (always first)
         ag105DataValid   = true;             // raw byte is live — even if it is 0x00 (Battery Disconnect)
         uint8_t ichgRaw  = (uint8_t)Wire.read();
