@@ -29,7 +29,7 @@ How to use it:
   owner. Rules in `work-queue-add`, "Field rules".
 
 ```yaml
-next_id: WQ-087
+next_id: WQ-088
 updated: 2026-12-03
 ```
 
@@ -46,12 +46,13 @@ updated: 2026-12-03
 | WQ-079 | Bench Test Plans | Run a whole bench test plan from the laptop emulator, one step after another | P1 | M | blocked:owner-machine | — | tooling |
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
-| WQ-085 | Ag105 Poll Stall | Stop pollAg105() from stalling the loop 51 ms on an I2C timeout | P1 | M | claimed:round-20261203-1 | — | firmware |
-| WQ-086 | Encoder Loss Guard | Fault the drive when speed reads zero while the motor delivers power | P1 | M | claimed:round-20261203-1 | — | firmware |
+| WQ-085 | Ag105 Poll Stall | Stop pollAg105() from stalling the loop 51 ms on an I2C timeout | P1 | M | blocked:owner-machine | — | firmware |
+| WQ-086 | Encoder Loss Guard | Fault the drive when speed reads zero while the motor delivers power | P1 | M | blocked:owner-machine | — | firmware |
+| WQ-087 | Direction Detector Mode Gate | Keep the encoder direction detector armed while a speed loop runs | P1 | S | queued | — | firmware |
 | WQ-080 | Run Log Preallocation | Stop Run-log file growth from stalling the loop past the 32 MiB preallocation | P1 | M | blocked:owner-machine | — | firmware |
 | WQ-073 | Look-Ahead Fallback Unlatch | Clear the FFL-18 look-ahead latch after a sustained 22-byte fall-back | P1 | M | blocked:owner-machine | — | firmware |
-| WQ-081 | Emulator Node Clock | Give the live-EMS nodes a fine clock and record emulator process stalls | P1 | S | claimed:round-20261203-1 | — | tooling |
-| WQ-082 | Bench Plan Validity | Make bench plans run each step on the intended drive law and score timing correctly | P1 | M | claimed:round-20261203-1 | — | tooling |
+| WQ-081 | Emulator Node Clock | Give the live-EMS nodes a fine clock and record emulator process stalls | P1 | S | blocked:owner-machine | — | tooling |
+| WQ-082 | Bench Plan Validity | Make bench plans run each step on the intended drive law and score timing correctly | P1 | M | blocked:owner-machine | — | tooling |
 | WQ-049 | Loop Period Measurement | Measure the loop and drive-tick periods on fw v39 from BLG v10 logs | P1 | S | blocked:owner-machine | — | bench |
 | WQ-009 | Share Noise Bench Capture | Capture the 1 kHz share-noise BLG that settles the open noise questions | P2 | M | blocked:owner-machine | — | bench |
 | WQ-010 | Share Noise Firmware Actions | Implement the fw v37 noise-review firmware actions F1, F3, F4 and F7 | P2 | L | queued | WQ-009 | firmware |
@@ -1352,8 +1353,8 @@ mean (`tools/benchlog_analysis/scout_batch.py`, then the `pi-emulator-plan-analy
 
 ### WQ-085 Ag105 Poll Stall — Stop pollAg105() from stalling the loop 51 ms on an I2C timeout
 
-- **Status:** claimed:round-20261203-1 · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any (build, tests), owner-machine (bench check)
-- **Added:** 2026-12-02 by orchestration session, from the fw39-bench plan analysis of 2026-12-02 (commit ab7875d) · **Updated:** 2026-12-02 by orchestration session (Ag105 was absent during the runs; mechanism reread as an open-bus Wire timeout; FR-07 engine named as the permanent fix in WQ-043)
+- **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any (build, tests), owner-machine (bench check)
+- **Added:** 2026-12-02 by orchestration session, from the fw39-bench plan analysis of 2026-12-02 (commit ab7875d) · **Updated:** 2026-12-02 by orchestration session (Ag105 was absent during the runs; mechanism reread as an open-bus Wire timeout; FR-07 engine named as the permanent fix in WQ-043) · **Updated:** 2026-12-03 by orchestration session, round-20261203-1 (agent-verifiable half landed as a fw v39 revision, PENDING FLASH: 9c4a4aa, merged in be2e1bf; Sonnet review, LOW only. The Teensy 4 Wire library has no timeout setter (one call can block about 67 ms), so `pollAg105()` issues no Wire transaction while `chargerHasPower()` is false and skips the 0x06 read after a failed pointer write; the S dump gains `Ag105 I2C: wireFail= pollMax= slow(>=5000us)=`. Owner still runs: a `fw39-bench` plan on the new bench image showing no Run loop pass above 1 ms after the first second, and the S dump line)
 - **Depends on:** — · **Blocks:** —
 
 **Context.** The fw39-bench and fw39-ffoff plans of 2026-12-02 (`logs/plan_fw39-bench_20261202_134354/PLAN_FINDINGS.md`
@@ -1406,8 +1407,8 @@ WQ-055 telemetry tracking hides these stalls; only `loop_period_max_us` shows th
 
 ### WQ-086 Encoder Loss Guard — Fault the drive when speed reads zero while the motor delivers power
 
-- **Status:** claimed:round-20261203-1 · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any (build, tests), owner-machine (bench check)
-- **Added:** 2026-12-02 by fw39-bench plan analysis session (Ricky, chat 2026-12-02: "Yes, queue it", after the 17:37 speed runaway)
+- **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any (build, tests), owner-machine (bench check)
+- **Added:** 2026-12-02 by fw39-bench plan analysis session (Ricky, chat 2026-12-02: "Yes, queue it", after the 17:37 speed runaway) · **Updated:** 2026-12-03 by orchestration session, round-20261203-1 (agent-verifiable half landed as a fw v39 revision, PENDING FLASH: 53fe6ab, review fixes 8781157, merged in 8560b5c; Opus invariants review and Sonnet correctness review, no HIGH; fixed: the arming predicate (an `A` typed during `D`/`Y` disabled the guard), dip tolerance `ENC_LOSS_DIP_MAX` 4, bring-up exclusion, +-6.0 A and millis() wrap tests, S-29 row. D-151 Encoder Loss Bounds proposed; signal table 2026-12-03A. Tests on merged main 6626 / 1068 / 6849 / 51, Teensy 0 warnings (HIL code 339048 B, bench 323432 B). Replay over 33 Run logs: longest working-encoder span 0.145 s, runaway latch 0.68 s after Run entry. Owner still runs, on a bench image built from main with BENCH_TEST 1 / HIL_SIM 0 / USE_ETHERNET 0: a Run with the encoder unplugged (wheel free, a hand on the battery disconnect) that latches error 0x11 before about 1 m/s, then a `fw39-bench` plan with no 0x11 trip)
 - **Depends on:** — · **Blocks:** —
 
 **Context.** On 2026-12-02 at about 17:37 the vehicle rig ran away in speed during the stopped step-06 attempt of
@@ -1470,10 +1471,42 @@ source power alone cannot be the trigger at the instant of launch; a duration is
 
 ---
 
+### WQ-087 Direction Detector Mode Gate — Keep the encoder direction detector armed while a speed loop runs
+
+- **Status:** queued · **Priority:** P1 · **Size:** S · **Track:** firmware · **Env:** any
+- **Added:** 2026-12-03 by orchestration session, round-20261203-1 (follow-up of WQ-086 Encoder Loss Guard)
+- **Depends on:** — · **Blocks:** —
+
+**Context.** The WQ-086 Opus review found that `encLossLoopClosed()` returned false for `manualMotorMode ==
+MOTOR_TEST_CURRENT` before checking State 2 and the State-98 `D`/`Y` profiles. Typing `A` during a running `D` or `Y`
+(which keeps calling `motorControlGated()`) therefore blinded the guard while the speed loop stayed closed. WQ-086 fixed
+its own predicate (merged in 8560b5c). `updateEncoderDirectionSense()` (`teensy_controller/teensy_controller.ino`,
+condition 0: the shared `base` term and the strict `qualifies` term, near the two `manualMotorMode != MOTOR_TEST_CURRENT`
+checks at lines 19437 and 19484 at 7ed96fb) has the same gap: an `A` typed during `D`/`Y`, or a stale CURRENT
+mode in State 2, disables the inverted-encoder detector (D-109 Encoder Direction Auto-Flip) while the loop runs on the
+encoder.
+
+**Scope.**
+- Give `updateEncoderDirectionSense()` the same closed-loop predicate as `encLossLoopClosed()`: State 2 always; State 98
+  with `driveCycleActive || combinedProfileActive` always; never `wProfileActive || trapProfileActive`; otherwise
+  `manualMotorMode == MOTOR_TEST_VELOCITY`. Share one helper rather than keep two copies, and keep the guard's
+  bring-up exclusion where it applies.
+- Tests in `test/`: `A` typed during `D` and during `Y` keeps the detector armed and an inverted encoder still flips;
+  manual current outside a profile still never arms it; the existing direction-detector and WQ-063 dip-window tests
+  pass unchanged.
+- Out of scope: the detector's thresholds and windows, D-109, the encoder loss guard (WQ-086).
+
+**Acceptance.** All four firmware test targets pass with the new tests; Teensy 4.1 compiles with 0 warnings in the
+bench and HIL configurations; a `self-review` of the diff is recorded.
+
+**Verification.** Test counts and compile sizes in the completion entry.
+
+---
+
 ### WQ-081 Emulator Node Clock — Give the live-EMS nodes a fine clock and record emulator process stalls
 
-- **Status:** claimed:round-20261203-1 · **Priority:** P1 · **Size:** S · **Track:** tooling · **Env:** any (build), owner-machine (laptop check)
-- **Added:** 2026-12-01 by fw39-bench plan analysis session · **Updated:** 2026-12-02 by orchestration session (the 2026-12-02 plan analysis found the drive_cycle crash deterministic: 3.0 s = 192 x 15.625 ms, 8 of 8 attempts; the "roughly 30 %" in Context is superseded. Steps 11 and 13 ran a laptop-patched node, SHA 4cb5d8aa..., not in the repo; pi_emulator 1.2.1 (bd96b15) is not yet built into the exe)
+- **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** S · **Track:** tooling · **Env:** any (build), owner-machine (laptop check)
+- **Added:** 2026-12-01 by fw39-bench plan analysis session · **Updated:** 2026-12-02 by orchestration session (the 2026-12-02 plan analysis found the drive_cycle crash deterministic: 3.0 s = 192 x 15.625 ms, 8 of 8 attempts; the "roughly 30 %" in Context is superseded. Steps 11 and 13 ran a laptop-patched node, SHA 4cb5d8aa..., not in the repo; pi_emulator 1.2.1 (bd96b15) is not yet built into the exe) · **Updated:** 2026-12-03 by orchestration session, round-20261203-1 (agent-verifiable half landed: 8bb9dfe, merged in 76cd783; released in PiEmulator 1.3.0. The 15.6 ms claim is confirmed: the 3.12.13 build interpreter and the release exe report monotonic `GetTickCount64()` 0.015625 s; the nodes see perf_counter (since 1.2.1, D-153 Emulator Node Clock proposed). New `stalls.csv` per run folder (loop and timer gaps over 30 ms, gc rows) and `laptop.clock_info` in the sidecar. Owner still runs: three live-simple starts on the bench laptop past cycle time 0, and reads `stalls.csv` on the next SDP run)
 - **Depends on:** — · **Blocks:** —
 
 **Context.** In the fw39-bench plan (`logs/plan_fw39-bench_20261201_203437/PLAN_FINDINGS.md` section 1.5) the first
@@ -1519,8 +1552,8 @@ folder holds nothing that attributes it.
 
 ### WQ-082 Bench Plan Validity — Make bench plans run each step on the intended drive law and score timing correctly
 
-- **Status:** claimed:round-20261203-1 · **Priority:** P1 · **Size:** M · **Track:** tooling · **Env:** any (build), owner-machine (laptop check)
-- **Added:** 2026-12-01 by fw39-bench plan analysis session · **Updated:** 2026-12-01 by orchestration session, round-20261201-2 (WQ-073 landed on main, PENDING FLASH, as a fw v39 revision: `FW_VERSION` and the `[BUILD]` line stay `fw=39`, so neither tells an image with the unlatch from one without it; the plan warning needs another rule, for example the operator's answer to a prompt or a behavioural probe, and must say which)
+- **Status:** blocked:owner-machine · **Priority:** P1 · **Size:** M · **Track:** tooling · **Env:** any (build), owner-machine (laptop check)
+- **Added:** 2026-12-01 by fw39-bench plan analysis session · **Updated:** 2026-12-01 by orchestration session, round-20261201-2 (WQ-073 landed on main, PENDING FLASH, as a fw v39 revision: `FW_VERSION` and the `[BUILD]` line stay `fw=39`, so neither tells an image with the unlatch from one without it; the plan warning needs another rule, for example the operator's answer to a prompt or a behavioural probe, and must say which) · **Updated:** 2026-12-03 by orchestration session, round-20261203-1 (agent-verifiable half landed: c19ecd5, review fixes 2eba6e8, merged in e010425; orchestrator follow-through 1116cb5 (vesc-warmup in fw39-ffoff); release `tools/pi_emulator/release/PiEmulator_1.3.0.zip` (7ed96fb), exe self-test PASS. Opus review: lost slots now replay PiCommander's re-anchor rule, FAIL needs more than max(0.1 %, 3) lost slots, an unscored `vesc-warmup` Run precedes every plan's first scored Run, `fw39-bench` runs its 22-byte steps first and `fw39-bench-wq073` keeps the 33-byte-first order. D-152 Send Grid Verdict proposed. Owner still runs: install 1.3.0 on the laptop and run `fw39-bench`; `tools/pi_emulator_analysis/scout_plan.py` must show no ff_bits bit0 on the 22-byte steps)
 - **Depends on:** — · **Blocks:** —
 
 **Context.** The fw39-bench plan (`logs/plan_fw39-bench_20261201_203437/PLAN_SUMMARY.md`) produced two kinds of
@@ -1568,6 +1601,11 @@ next plan run.
 Ideas noted but not yet turned into items (an exploratory session may
 promote one with `work-queue-add`):
 
+- **Error Code Name Tables** (2026-12-03, from WQ-086): `tools/hil_dashboard.py:71`, `tools/hil_plant_sim.py:194`, the Pi emulator decoders and the Pi bridge should name `error_code` 0x11 ENC_LOSS (HIL builds compile the guard out, so only the bench path shows it).
+- **Plan Skill Grid Update** (2026-12-03, from WQ-082): teach the `pi-emulator-plan-analysis` skill and its plan conventions the grid verdict columns (`packet_rate_detail`, `teensy_check`), `fw39-bench-wq073`, `vesc-warmup` and the new step numbers, and read `stalls.csv` (WQ-081).
+- **Ag105 Unpowered ACK Check** (2026-12-03, from WQ-085): with a battery fitted, check whether the charger answers I2C with no charger path open (VBat- is tied to GND); if it does, the unpowered skip hides a live status in Idle.
+- **Wire Timeout Back-off** (2026-12-03, from WQ-085): a timed retry back-off on the powered Ag105 path if the bench shows `slow` > 0 before the FR-07 engine lands in WQ-043.
+- **Stall Analysis On Bench** (2026-12-03, from WQ-081): on the next live SDP run, check whether the whole-process stall lines up with a gc row in `stalls.csv`.
 - **Fallback Ramp Bound Calibration** (2026-12-02, from WQ-083): the first board run gave 0.0377 A and a clear at +41 ms; replace the provisional 0.25 A no_step bound and the 80 ms / 100 ms design values with measured ones after a second run, and drop the provisional_note.
 - **Scenario Docs Reaches Idle** (2026-12-02, from WQ-084): document the `reaches_idle` scenario key and the run-request / idle-reach rules in `docs/HIL_SCENARIOS.md` and `docs/HIL_USER_MANUAL.md`.
 - **Idle-Only Run Log Close** (2026-12-02, from campaign `hil_report_20261202_072837_fw39r2`): on `bringup`, `handoff-sag`, `steady` and `step-load` (no Run) the sidecar still reads the HL log `open` at leg end; the next leg's warm reset closes it. Check those HL files' trailers on the card before deciding whether the suite should close the log before the leg ends.
