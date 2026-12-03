@@ -29,7 +29,7 @@ How to use it:
   owner. Rules in `work-queue-add`, "Field rules".
 
 ```yaml
-next_id: WQ-086
+next_id: WQ-087
 updated: 2026-12-02
 ```
 
@@ -47,6 +47,7 @@ updated: 2026-12-02
 | WQ-064 | Feedforward Bench Verification | Flash fw v39 and run the FF section 6.6 bench checks | P1 | M | blocked:owner-machine | — | bench |
 | WQ-043 | BQ25798 Charger Firmware | Replace the Ag105 charger firmware with the BQ25798 charger path | P1 | L | queued | — | firmware |
 | WQ-085 | Ag105 Poll Stall | Stop pollAg105() from stalling the loop 51 ms on an I2C timeout | P1 | M | queued | — | firmware |
+| WQ-086 | Encoder Loss Guard | Fault the drive when speed reads zero while the motor delivers power | P1 | M | queued | — | firmware |
 | WQ-080 | Run Log Preallocation | Stop Run-log file growth from stalling the loop past the 32 MiB preallocation | P1 | M | blocked:owner-machine | — | firmware |
 | WQ-073 | Look-Ahead Fallback Unlatch | Clear the FFL-18 look-ahead latch after a sustained 22-byte fall-back | P1 | M | blocked:owner-machine | — | firmware |
 | WQ-081 | Emulator Node Clock | Give the live-EMS nodes a fine clock and record emulator process stalls | P1 | S | queued | — | tooling |
@@ -1400,6 +1401,72 @@ WQ-055 telemetry tracking hides these stalls; only `loop_period_max_us` shows th
 
 **Verification.** Test counts and compile sizes in the completion entry; the bench plan analysed with the
 `pi-emulator-plan-analysis` skill, reporting `loop_period_max_us` per step and the counter value.
+
+---
+
+### WQ-086 Encoder Loss Guard — Fault the drive when speed reads zero while the motor delivers power
+
+- **Status:** queued · **Priority:** P1 · **Size:** M · **Track:** firmware · **Env:** any (build, tests), owner-machine (bench check)
+- **Added:** 2026-12-02 by fw39-bench plan analysis session (Ricky, chat 2026-12-02: "Yes, queue it", after the 17:37 speed runaway)
+- **Depends on:** — · **Blocks:** —
+
+**Context.** On 2026-12-02 at about 17:37 the vehicle rig ran away in speed during the stopped step-06 attempt of
+`logs/plan_fw39-bench_20261202_173610/` (fw v39 FF-on bench image, `BENCH_TEST 1`), and Ricky pulled the battery. The
+emulator telemetry (`06_ripple-fb_20261202_173740/telemetry.csv`) shows `v_actual` at -0.0 on every packet from Run
+entry to the last packet (t = 8.87 s) while source power (V_batt x I_batt + V_fc x I_fc) rose from 0.2 W to 45.3 W in
+5.6 s; `fault_flags` and `error_code` stayed 0. Record: `docs/boost-bringup-debug.md`, 2026-12-02 entry "Speed runaway
+with `v_actual` reading 0". The encoder had just been moved to the front driveshaft; why it read zero is unknown
+(`RL0270.BLG` is on the card, not pulled). With `v_actual` at 0 against a positive setpoint the drive law rails at
+`MOTOR_I_CMD_MAX` (12 A, `teensy_controller/teensy_controller.ino:3911`). No existing check catches it:
+- the encoder direction detector `updateEncoderDirectionSense()` (`:19080`; conditions at `:18945-18960`) needs a
+  published |v_actual| of at least `ENC_DIR_RUNAWAY_V_MIN` 0.30 m/s (`:3243`) opposing the current, so a reading of
+  exactly 0 never enters its window (and D-109 Encoder Direction Auto-Flip makes that detector a correction, not a fault);
+- under `BENCH_TEST` `detectFaults()` (`:8621`) runs only the overvoltage checks (`:8632-8635`), and no check in any
+  build compares motor current or source power with measured speed.
+
+The guard must not trip on the first-Run VESC boot stall (parking lot "First Run VESC Boot"): RL0264, RL0269 and
+RL0271 of the same plans sit at +12 A with `v_act` 0 for about 5 s, but draw 0.00-0.01 A of I_batt (source power
+about 0.1 W or less), because the VESC is not yet driving the motor. In the runaway the source power passed 4.7 W
+0.5 s after Run entry and 10 W after 1 s. A working encoder reports speed within about 0.1 s of current onset: in
+RL0271's +12 A launch (`06_ripple-fb_20261202_175050`) the power was 4.0 W at 0.11 m/s and 9.0 W at 0.90 m/s, so
+source power alone cannot be the trigger at the instant of launch; a duration is needed.
+
+**Scope.**
+- Add an encoder-loss check that runs in every build configuration that closes the velocity loop on the measured
+  encoder, including `BENCH_TEST 1` (outside the `#if !BENCH_TEST` blocks of `detectFaults()`), in State 2 and in the
+  State-98 velocity profiles (`V`, `D`, `Y`). Exclude every manual-current mode (`manualMotorMode ==
+  MOTOR_TEST_CURRENT`, and the manual `A`, `T`, `W` writers named at `:187`), as the direction detector's condition 0 does. Decide whether it
+  runs under `HIL_SIM` (the direction detector is compiled out there) and state why in a comment.
+- Trigger on all of, sustained for a dwell: |commanded current| at or above a fraction of `MOTOR_I_CMD_MAX` (reuse
+  `ENC_DIR_RUNAWAY_I_FRAC` or justify a new constant); |v_actual| below a small speed bound (no valid speed estimate);
+  bus-side source power (`P_fc_actual + P_batt_actual`, computed at `:8575-8576`) above a power bound. Derive the
+  power bound, the speed bound and the dwell from the logs named in Context, place them between the boot-stall level
+  and the runaway, mark each `TODO(calibrate)`, and record the choice as a `Claude (proposed)` row in
+  `docs/DECISIONS.md`. Consider also a mechanically locked wheel at 12 A (I^2 R power only) and say in the report
+  whether the bound separates it.
+- On trigger: stop the motor (`vesc.setCurrent(0)` path used by the other faults) and latch through `triggerFault()`
+  (`:8580`) with a new `ErrorCode_t` value appended after `ERR_HIL_STALE` 0x10 (`:2706`; the enum is append-only).
+  `fault_flags` has no free bit (`:5087-5088`): use `FAULT_ERROR` (0x8000) alone or share an existing bit, and record
+  the choice in the same decision row. A new `error_code` value is a Pi interface change: add a new dated signal-table
+  revision copied from the newest one (D-140 Signal Table Pi Hand-Off) and a change-log entry.
+- Print the guard's state (armed, dwell count, trip count) in the State-98 `S` dump. No telemetry or BLG layout change.
+- Tests in `test/`: the runaway profile (speed 0, current at the rail, power rising as in the telemetry above) latches
+  the new error within the dwell; the boot-stall profile (speed 0, current at the rail, power below 0.1 W for 6 s)
+  never trips; a normal launch (power rising with speed following within 0.1 s) never trips; manual-current modes never
+  trip; the direction detector's inverted-encoder cases still flip without the new fault firing first.
+- Out of scope: holding the command at 0 until the VESC boots (parking lot "First Run VESC Boot"), changes to the
+  direction detector or to D-109, the encoder hardware and its mount.
+
+**Acceptance.**
+- Agent-verifiable: all four firmware test targets pass with the new tests; Teensy 4.1 compiles with 0 warnings in the
+  bench and HIL configurations; the decision row and the signal-table revision exist; a `self-review` of the diff is
+  recorded.
+- Owner-verifiable: on the bench, a Run with the encoder unplugged (wheel free to turn, a hand on the battery
+  disconnect) latches the new error before the rig passes about 1 m/s; a following `fw39-bench` plan (first Run after a
+  boot included) completes with no trip of the new error.
+
+**Verification.** Test counts and compile sizes in the completion entry; the bench runs analysed with the
+`pi-emulator-plan-analysis` skill, reporting the time from Run entry to the trip and the source power at the trip.
 
 ---
 
