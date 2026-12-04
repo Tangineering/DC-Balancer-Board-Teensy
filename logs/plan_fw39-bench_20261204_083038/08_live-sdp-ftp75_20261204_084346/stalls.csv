@@ -1,0 +1,12 @@
+perf_s,run_t_s,source,kind,length_ms,interval_ms,expected_ms,thread,detail
+277348.899372,4.936806,sender,gap,341.524,341.524,0.000,pi-emulator-sender,
+277349.022961,5.060395,main-rx,gap,460.756,460.756,0.000,MainThread,
+277349.023473,5.060907,sender,gap,124.101,124.101,0.000,pi-emulator-sender,
+277349.239934,5.277368,teensy_bridge_node/timer0,gap,670.382,690.382,20.000,pi-node-bridge,
+277349.240013,5.277447,teensy_bridge_node/timer1,gap,260.405,1260.405,1000.000,pi-node-bridge,
+277349.240026,5.277460,teensy_bridge_node/timer2,gap,668.405,768.405,100.000,pi-node-bridge,
+277349.251856,5.289290,sender,gap,228.383,228.383,0.000,pi-emulator-sender,
+277349.251910,5.289343,sdp_ems_node/timer0,gap,683.902,733.902,50.000,pi-node-sdp,
+277349.276774,5.314207,main-rx,gap,253.813,253.813,0.000,MainThread,
+277349.369213,5.406647,main-rx,gap,92.439,92.439,0.000,MainThread,
+277349.460497,5.497931,main-rx,gap,91.284,91.284,0.000,MainThread,

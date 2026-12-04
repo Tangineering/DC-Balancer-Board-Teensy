@@ -1,0 +1,662 @@
+{
+ "build_seen": "[BUILD] FW=39 BENCH_TEST=1 HIL_SIM=0 USE_ETHERNET=1 USE_DRIVE_FEEDFORWARD=1 FC_CHARGE_ALLOWED=0",
+ "created_local": "2026-12-04T09:19:49-0800",
+ "created_time": 1796404789.0668485,
+ "definition": {
+  "id": "fw39-bench-wq073",
+  "required_build": {
+   "bench_test": 1,
+   "fw": 39,
+   "use_drive_feedforward": 1
+  },
+  "rest_gap_s": 20.0,
+  "steps": [
+   {
+    "dwell_s": 30.0,
+    "id": "idle-rates-nolog",
+    "kind": "idle-rates",
+    "purpose": "WQ-049 Loop Period Measurement: Idle rates, logging off",
+    "run_log": false
+   },
+   {
+    "dwell_s": 30.0,
+    "id": "idle-rates-log",
+    "kind": "idle-rates",
+    "purpose": "WQ-049 Loop Period Measurement: Idle rates, Run log armed in Idle",
+    "run_log": true
+   },
+   {
+    "id": "vesc-warmup",
+    "kind": "profile",
+    "lookahead": "off",
+    "needs_latch_clear": true,
+    "profile": "hil:purge-dip",
+    "purpose": "unscored warm-up: the first Run of a boot closes MOT_PWR and powers the VESC, which holds about 5 s at +12 A with v 0 before motion; this 22-byte Run absorbs that VESC boot so no scored step starts on it",
+    "run_log": false
+   },
+   {
+    "id": "exact-tick-log",
+    "kind": "profile",
+    "lookahead": "on",
+    "profile": "hil:exact-tick",
+    "purpose": "WQ-076 shakedown (FFL-18 ff_bits bit0, FF 7.3.3 packet rate); WQ-049 Run rates, logging on",
+    "rate_every": 5.0,
+    "run_log": true
+   },
+   {
+    "id": "exact-tick-nolog",
+    "kind": "profile",
+    "lookahead": "on",
+    "profile": "hil:exact-tick",
+    "purpose": "WQ-049 Loop Period Measurement: Run rates, logging off",
+    "rate_every": 5.0,
+    "run_log": false
+   },
+   {
+    "id": "ripple-ff",
+    "kind": "profile",
+    "lookahead": "on",
+    "profile": "hil:drive-ripple-meas-ff",
+    "purpose": "WQ-064 Feedforward Bench Verification: ripple and ramp, FFL-18",
+    "rate_every": 5.0,
+    "run_log": true
+   },
+   {
+    "id": "ripple-fb",
+    "kind": "profile",
+    "lookahead": "off",
+    "needs_latch_clear": true,
+    "profile": "hil:drive-ripple-meas-ff",
+    "purpose": "WQ-064: ripple and ramp, look-ahead off (fw v38 law on the same build, in-build A/B)",
+    "rate_every": 5.0,
+    "run_log": true
+   },
+   {
+    "id": "ftp75-ff",
+    "kind": "profile",
+    "lookahead": "on",
+    "profile": "cycle:FTP75_smoothed_50Hz_3.5mps",
+    "purpose": "WQ-064: FTP-75 smoothed, phase criterion D-623, ticks at hold",
+    "run_log": true
+   },
+   {
+    "drop_every": 10,
+    "id": "ftp75-drop10",
+    "kind": "profile",
+    "lookahead": "on",
+    "profile": "cycle:FTP75_smoothed_50Hz_3.5mps",
+    "purpose": "WQ-064: FTP-75 smoothed with drop_every 10 (FF 6.6 steps 24-27)",
+    "run_log": true
+   },
+   {
+    "id": "step-22",
+    "kind": "profile",
+    "needs_latch_clear": true,
+    "profile": "step:2p0-1p2",
+    "purpose": "WQ-064 step 29: 22-byte fall-back law, step 2.0 -> 1.2 m/s",
+    "run_log": true
+   },
+   {
+    "id": "la-fallback",
+    "kind": "profile",
+    "profile": "hil:lookahead-fallback",
+    "purpose": "WQ-064: FFL-18 fall-back under drop / late / 22-byte faults",
+    "run_log": true
+   },
+   {
+    "cycle": "FTP75_smoothed_50Hz_3.5mps",
+    "ems": "simple",
+    "id": "live-simple-ftp75",
+    "kind": "live",
+    "needs_latch_clear": true,
+    "purpose": "WQ-077 Laptop Live EMS: simple EMS on FTP-75 smoothed, rosbag",
+    "record": true,
+    "run_log": true
+   },
+   {
+    "cycle": null,
+    "duration_s": 120.0,
+    "ems": "sweep",
+    "ems_params": {
+     "clip_feasible": true,
+     "i_min": 0.125,
+     "period_s": 20.0,
+     "v_hold": 1.0,
+     "waveform": "staircase"
+    },
+    "id": "live-sweep",
+    "kind": "live",
+    "needs_latch_clear": true,
+    "purpose": "WQ-077 Laptop Live EMS: share sweep, staircase 20 s, hold 1.0 m/s, 120 s, rosbag",
+    "record": true,
+    "run_log": true
+   },
+   {
+    "cycle": "FTP75_smoothed_50Hz_3.5mps",
+    "ems": "sdp",
+    "id": "live-sdp-ftp75",
+    "kind": "live",
+    "needs_latch_clear": true,
+    "purpose": "WQ-077 Laptop Live EMS: SDP EMS on FTP-75 smoothed, rosbag (start with SOC above 0.30)",
+    "record": true,
+    "run_log": true
+   }
+  ],
+  "title": "fw v39 bench session, original order (33-byte steps first): needs WQ-073 Look-Ahead Fallback Unlatch on the image"
+ },
+ "ended_local": "2026-12-04T09:54:49-0800",
+ "format": 1,
+ "latch_check": {
+  "answer": "yes",
+  "conflicts": [
+   [
+    7,
+    4
+   ],
+   [
+    10,
+    4
+   ],
+   [
+    12,
+    4
+   ],
+   [
+    13,
+    4
+   ],
+   [
+    14,
+    4
+   ]
+  ],
+  "needs_latch_clear": [
+   3,
+   7,
+   10,
+   12,
+   13,
+   14
+  ],
+  "rule": "FW_VERSION and the [BUILD] line read 39 with and without WQ-073 Look-Ahead Fallback Unlatch, so the emulator cannot tell them apart; the rule used is the operator's answer (the prompt, or `plan run --unlatch yes|no`)"
+ },
+ "plan_id": "fw39-bench-wq073",
+ "required_build": {
+  "bench_test": 1,
+  "fw": 39,
+  "use_drive_feedforward": 1
+ },
+ "rest_gap_s": 20.0,
+ "sessions": [
+  {
+   "started_local": "2026-12-04T09:19:49-0800",
+   "version": "1.3.0"
+  }
+ ],
+ "status": "complete",
+ "steps": [
+  {
+   "attempts": [
+    {
+     "blg_name": null,
+     "end_reason": "complete",
+     "ended_local": "2026-12-04T09:20:21-0800",
+     "run_folder": "01_idle-rates-nolog_20261204_091949"
+    }
+   ],
+   "blg_closed": null,
+   "blg_name": null,
+   "board_state_final": 1,
+   "end_reason": "complete",
+   "id": "idle-rates-nolog",
+   "kind": "idle-rates",
+   "number": 1,
+   "packet_rate_detail": "PASS - 1576 frames, 0 stall(s) (max 0.0 ms), lost 0 slots (0.000 %), grid p99 0.078 ms, 2 frames > 2 ms off grid (0.13 %), max gap 24.2 ms",
+   "packet_rate_verdict": "PASS",
+   "purpose": "WQ-049 Loop Period Measurement: Idle rates, logging off",
+   "rate_lines": [
+    "rate: dt=57470657us loops=94091 share=0 drive=0 | loop=1637.20Hz share=0.00Hz drive=0.00Hz",
+    "rate: dt=29992377us loops=52988 share=0 drive=0 | loop=1766.72Hz share=0.00Hz drive=0.00Hz"
+   ],
+   "rosbag": null,
+   "run_folder": "01_idle-rates-nolog_20261204_091949",
+   "status": "done",
+   "teensy_ms_at_open": null
+  },
+  {
+   "attempts": [
+    {
+     "blg_name": "RL0287.BLG",
+     "end_reason": "complete",
+     "ended_local": "2026-12-04T09:21:14-0800",
+     "run_folder": "02_idle-rates-log_20261204_092041"
+    }
+   ],
+   "blg_closed": {
+    "dropped": 0,
+    "name": "RL0287.BLG",
+    "records": 27800
+   },
+   "blg_name": "RL0287.BLG",
+   "board_state_final": 1,
+   "end_reason": "complete",
+   "id": "idle-rates-log",
+   "kind": "idle-rates",
+   "number": 2,
+   "packet_rate_detail": "PASS - 1576 frames, 0 stall(s) (max 0.0 ms), lost 0 slots (0.000 %), grid p99 0.094 ms, 1 frames > 2 ms off grid (0.06 %), max gap 22.3 ms",
+   "packet_rate_verdict": "PASS",
+   "purpose": "WQ-049 Loop Period Measurement: Idle rates, Run log armed in Idle",
+   "rate_lines": [
+    "rate: dt=22893466us loops=40253 share=0 drive=0 | loop=1758.27Hz share=0.00Hz drive=0.00Hz",
+    "rate: dt=29992144us loops=52823 share=0 drive=0 | loop=1761.23Hz share=0.00Hz drive=0.00Hz"
+   ],
+   "rosbag": null,
+   "run_folder": "02_idle-rates-log_20261204_092041",
+   "status": "done",
+   "teensy_ms_at_open": 110332
+  },
+  {
+   "attempts": [
+    {
+     "blg_name": null,
+     "end_reason": "complete",
+     "ended_local": "2026-12-04T09:21:52-0800",
+     "run_folder": "03_vesc-warmup_20261204_092134"
+    }
+   ],
+   "blg_closed": null,
+   "blg_name": null,
+   "board_state_final": 1,
+   "end_reason": "complete",
+   "id": "vesc-warmup",
+   "kind": "profile",
+   "number": 3,
+   "packet_rate_detail": "PASS - 827 frames, 0 stall(s) (max 0.0 ms), lost 0 slots (0.000 %), grid p99 0.079 ms, 0 frames > 2 ms off grid (0.00 %), max gap 20.4 ms",
+   "packet_rate_verdict": "PASS",
+   "purpose": "unscored warm-up: the first Run of a boot closes MOT_PWR and powers the VESC, which holds about 5 s at +12 A with v 0 before motion; this 22-byte Run absorbs that VESC boot so no scored step starts on it",
+   "rate_lines": [],
+   "rosbag": null,
+   "run_folder": "03_vesc-warmup_20261204_092134",
+   "status": "done",
+   "teensy_ms_at_open": null
+  },
+  {
+   "attempts": [
+    {
+     "blg_name": "RL0288.BLG",
+     "end_reason": "complete",
+     "ended_local": "2026-12-04T09:22:40-0800",
+     "run_folder": "04_exact-tick-log_20261204_092212"
+    }
+   ],
+   "blg_closed": {
+    "dropped": 0,
+    "name": "RL0288.BLG",
+    "records": 22909
+   },
+   "blg_name": "RL0288.BLG",
+   "board_state_final": 1,
+   "end_reason": "complete",
+   "id": "exact-tick-log",
+   "kind": "profile",
+   "number": 4,
+   "packet_rate_detail": "PASS - 1326 frames, 0 stall(s) (max 0.0 ms), lost 0 slots (0.000 %), grid p99 0.078 ms, 0 frames > 2 ms off grid (0.00 %), max gap 21.7 ms",
+   "packet_rate_verdict": "PASS",
+   "purpose": "WQ-076 shakedown (FFL-18 ff_bits bit0, FF 7.3.3 packet rate); WQ-049 Run rates, logging on",
+   "rate_lines": [
+    "rate: dt=63679484us loops=111940 share=9599 drive=5512 | loop=1757.87Hz share=150.74Hz drive=86.56Hz",
+    "rate: dt=4997857us loops=8539 share=4269 drive=2499 | loop=1708.53Hz share=854.17Hz drive=500.01Hz",
+    "rate: dt=5008093us loops=8539 share=4270 drive=2504 | loop=1705.04Hz share=852.62Hz drive=499.99Hz",
+    "rate: dt=5004540us loops=8533 share=4266 drive=2502 | loop=1705.05Hz share=852.43Hz drive=499.95Hz",
+    "rate: dt=5010817us loops=8710 share=4318 drive=2485 | loop=1738.24Hz share=861.74Hz drive=495.93Hz",
+    "rate: dt=3580529us loops=6210 share=0 drive=0 | loop=1734.38Hz share=0.00Hz drive=0.00Hz"
+   ],
+   "rosbag": null,
+   "run_folder": "04_exact-tick-log_20261204_092212",
+   "status": "done",
+   "teensy_ms_at_open": 201003
+  },
+  {
+   "attempts": [
+    {
+     "blg_name": null,
+     "end_reason": "complete",
+     "ended_local": "2026-12-04T09:23:28-0800",
+     "run_folder": "05_exact-tick-nolog_20261204_092300"
+    }
+   ],
+   "blg_closed": null,
+   "blg_name": null,
+   "board_state_final": 1,
+   "end_reason": "complete",
+   "id": "exact-tick-nolog",
+   "kind": "profile",
+   "number": 5,
+   "packet_rate_detail": "PASS - 1326 frames, 0 stall(s) (max 0.0 ms), lost 0 slots (0.000 %), grid p99 0.080 ms, 1 frames > 2 ms off grid (0.08 %), max gap 22.4 ms",
+   "packet_rate_verdict": "PASS",
+   "purpose": "WQ-049 Loop Period Measurement: Run rates, logging off",
+   "rate_lines": [
+    "rate: dt=24510412us loops=43335 share=21 drive=12 | loop=1768.02Hz share=0.86Hz drive=0.49Hz",
+    "rate: dt=5017146us loops=8598 share=4299 drive=2509 | loop=1713.72Hz share=856.86Hz drive=500.09Hz",
+    "rate: dt=5007209us loops=8566 share=4283 drive=2503 | loop=1710.73Hz share=855.37Hz drive=499.88Hz",
+    "rate: dt=4987324us loops=8532 share=4266 drive=2494 | loop=1710.74Hz share=855.37Hz drive=500.07Hz",
+    "rate: dt=5008162us loops=8735 share=4329 drive=2483 | loop=1744.15Hz share=864.39Hz drive=495.79Hz",
+    "rate: dt=3514832us loops=6213 share=0 drive=0 | loop=1767.65Hz share=0.00Hz drive=0.00Hz"
+   ],
+   "rosbag": null,
+   "run_folder": "05_exact-tick-nolog_20261204_092300",
+   "status": "done",
+   "teensy_ms_at_open": null
+  },
+  {
+   "attempts": [
+    {
+     "blg_name": "RL0289.BLG",
+     "end_reason": "complete",
+     "ended_local": "2026-12-04T09:24:58-0800",
+     "run_folder": "06_ripple-ff_20261204_092348"
+    }
+   ],
+   "blg_closed": {
+    "dropped": 0,
+    "name": "RL0289.BLG",
+    "records": 58092
+   },
+   "blg_name": "RL0289.BLG",
+   "board_state_final": 1,
+   "end_reason": "complete",
+   "id": "ripple-ff",
+   "kind": "profile",
+   "number": 6,
+   "packet_rate_detail": "PASS - 3376 frames, 0 stall(s) (max 0.0 ms), lost 0 slots (0.000 %), grid p99 0.084 ms, 7 frames > 2 ms off grid (0.21 %), max gap 23.7 ms",
+   "packet_rate_verdict": "PASS",
+   "purpose": "WQ-064 Feedforward Bench Verification: ripple and ramp, FFL-18",
+   "rate_lines": [
+    "rate: dt=24611351us loops=43298 share=19 drive=11 | loop=1759.27Hz share=0.77Hz drive=0.45Hz",
+    "rate: dt=5002388us loops=8581 share=4290 drive=2501 | loop=1715.38Hz share=857.59Hz drive=499.96Hz",
+    "rate: dt=5013268us loops=8550 share=4275 drive=2507 | loop=1705.47Hz share=852.74Hz drive=500.07Hz",
+    "rate: dt=5007572us loops=8540 share=4270 drive=2504 | loop=1705.42Hz share=852.71Hz drive=500.04Hz",
+    "rate: dt=5006240us loops=8538 share=4269 drive=2503 | loop=1705.47Hz share=852.74Hz drive=499.98Hz",
+    "rate: dt=5009836us loops=8544 share=4272 drive=2505 | loop=1705.45Hz share=852.72Hz drive=500.02Hz",
+    "rate: dt=4990436us loops=8511 share=4256 drive=2495 | loop=1705.46Hz share=852.83Hz drive=499.96Hz",
+    "rate: dt=5011647us loops=8547 share=4273 drive=2506 | loop=1705.43Hz share=852.61Hz drive=500.04Hz",
+    "rate: dt=5008828us loops=8542 share=4271 drive=2504 | loop=1705.39Hz share=852.69Hz drive=499.92Hz",
+    "rate: dt=5013906us loops=8555 share=4278 drive=2507 | loop=1706.25Hz share=853.23Hz drive=500.01Hz",
+    "rate: dt=4996232us loops=8794 share=4397 drive=2498 | loop=1760.13Hz share=880.06Hz drive=499.98Hz",
+    "rate: dt=5007671us loops=8647 share=4323 drive=2504 | loop=1726.75Hz share=863.28Hz drive=500.03Hz",
+    "rate: dt=5005494us loops=8650 share=4325 drive=2503 | loop=1728.10Hz share=864.05Hz drive=500.05Hz",
+    "rate: dt=4532385us loops=7894 share=797 drive=453 | loop=1741.69Hz share=175.85Hz drive=99.95Hz"
+   ],
+   "rosbag": null,
+   "run_folder": "06_ripple-ff_20261204_092348",
+   "status": "done",
+   "teensy_ms_at_open": 297255
+  },
+  {
+   "attempts": [
+    {
+     "blg_name": "RL0290.BLG",
+     "end_reason": "complete",
+     "ended_local": "2026-12-04T09:26:27-0800",
+     "run_folder": "07_ripple-fb_20261204_092518"
+    }
+   ],
+   "blg_closed": {
+    "dropped": 0,
+    "name": "RL0290.BLG",
+    "records": 58085
+   },
+   "blg_name": "RL0290.BLG",
+   "board_state_final": 1,
+   "end_reason": "complete",
+   "id": "ripple-fb",
+   "kind": "profile",
+   "number": 7,
+   "packet_rate_detail": "WARN - 3376 frames, 0 stall(s) (max 0.0 ms), lost 0 slots (0.000 %), grid p99 0.608 ms, 9 frames > 2 ms off grid (0.27 %), max gap 23.7 ms [grid p99 0.608 ms > 0.5 ms]",
+   "packet_rate_verdict": "WARN",
+   "purpose": "WQ-064: ripple and ramp, look-ahead off (fw v38 law on the same build, in-build A/B)",
+   "rate_lines": [
+    "rate: dt=24676715us loops=43411 share=24 drive=14 | loop=1759.19Hz share=0.97Hz drive=0.57Hz",
+    "rate: dt=4996420us loops=8541 share=4271 drive=2498 | loop=1709.42Hz share=854.81Hz drive=499.96Hz",
+    "rate: dt=5020069us loops=8565 share=4282 drive=2510 | loop=1706.15Hz share=852.98Hz drive=499.99Hz",
+    "rate: dt=4989159us loops=8512 share=4256 drive=2495 | loop=1706.10Hz share=853.05Hz drive=500.08Hz",
+    "rate: dt=5024757us loops=8573 share=4287 drive=2512 | loop=1706.15Hz share=853.18Hz drive=499.92Hz",
+    "rate: dt=5007759us loops=8544 share=4272 drive=2504 | loop=1706.15Hz share=853.08Hz drive=500.02Hz",
+    "rate: dt=5007438us loops=8544 share=4272 drive=2504 | loop=1706.26Hz share=853.13Hz drive=500.06Hz",
+    "rate: dt=4980810us loops=8498 share=4249 drive=2490 | loop=1706.15Hz share=853.07Hz drive=499.92Hz",
+    "rate: dt=5020694us loops=8566 share=4283 drive=2511 | loop=1706.14Hz share=853.07Hz drive=500.13Hz",
+    "rate: dt=5032759us loops=8592 share=4296 drive=2516 | loop=1707.21Hz share=853.61Hz drive=499.92Hz",
+    "rate: dt=4966226us loops=8741 share=4370 drive=2483 | loop=1760.09Hz share=879.94Hz drive=499.98Hz",
+    "rate: dt=5033561us loops=8693 share=4347 drive=2517 | loop=1727.01Hz share=863.60Hz drive=500.04Hz",
+    "rate: dt=4972751us loops=8596 share=4298 drive=2486 | loop=1728.62Hz share=864.31Hz drive=499.92Hz",
+    "rate: dt=4536749us loops=7885 share=810 drive=460 | loop=1738.03Hz share=178.54Hz drive=101.39Hz"
+   ],
+   "rosbag": null,
+   "run_folder": "07_ripple-fb_20261204_092518",
+   "status": "done",
+   "teensy_ms_at_open": 386530
+  },
+  {
+   "attempts": [
+    {
+     "blg_name": "RL0291.BLG",
+     "end_reason": "complete",
+     "ended_local": "2026-12-04T09:32:32-0800",
+     "run_folder": "08_ftp75-ff_20261204_092647"
+    }
+   ],
+   "blg_closed": {
+    "dropped": 0,
+    "name": "RL0291.BLG",
+    "records": 295372
+   },
+   "blg_name": "RL0291.BLG",
+   "board_state_final": 1,
+   "end_reason": "complete",
+   "id": "ftp75-ff",
+   "kind": "profile",
+   "number": 8,
+   "packet_rate_detail": "WARN - 17177 frames, 0 stall(s) (max 0.0 ms), lost 0 slots (0.000 %), grid p99 0.509 ms, 56 frames > 2 ms off grid (0.33 %), max gap 29.8 ms [grid p99 0.509 ms > 0.5 ms]",
+   "packet_rate_verdict": "WARN",
+   "purpose": "WQ-064: FTP-75 smoothed, phase criterion D-623, ticks at hold",
+   "rate_lines": [],
+   "rosbag": null,
+   "run_folder": "08_ftp75-ff_20261204_092647",
+   "status": "done",
+   "teensy_ms_at_open": 475790
+  },
+  {
+   "attempts": [
+    {
+     "blg_name": "RL0292.BLG",
+     "end_reason": "complete",
+     "ended_local": "2026-12-04T09:38:37-0800",
+     "run_folder": "09_ftp75-drop10_20261204_093252"
+    }
+   ],
+   "blg_closed": {
+    "dropped": 0,
+    "name": "RL0292.BLG",
+    "records": 295390
+   },
+   "blg_name": "RL0292.BLG",
+   "board_state_final": 1,
+   "end_reason": "complete",
+   "id": "ftp75-drop10",
+   "kind": "profile",
+   "number": 9,
+   "packet_rate_detail": "N/A (look-ahead faults change the spacing on purpose) - 15460 frames, 1 stall(s) (max 32.2 ms), lost 0 slots (0.000 %), grid p99 0.460 ms, 20 frames > 2 ms off grid (0.13 %), max gap 42.0 ms [1717 counter break(s); 1717 frame-index break(s); 1 stall(s), max 32.2 ms]",
+   "packet_rate_verdict": "N/A (look-ahead faults change the spacing on purpose)",
+   "purpose": "WQ-064: FTP-75 smoothed with drop_every 10 (FF 6.6 steps 24-27)",
+   "rate_lines": [],
+   "rosbag": null,
+   "run_folder": "09_ftp75-drop10_20261204_093252",
+   "status": "done",
+   "teensy_ms_at_open": 840742
+  },
+  {
+   "attempts": [
+    {
+     "blg_name": "RL0293.BLG",
+     "end_reason": "complete",
+     "ended_local": "2026-12-04T09:39:21-0800",
+     "run_folder": "10_step-22_20261204_093857"
+    }
+   ],
+   "blg_closed": {
+    "dropped": 0,
+    "name": "RL0293.BLG",
+    "records": 19610
+   },
+   "blg_name": "RL0293.BLG",
+   "board_state_final": 1,
+   "end_reason": "complete",
+   "id": "step-22",
+   "kind": "profile",
+   "number": 10,
+   "packet_rate_detail": "WARN - 1126 frames, 0 stall(s) (max 0.0 ms), lost 0 slots (0.000 %), grid p99 0.632 ms, 3 frames > 2 ms off grid (0.27 %), max gap 23.4 ms [grid p99 0.632 ms > 0.5 ms]",
+   "packet_rate_verdict": "WARN",
+   "purpose": "WQ-064 step 29: 22-byte fall-back law, step 2.0 -> 1.2 m/s",
+   "rate_lines": [],
+   "rosbag": null,
+   "run_folder": "10_step-22_20261204_093857",
+   "status": "done",
+   "teensy_ms_at_open": 1205663
+  },
+  {
+   "attempts": [
+    {
+     "blg_name": "RL0294.BLG",
+     "end_reason": "complete",
+     "ended_local": "2026-12-04T09:40:11-0800",
+     "run_folder": "11_la-fallback_20261204_093941"
+    }
+   ],
+   "blg_closed": {
+    "dropped": 0,
+    "name": "RL0294.BLG",
+    "records": 24704
+   },
+   "blg_name": "RL0294.BLG",
+   "board_state_final": 1,
+   "end_reason": "complete",
+   "id": "la-fallback",
+   "kind": "profile",
+   "number": 11,
+   "packet_rate_detail": "N/A (look-ahead faults change the spacing on purpose) - 1285 frames, 3 stall(s) (max 46.2 ms), lost 2 slots (0.155 %), grid p99 8.024 ms, 150 frames > 2 ms off grid (11.67 %), max gap 46.2 ms [142 counter break(s); 122 frame-index break(s); frame lengths [22, 33]; lost slots 0.155 % > 0.1 % (2 slots, not over the 3-slot floor); 3 stall(s), max 46.2 ms; grid p99 8.024 ms > 0.5 ms; 11.67 % of frames > 2 ms off grid]",
+   "packet_rate_verdict": "N/A (look-ahead faults change the spacing on purpose)",
+   "purpose": "WQ-064: FFL-18 fall-back under drop / late / 22-byte faults",
+   "rate_lines": [],
+   "rosbag": null,
+   "run_folder": "11_la-fallback_20261204_093941",
+   "status": "done",
+   "teensy_ms_at_open": 1249674
+  },
+  {
+   "attempts": [
+    {
+     "blg_name": "RL0295.BLG",
+     "end_reason": "complete",
+     "ended_local": "2026-12-04T09:46:19-0800",
+     "run_folder": "12_live-simple-ftp75_20261204_094031"
+    }
+   ],
+   "blg_closed": {
+    "dropped": 0,
+    "name": "RL0295.BLG",
+    "records": 298068
+   },
+   "blg_name": "RL0295.BLG",
+   "board_state_final": 1,
+   "end_reason": "complete",
+   "id": "live-simple-ftp75",
+   "kind": "live",
+   "number": 12,
+   "packet_rate_detail": "WARN - 17276 frames, 0 stall(s) (max 0.0 ms), lost 0 slots (0.000 %), grid p99 0.656 ms, 61 frames > 2 ms off grid (0.35 %), max gap 29.6 ms [grid p99 0.656 ms > 0.5 ms]",
+   "packet_rate_verdict": "WARN",
+   "purpose": "WQ-077 Laptop Live EMS: simple EMS on FTP-75 smoothed, rosbag",
+   "rate_lines": [],
+   "rosbag": "12_live-simple-ftp75_20261204_094031\\rosbag_simple_2026-12-04_09-40-37",
+   "run_folder": "12_live-simple-ftp75_20261204_094031",
+   "status": "done",
+   "teensy_ms_at_open": 1299793
+  },
+  {
+   "attempts": [
+    {
+     "blg_name": "RL0296.BLG",
+     "end_reason": "complete",
+     "ended_local": "2026-12-04T09:48:41-0800",
+     "run_folder": "13_live-sweep_20261204_094639"
+    }
+   ],
+   "blg_closed": {
+    "dropped": 0,
+    "name": "RL0296.BLG",
+    "records": 103544
+   },
+   "blg_name": "RL0296.BLG",
+   "board_state_final": 1,
+   "end_reason": "complete",
+   "id": "live-sweep",
+   "kind": "live",
+   "number": 13,
+   "packet_rate_detail": "WARN - 6025 frames, 1 stall(s) (max 42.9 ms), lost 1 slots (0.017 %), grid p99 0.466 ms, 20 frames > 2 ms off grid (0.33 %), max gap 42.9 ms [1 stall(s), max 42.9 ms]",
+   "packet_rate_verdict": "WARN",
+   "purpose": "WQ-077 Laptop Live EMS: share sweep, staircase 20 s, hold 1.0 m/s, 120 s, rosbag",
+   "rate_lines": [],
+   "rosbag": "13_live-sweep_20261204_094639\\rosbag_sweep-clip_2026-12-04_09-46-45",
+   "run_folder": "13_live-sweep_20261204_094639",
+   "status": "done",
+   "teensy_ms_at_open": 1667705
+  },
+  {
+   "attempts": [
+    {
+     "blg_name": "RL0297.BLG",
+     "end_reason": "complete",
+     "ended_local": "2026-12-04T09:54:49-0800",
+     "run_folder": "14_live-sdp-ftp75_20261204_094901"
+    }
+   ],
+   "blg_closed": {
+    "dropped": 0,
+    "name": "RL0297.BLG",
+    "records": 298025
+   },
+   "blg_name": "RL0297.BLG",
+   "board_state_final": 1,
+   "end_reason": "complete",
+   "id": "live-sdp-ftp75",
+   "kind": "live",
+   "number": 14,
+   "packet_rate_detail": "WARN - 17272 frames, 9 stall(s) (max 54.7 ms), lost 4 slots (0.023 %), grid p99 0.162 ms, 40 frames > 2 ms off grid (0.23 %), max gap 54.7 ms [9 stall(s), max 54.7 ms]",
+   "packet_rate_verdict": "WARN",
+   "purpose": "WQ-077 Laptop Live EMS: SDP EMS on FTP-75 smoothed, rosbag (start with SOC above 0.30)",
+   "rate_lines": [],
+   "rosbag": "14_live-sdp-ftp75_20261204_094901\\rosbag_sdp_2026-12-04_09-49-08",
+   "run_folder": "14_live-sdp-ftp75_20261204_094901",
+   "status": "done",
+   "teensy_ms_at_open": 1810366
+  }
+ ],
+ "steps_selected": [
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14
+ ],
+ "title": "fw v39 bench session, original order (33-byte steps first): needs WQ-073 Look-Ahead Fallback Unlatch on the image",
+ "tool": "pi_emulator",
+ "version": "1.3.0"
+}

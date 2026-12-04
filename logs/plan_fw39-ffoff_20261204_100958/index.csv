@@ -1,0 +1,5 @@
+folder,tag_hex,profile,blg_name,teensy_ms_log_open,teensy_ms_first,teensy_ms_last,end_reason,laptop_start_local
+01_vesc-warmup_20261204_100958,0xEF7E4E3B,hil:purge-dip,,,40291,56881,complete,2026-12-04T10:09:59-0800
+02_ripple-ffoff_20261204_101036,0x7BB0768A,hil:drive-ripple-meas-ff,RL0299.BLG,78269,78070,146186,complete,2026-12-04T10:10:37-0800
+03_ftp75-ffoff_20261204_101205,0xBA602B87,cycle:FTP75_smoothed_50Hz_3.5mps,RL0300.BLG,167580,167396,511140,complete,2026-12-04T10:12:06-0800
+04_step-22-ffoff_20261204_101810,0x9FA1E75B,step:2p0-1p2,RL0301.BLG,532505,532321,555093,complete,2026-12-04T10:18:11-0800

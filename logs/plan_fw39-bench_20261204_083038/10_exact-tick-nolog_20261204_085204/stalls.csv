@@ -1,0 +1,5 @@
+perf_s,run_t_s,source,kind,length_ms,interval_ms,expected_ms,thread,detail
+277857.772722,15.973664,sender,gap,38.395,38.395,0.000,pi-emulator-sender,
+277857.782860,15.983803,main-rx,gap,36.428,36.428,0.000,MainThread,
+277857.828282,16.029225,sender,gap,50.520,50.520,0.000,pi-emulator-sender,
+277857.838234,16.039177,main-rx,gap,55.374,55.374,0.000,MainThread,

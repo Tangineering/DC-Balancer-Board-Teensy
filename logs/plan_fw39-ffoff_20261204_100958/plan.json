@@ -1,0 +1,207 @@
+{
+ "build_seen": "[BUILD] FW=1039 BENCH_TEST=1 HIL_SIM=0 USE_ETHERNET=1 USE_DRIVE_FEEDFORWARD=0 FC_CHARGE_ALLOWED=0",
+ "created_local": "2026-12-04T10:09:58-0800",
+ "created_time": 1796407798.637038,
+ "definition": {
+  "id": "fw39-ffoff",
+  "required_build": {
+   "fw": 1039,
+   "use_drive_feedforward": 0
+  },
+  "rest_gap_s": 20.0,
+  "steps": [
+   {
+    "id": "vesc-warmup",
+    "kind": "profile",
+    "lookahead": "off",
+    "profile": "hil:purge-dip",
+    "purpose": "unscored warm-up: the first Run of a boot closes MOT_PWR and powers the VESC, which holds about 5 s at +12 A with v 0 before motion; this 22-byte Run absorbs that VESC boot so no scored step starts on it",
+    "run_log": false
+   },
+   {
+    "id": "ripple-ffoff",
+    "kind": "profile",
+    "lookahead": "on",
+    "profile": "hil:drive-ripple-meas-ff",
+    "purpose": "WQ-064: ripple and ramp criteria (FF 6.6) against the FF-off build",
+    "rate_every": 5.0,
+    "run_log": true
+   },
+   {
+    "id": "ftp75-ffoff",
+    "kind": "profile",
+    "lookahead": "on",
+    "profile": "cycle:FTP75_smoothed_50Hz_3.5mps",
+    "purpose": "WQ-064: FTP-75 smoothed against the FF-off build",
+    "run_log": true
+   },
+   {
+    "id": "step-22-ffoff",
+    "kind": "profile",
+    "profile": "step:2p0-1p2",
+    "purpose": "WQ-064 step 29 against the FF-off build",
+    "run_log": true
+   }
+  ],
+  "title": "fw v39 FF-off build (USE_DRIVE_FEEDFORWARD 0, fw 1039): WQ-064 references"
+ },
+ "ended_local": "2026-12-04T10:18:34-0800",
+ "format": 1,
+ "latch_check": {
+  "answer": null,
+  "conflicts": [],
+  "needs_latch_clear": [],
+  "rule": "FW_VERSION and the [BUILD] line read 39 with and without WQ-073 Look-Ahead Fallback Unlatch, so the emulator cannot tell them apart; the rule used is the operator's answer (the prompt, or `plan run --unlatch yes|no`)"
+ },
+ "plan_id": "fw39-ffoff",
+ "required_build": {
+  "fw": 1039,
+  "use_drive_feedforward": 0
+ },
+ "rest_gap_s": 20.0,
+ "sessions": [
+  {
+   "started_local": "2026-12-04T10:09:58-0800",
+   "version": "1.3.0"
+  }
+ ],
+ "status": "complete",
+ "steps": [
+  {
+   "attempts": [
+    {
+     "blg_name": null,
+     "end_reason": "complete",
+     "ended_local": "2026-12-04T10:10:16-0800",
+     "run_folder": "01_vesc-warmup_20261204_100958"
+    }
+   ],
+   "blg_closed": null,
+   "blg_name": null,
+   "board_state_final": 1,
+   "end_reason": "complete",
+   "id": "vesc-warmup",
+   "kind": "profile",
+   "number": 1,
+   "packet_rate_detail": "PASS - 826 frames, 0 stall(s) (max 0.0 ms), lost 0 slots (0.000 %), grid p99 0.086 ms, 1 frames > 2 ms off grid (0.12 %), max gap 22.6 ms",
+   "packet_rate_verdict": "PASS",
+   "purpose": "unscored warm-up: the first Run of a boot closes MOT_PWR and powers the VESC, which holds about 5 s at +12 A with v 0 before motion; this 22-byte Run absorbs that VESC boot so no scored step starts on it",
+   "rate_lines": [],
+   "rosbag": null,
+   "run_folder": "01_vesc-warmup_20261204_100958",
+   "status": "done",
+   "teensy_ms_at_open": null
+  },
+  {
+   "attempts": [
+    {
+     "blg_name": "RL0299.BLG",
+     "end_reason": "complete",
+     "ended_local": "2026-12-04T10:11:45-0800",
+     "run_folder": "02_ripple-ffoff_20261204_101036"
+    }
+   ],
+   "blg_closed": {
+    "dropped": 0,
+    "name": "RL0299.BLG",
+    "records": 58111
+   },
+   "blg_name": "RL0299.BLG",
+   "board_state_final": 1,
+   "end_reason": "complete",
+   "id": "ripple-ffoff",
+   "kind": "profile",
+   "number": 2,
+   "packet_rate_detail": "PASS - 3376 frames, 0 stall(s) (max 0.0 ms), lost 0 slots (0.000 %), grid p99 0.100 ms, 3 frames > 2 ms off grid (0.09 %), max gap 23.6 ms",
+   "packet_rate_verdict": "PASS",
+   "purpose": "WQ-064: ripple and ramp criteria (FF 6.6) against the FF-off build",
+   "rate_lines": [
+    "rate: dt=81292343us loops=139106 share=9604 drive=5512 | loop=1711.18Hz share=118.14Hz drive=67.80Hz",
+    "rate: dt=5007952us loops=8562 share=4281 drive=2504 | loop=1709.68Hz share=854.84Hz drive=500.00Hz",
+    "rate: dt=4991013us loops=8517 share=4259 drive=2495 | loop=1706.47Hz share=853.33Hz drive=499.90Hz",
+    "rate: dt=5014517us loops=8557 share=4278 drive=2507 | loop=1706.45Hz share=853.12Hz drive=499.95Hz",
+    "rate: dt=4991010us loops=8517 share=4259 drive=2496 | loop=1706.47Hz share=853.33Hz drive=500.10Hz",
+    "rate: dt=5016813us loops=8561 share=4280 drive=2508 | loop=1706.46Hz share=853.13Hz drive=499.92Hz",
+    "rate: dt=5006247us loops=8543 share=4272 drive=2503 | loop=1706.47Hz share=853.33Hz drive=499.98Hz",
+    "rate: dt=4998648us loops=8530 share=4265 drive=2500 | loop=1706.46Hz share=853.23Hz drive=500.14Hz",
+    "rate: dt=4996277us loops=8526 share=4263 drive=2498 | loop=1706.47Hz share=853.24Hz drive=499.97Hz",
+    "rate: dt=5002061us loops=8537 share=4268 drive=2501 | loop=1706.70Hz share=853.25Hz drive=499.99Hz",
+    "rate: dt=5006825us loops=8814 share=4407 drive=2503 | loop=1760.40Hz share=880.20Hz drive=499.92Hz",
+    "rate: dt=5013445us loops=8663 share=4332 drive=2507 | loop=1727.95Hz share=864.08Hz drive=500.06Hz",
+    "rate: dt=5003984us loops=8649 share=4324 drive=2502 | loop=1728.42Hz share=864.11Hz drive=500.00Hz",
+    "rate: dt=4573316us loops=7957 share=820 drive=465 | loop=1739.88Hz share=179.30Hz drive=101.68Hz"
+   ],
+   "rosbag": null,
+   "run_folder": "02_ripple-ffoff_20261204_101036",
+   "status": "done",
+   "teensy_ms_at_open": 78269
+  },
+  {
+   "attempts": [
+    {
+     "blg_name": "RL0300.BLG",
+     "end_reason": "complete",
+     "ended_local": "2026-12-04T10:17:50-0800",
+     "run_folder": "03_ftp75-ffoff_20261204_101205"
+    }
+   ],
+   "blg_closed": {
+    "dropped": 0,
+    "name": "RL0300.BLG",
+    "records": 295469
+   },
+   "blg_name": "RL0300.BLG",
+   "board_state_final": 1,
+   "end_reason": "complete",
+   "id": "ftp75-ffoff",
+   "kind": "profile",
+   "number": 3,
+   "packet_rate_detail": "PASS - 17176 frames, 0 stall(s) (max 0.0 ms), lost 0 slots (0.000 %), grid p99 0.101 ms, 39 frames > 2 ms off grid (0.23 %), max gap 24.1 ms",
+   "packet_rate_verdict": "PASS",
+   "purpose": "WQ-064: FTP-75 smoothed against the FF-off build",
+   "rate_lines": [],
+   "rosbag": null,
+   "run_folder": "03_ftp75-ffoff_20261204_101205",
+   "status": "done",
+   "teensy_ms_at_open": 167580
+  },
+  {
+   "attempts": [
+    {
+     "blg_name": "RL0301.BLG",
+     "end_reason": "complete",
+     "ended_local": "2026-12-04T10:18:34-0800",
+     "run_folder": "04_step-22-ffoff_20261204_101810"
+    }
+   ],
+   "blg_closed": {
+    "dropped": 0,
+    "name": "RL0301.BLG",
+    "records": 19580
+   },
+   "blg_name": "RL0301.BLG",
+   "board_state_final": 1,
+   "end_reason": "complete",
+   "id": "step-22-ffoff",
+   "kind": "profile",
+   "number": 4,
+   "packet_rate_detail": "PASS - 1126 frames, 0 stall(s) (max 0.0 ms), lost 0 slots (0.000 %), grid p99 0.062 ms, 2 frames > 2 ms off grid (0.18 %), max gap 23.3 ms",
+   "packet_rate_verdict": "PASS",
+   "purpose": "WQ-064 step 29 against the FF-off build",
+   "rate_lines": [],
+   "rosbag": null,
+   "run_folder": "04_step-22-ffoff_20261204_101810",
+   "status": "done",
+   "teensy_ms_at_open": 532505
+  }
+ ],
+ "steps_selected": [
+  1,
+  2,
+  3,
+  4
+ ],
+ "title": "fw v39 FF-off build (USE_DRIVE_FEEDFORWARD 0, fw 1039): WQ-064 references",
+ "tool": "pi_emulator",
+ "version": "1.3.0"
+}

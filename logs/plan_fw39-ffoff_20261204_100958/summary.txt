@@ -1,0 +1,344 @@
+Plan fw39-ffoff (fw v39 FF-off build (USE_DRIVE_FEEDFORWARD 0, fw 1039): WQ-064 references)
+Plan folder: C:\Users\ricky\Downloads\PiEmulator_1.3.0\PiEmulator\runs\plan_fw39-ffoff_20261204_100958
+Card: D:\.
+Plan status: complete
+Packet rate: WQ-082 send-grid rule: FAIL on a counter/length/frame break, lost slots > max(0.1 %, 3) or a gap > 250 ms; WARN on any stall (gap > 30 ms), grid p99 > 0.5 ms, > 0.5 % of frames > 2 ms off grid, or a gap > 100 ms.
+
+Step  1 vesc-warmup [done]
+  purpose:     unscored warm-up: the first Run of a boot closes MOT_PWR and powers the VESC, which holds about 5 s at +12 A with v 0 before motion; this 22-byte Run absorbs that VESC boot so no scored step starts on it
+  end reason:  complete
+  Run log:     no Run log
+  run folder:  01_vesc-warmup_20261204_100958
+  rosbag:      -
+  packet rate: PASS - 826 frames, 0 stall(s) (max 0.0 ms), lost 0 slots (0.000 %), grid p99 0.086 ms, 1 frames > 2 ms off grid (0.12 %), max gap 22.6 ms
+  Teensy side: post-hoc: the D-623 phase error and the ticks at the hold (33-byte steps) and the drive law (ff_bits) come from the Run log and are scored by the pi-emulator-plan-analysis skill, not by the emulator
+  first '#':   -
+  last '#':    -
+Step  2 ripple-ffoff [done]
+  purpose:     WQ-064: ripple and ramp criteria (FF 6.6) against the FF-off build
+  end reason:  complete
+  Run log:     RL0299.BLG
+  run folder:  02_ripple-ffoff_20261204_101036
+  rosbag:      -
+  packet rate: PASS - 3376 frames, 0 stall(s) (max 0.0 ms), lost 0 slots (0.000 %), grid p99 0.100 ms, 3 frames > 2 ms off grid (0.09 %), max gap 23.6 ms
+  Teensy side: post-hoc: the D-623 phase error and the ticks at the hold (33-byte steps) and the drive law (ff_bits) come from the Run log and are scored by the pi-emulator-plan-analysis skill, not by the emulator
+  first '#':   rate: dt=81292343us loops=139106 share=9604 drive=5512 | loop=1711.18Hz share=118.14Hz drive=67.80Hz
+  last '#':    rate: dt=4573316us loops=7957 share=820 drive=465 | loop=1739.88Hz share=179.30Hz drive=101.68Hz
+Step  3 ftp75-ffoff [done]
+  purpose:     WQ-064: FTP-75 smoothed against the FF-off build
+  end reason:  complete
+  Run log:     RL0300.BLG
+  run folder:  03_ftp75-ffoff_20261204_101205
+  rosbag:      -
+  packet rate: PASS - 17176 frames, 0 stall(s) (max 0.0 ms), lost 0 slots (0.000 %), grid p99 0.101 ms, 39 frames > 2 ms off grid (0.23 %), max gap 24.1 ms
+  Teensy side: post-hoc: the D-623 phase error and the ticks at the hold (33-byte steps) and the drive law (ff_bits) come from the Run log and are scored by the pi-emulator-plan-analysis skill, not by the emulator
+  first '#':   -
+  last '#':    -
+Step  4 step-22-ffoff [done]
+  purpose:     WQ-064 step 29 against the FF-off build
+  end reason:  complete
+  Run log:     RL0301.BLG
+  run folder:  04_step-22-ffoff_20261204_101810
+  rosbag:      -
+  packet rate: PASS - 1126 frames, 0 stall(s) (max 0.0 ms), lost 0 slots (0.000 %), grid p99 0.062 ms, 2 frames > 2 ms off grid (0.18 %), max gap 23.3 ms
+  Teensy side: post-hoc: the D-623 phase error and the ticks at the hold (33-byte steps) and the drive law (ff_bits) come from the Run log and are scored by the pi-emulator-plan-analysis skill, not by the emulator
+  first '#':   -
+  last '#':    -
+
+Card files that match no step: 296
+  ML0135.BLG   start_ms=134367     fw=9     matches no step
+  ML0136.BLG   start_ms=14681      fw=11    matches no step
+  ML0137.BLG   start_ms=24523      fw=11    matches no step
+  ML0138.BLG   start_ms=35373      fw=11    matches no step
+  ML0139.BLG   start_ms=43341      fw=11    matches no step
+  ML0140.BLG   start_ms=38305      fw=12    matches no step
+  ML0141.BLG   start_ms=53563      fw=12    matches no step
+  ML0142.BLG   start_ms=67585      fw=12    matches no step
+  ML0143.BLG   start_ms=81276      fw=12    matches no step
+  ML0144.BLG   start_ms=93415      fw=12    matches no step
+  ML0145.BLG   start_ms=123473     fw=12    matches no step
+  ML0146.BLG   start_ms=40236      fw=14    matches no step
+  ML0147.BLG   start_ms=55643      fw=14    matches no step
+  ML0148.BLG   start_ms=69778      fw=14    matches no step
+  ML0149.BLG   start_ms=82947      fw=14    matches no step
+  ML0150.BLG   start_ms=96739      fw=14    matches no step
+  ML0151.BLG   start_ms=110104     fw=14    matches no step
+  ML0153.BLG   start_ms=62678      fw=14    matches no step
+  ML0154.BLG   start_ms=74714      fw=14    matches no step
+  ML0155.BLG   start_ms=87280      fw=14    matches no step
+  ML0156.BLG   start_ms=113047     fw=14    matches no step
+  ML0157.BLG   start_ms=134383     fw=14    matches no step
+  ML0162.BLG   start_ms=413446     fw=14    matches no step
+  ML0163.BLG   start_ms=441818     fw=14    matches no step
+  ML0164.BLG   start_ms=10578      fw=16    matches no step
+  ML0165.BLG   start_ms=39467      fw=16    matches no step
+  ML0168.BLG   start_ms=204856     fw=16    matches no step
+  ML0169.BLG   start_ms=237063     fw=16    matches no step
+  ML0181.BLG   start_ms=11572      fw=17    matches no step
+  ML0182.BLG   start_ms=24363      fw=17    matches no step
+  ML0183.BLG   start_ms=37437      fw=17    matches no step
+  ML0184.BLG   start_ms=4608       fw=17    matches no step
+  ML0185.BLG   start_ms=4034       fw=17    matches no step
+  ML0186.BLG   start_ms=6100       fw=17    matches no step
+  ML0187.BLG   start_ms=4768       fw=17    matches no step
+  ML0188.BLG   start_ms=7103       fw=17    matches no step
+  ML0189.BLG   start_ms=37118      fw=17    matches no step
+  ML0190.BLG   start_ms=57564      fw=17    matches no step
+  ML0191.BLG   start_ms=101641     fw=17    matches no step
+  ML0192.BLG   start_ms=111035     fw=17    matches no step
+  ML0193.BLG   start_ms=121332     fw=17    matches no step
+  ML0194.BLG   start_ms=29370      fw=18    matches no step
+  ML0195.BLG   start_ms=86796      fw=18    matches no step
+  ML0203.BLG   start_ms=392761     fw=18    matches no step
+  ML0215.BLG   start_ms=50037      fw=19    matches no step
+  ML0216.BLG   start_ms=85005      fw=19    matches no step
+  ML0217.BLG   start_ms=157524     fw=19    matches no step
+  ML0218.BLG   start_ms=6748       fw=19    matches no step
+  ML0219.BLG   start_ms=18598      fw=19    matches no step
+  ML0220.BLG   start_ms=32317      fw=19    matches no step
+  ML0221.BLG   start_ms=29533      fw=21    matches no step
+  ML0222.BLG   start_ms=37791      fw=21    matches no step
+  ML0223.BLG   start_ms=55800      fw=21    matches no step
+  ML0224.BLG   start_ms=187821     fw=21    matches no step
+  ML0225.BLG   start_ms=196419     fw=21    matches no step
+  ML0228.BLG   start_ms=9372       fw=39    matches no step
+  ML0229.BLG   start_ms=14227      fw=39    matches no step
+  PS0001.BLG   start_ms=2131328    fw=0     matches no step
+  PS0002.BLG   start_ms=43509      fw=0     matches no step
+  PS0003.BLG   start_ms=69913      fw=0     matches no step
+  RL0230.BLG   start_ms=303451     fw=39    matches no step
+  RL0231.BLG   start_ms=356350     fw=39    matches no step
+  RL0232.BLG   start_ms=452564     fw=39    matches no step
+  RL0233.BLG   start_ms=541750     fw=39    matches no step
+  RL0234.BLG   start_ms=630907     fw=39    matches no step
+  RL0235.BLG   start_ms=995831     fw=39    matches no step
+  RL0236.BLG   start_ms=1360683    fw=39    matches no step
+  RL0237.BLG   start_ms=1404566    fw=39    matches no step
+  RL0238.BLG   start_ms=1454592    fw=39    matches no step
+  RL0239.BLG   start_ms=1541079    fw=39    matches no step
+  RL0240.BLG   start_ms=1908866    fw=39    matches no step
+  RL0241.BLG   start_ms=2051463    fw=39    matches no step
+  RL0242.BLG   start_ms=185163     fw=39    matches no step
+  RL0243.BLG   start_ms=238076     fw=39    matches no step
+  RL0244.BLG   start_ms=334274     fw=39    matches no step
+  RL0245.BLG   start_ms=423493     fw=39    matches no step
+  RL0246.BLG   start_ms=512745     fw=39    matches no step
+  RL0247.BLG   start_ms=877618     fw=39    matches no step
+  RL0248.BLG   start_ms=1242593    fw=39    matches no step
+  RL0249.BLG   start_ms=1286557    fw=39    matches no step
+  RL0250.BLG   start_ms=1336684    fw=39    matches no step
+  RL0251.BLG   start_ms=1358282    fw=39    matches no step
+  RL0252.BLG   start_ms=1401273    fw=39    matches no step
+  RL0253.BLG   start_ms=1446887    fw=39    matches no step
+  RL0254.BLG   start_ms=1529174    fw=39    matches no step
+  RL0255.BLG   start_ms=1547384    fw=39    matches no step
+  RL0256.BLG   start_ms=1580648    fw=39    matches no step
+  RL0257.BLG   start_ms=1697029    fw=39    matches no step
+  RL0258.BLG   start_ms=46635      fw=39    matches no step
+  RL0259.BLG   start_ms=414539     fw=39    matches no step
+  RL0260.BLG   start_ms=557169     fw=39    matches no step
+  RL0261.BLG   start_ms=137190     fw=1039  matches no step
+  RL0262.BLG   start_ms=226428     fw=1039  matches no step
+  RL0263.BLG   start_ms=591372     fw=1039  matches no step
+  RL0264.BLG   start_ms=196847     fw=39    matches no step
+  RL0265.BLG   start_ms=286092     fw=39    matches no step
+  RL0266.BLG   start_ms=375372     fw=39    matches no step
+  RL0267.BLG   start_ms=740302     fw=39    matches no step
+  RL0268.BLG   start_ms=784300     fw=39    matches no step
+  RL0269.BLG   start_ms=67554      fw=39    matches no step
+  RL0270.BLG   start_ms=156795     fw=39    matches no step
+  RL0271.BLG   start_ms=666906     fw=39    matches no step
+  RL0272.BLG   start_ms=756157     fw=39    matches no step
+  RL0273.BLG   start_ms=1121080    fw=39    matches no step
+  RL0274.BLG   start_ms=1165097    fw=39    matches no step
+  RL0275.BLG   start_ms=162385     fw=39    matches no step
+  RL0276.BLG   start_ms=253103     fw=39    matches no step
+  RL0277.BLG   start_ms=342383     fw=39    matches no step
+  RL0278.BLG   start_ms=386506     fw=39    matches no step
+  RL0279.BLG   start_ms=754512     fw=39    matches no step
+  RL0280.BLG   start_ms=897156     fw=39    matches no step
+  RL0281.BLG   start_ms=979025     fw=39    matches no step
+  RL0282.BLG   start_ms=1346912    fw=39    matches no step
+  RL0283.BLG   start_ms=1443184    fw=39    matches no step
+  RL0284.BLG   start_ms=1532482    fw=39    matches no step
+  RL0285.BLG   start_ms=1897455    fw=39    matches no step
+  RL0286.BLG   start_ms=2262367    fw=39    matches no step
+  RL0287.BLG   start_ms=110332     fw=39    matches no step
+  RL0288.BLG   start_ms=201003     fw=39    matches no step
+  RL0289.BLG   start_ms=297254     fw=39    matches no step
+  RL0290.BLG   start_ms=386530     fw=39    matches no step
+  RL0291.BLG   start_ms=475790     fw=39    matches no step
+  RL0292.BLG   start_ms=840742     fw=39    matches no step
+  RL0293.BLG   start_ms=1205663    fw=39    matches no step
+  RL0294.BLG   start_ms=1249674    fw=39    matches no step
+  RL0295.BLG   start_ms=1299793    fw=39    matches no step
+  RL0296.BLG   start_ms=1667705    fw=39    matches no step
+  RL0297.BLG   start_ms=1810366    fw=39    matches no step
+  RL0298.BLG   start_ms=110462     fw=1039  matches no step
+  TP0004.BLG   start_ms=111747     fw=0     matches no step
+  TP0005.BLG   start_ms=147202     fw=0     matches no step
+  TP0006.BLG   start_ms=178252     fw=0     matches no step
+  TP0007.BLG   start_ms=19011      fw=0     matches no step
+  TP0008.BLG   start_ms=36935      fw=0     matches no step
+  TP0009.BLG   start_ms=55363      fw=0     matches no step
+  TP0010.BLG   start_ms=74224      fw=0     matches no step
+  TP0011.BLG   start_ms=111784     fw=0     matches no step
+  TP0012.BLG   start_ms=139540     fw=0     matches no step
+  TP0013.BLG   start_ms=159923     fw=0     matches no step
+  TP0014.BLG   start_ms=36777      fw=3     matches no step
+  TP0015.BLG   start_ms=81815      fw=3     matches no step
+  TP0016.BLG   start_ms=126848     fw=3     matches no step
+  TP0017.BLG   start_ms=171888     fw=3     matches no step
+  TP0018.BLG   start_ms=216929     fw=3     matches no step
+  TP0019.BLG   start_ms=261970     fw=3     matches no step
+  TP0020.BLG   start_ms=307011     fw=3     matches no step
+  TP0021.BLG   start_ms=352052     fw=3     matches no step
+  TP0022.BLG   start_ms=397096     fw=3     matches no step
+  TP0023.BLG   start_ms=442137     fw=3     matches no step
+  TP0024.BLG   start_ms=487180     fw=3     matches no step
+  TP0025.BLG   start_ms=532226     fw=3     matches no step
+  TP0026.BLG   start_ms=681196     fw=3     matches no step
+  TP0027.BLG   start_ms=726238     fw=3     matches no step
+  TP0028.BLG   start_ms=771281     fw=3     matches no step
+  TP0029.BLG   start_ms=816324     fw=3     matches no step
+  TP0030.BLG   start_ms=861364     fw=3     matches no step
+  TP0031.BLG   start_ms=906412     fw=3     matches no step
+  TP0032.BLG   start_ms=951444     fw=3     matches no step
+  TP0033.BLG   start_ms=996485     fw=3     matches no step
+  TP0034.BLG   start_ms=1041526    fw=3     matches no step
+  TP0035.BLG   start_ms=1086569    fw=3     matches no step
+  TP0036.BLG   start_ms=1131610    fw=3     matches no step
+  TP0037.BLG   start_ms=1176654    fw=3     matches no step
+  TP0038.BLG   start_ms=1221688    fw=3     matches no step
+  TP0041.BLG   start_ms=61860      fw=4     matches no step
+  TP0042.BLG   start_ms=106894     fw=4     matches no step
+  TP0043.BLG   start_ms=151929     fw=4     matches no step
+  TP0044.BLG   start_ms=196972     fw=4     matches no step
+  TP0045.BLG   start_ms=242011     fw=4     matches no step
+  TP0046.BLG   start_ms=287053     fw=4     matches no step
+  TP0047.BLG   start_ms=332097     fw=4     matches no step
+  TP0048.BLG   start_ms=377138     fw=4     matches no step
+  TP0049.BLG   start_ms=422175     fw=4     matches no step
+  TP0050.BLG   start_ms=467217     fw=4     matches no step
+  TP0051.BLG   start_ms=512250     fw=4     matches no step
+  TP0052.BLG   start_ms=600528     fw=4     matches no step
+  TP0053.BLG   start_ms=645576     fw=4     matches no step
+  TP0054.BLG   start_ms=29724      fw=4     matches no step
+  TP0055.BLG   start_ms=16361      fw=4     matches no step
+  TP0056.BLG   start_ms=12736      fw=4     matches no step
+  TP0057.BLG   start_ms=11702      fw=4     matches no step
+  TP0058.BLG   start_ms=12936      fw=4     matches no step
+  TP0059.BLG   start_ms=57967      fw=4     matches no step
+  TP0060.BLG   start_ms=8518       fw=4     matches no step
+  TP0061.BLG   start_ms=53552      fw=4     matches no step
+  TP0062.BLG   start_ms=98594      fw=4     matches no step
+  TP0063.BLG   start_ms=143633     fw=4     matches no step
+  TP0064.BLG   start_ms=188676     fw=4     matches no step
+  TP0065.BLG   start_ms=233711     fw=4     matches no step
+  TP0066.BLG   start_ms=278751     fw=4     matches no step
+  TP0067.BLG   start_ms=323794     fw=4     matches no step
+  TP0068.BLG   start_ms=368834     fw=4     matches no step
+  TP0074.BLG   start_ms=289839     fw=5     matches no step
+  TP0075.BLG   start_ms=334855     fw=5     matches no step
+  TP0076.BLG   start_ms=379897     fw=5     matches no step
+  TP0077.BLG   start_ms=424941     fw=5     matches no step
+  TP0078.BLG   start_ms=469975     fw=5     matches no step
+  TP0079.BLG   start_ms=515011     fw=5     matches no step
+  TP0080.BLG   start_ms=560062     fw=5     matches no step
+  TP0081.BLG   start_ms=605095     fw=5     matches no step
+  TP0082.BLG   start_ms=650137     fw=5     matches no step
+  TP0083.BLG   start_ms=695172     fw=5     matches no step
+  TP0084.BLG   start_ms=740202     fw=5     matches no step
+  TP0085.BLG   start_ms=1060271    fw=5     matches no step
+  TP0086.BLG   start_ms=1105314    fw=5     matches no step
+  TP0087.BLG   start_ms=1150359    fw=5     matches no step
+  TP0088.BLG   start_ms=1195398    fw=5     matches no step
+  TP0089.BLG   start_ms=1240428    fw=5     matches no step
+  TP0090.BLG   start_ms=1285462    fw=5     matches no step
+  TP0091.BLG   start_ms=1330506    fw=5     matches no step
+  TP0092.BLG   start_ms=1375541    fw=5     matches no step
+  TP0093.BLG   start_ms=1420582    fw=5     matches no step
+  TP0094.BLG   start_ms=1465622    fw=5     matches no step
+  TP0102.BLG   start_ms=65967      fw=6     matches no step
+  TP0103.BLG   start_ms=110982     fw=6     matches no step
+  TP0104.BLG   start_ms=156014     fw=6     matches no step
+  TP0105.BLG   start_ms=201051     fw=6     matches no step
+  TP0106.BLG   start_ms=246095     fw=6     matches no step
+  TP0107.BLG   start_ms=291133     fw=6     matches no step
+  TP0108.BLG   start_ms=336173     fw=6     matches no step
+  TP0109.BLG   start_ms=381213     fw=6     matches no step
+  TP0110.BLG   start_ms=426247     fw=6     matches no step
+  TP0111.BLG   start_ms=471289     fw=6     matches no step
+  TP0112.BLG   start_ms=979927     fw=6     matches no step
+  TP0113.BLG   start_ms=1024968    fw=6     matches no step
+  TP0114.BLG   start_ms=1070009    fw=6     matches no step
+  TP0115.BLG   start_ms=1115052    fw=6     matches no step
+  TP0116.BLG   start_ms=1160082    fw=6     matches no step
+  TP0117.BLG   start_ms=1205114    fw=6     matches no step
+  TP0118.BLG   start_ms=1250156    fw=6     matches no step
+  TP0119.BLG   start_ms=1295195    fw=6     matches no step
+  TP0120.BLG   start_ms=1340222    fw=6     matches no step
+  TP0125.BLG   start_ms=133558     fw=8     matches no step
+  TP0126.BLG   start_ms=207763     fw=8     matches no step
+  TP0127.BLG   start_ms=313724     fw=8     matches no step
+  TP0128.BLG   start_ms=384466     fw=8     matches no step
+  TP0129.BLG   start_ms=458003     fw=8     matches no step
+  TP0130.BLG   start_ms=518988     fw=8     matches no step
+  TP0131.BLG   start_ms=560759     fw=8     matches no step
+  TP0132.BLG   start_ms=601418     fw=8     matches no step
+  TP0133.BLG   start_ms=647272     fw=8     matches no step
+  TP0134.BLG   start_ms=678144     fw=8     matches no step
+  TP0170.BLG   start_ms=294158     fw=16    matches no step
+  TP0171.BLG   start_ms=339197     fw=16    matches no step
+  TP0172.BLG   start_ms=384231     fw=16    matches no step
+  TP0173.BLG   start_ms=429276     fw=16    matches no step
+  TP0174.BLG   start_ms=474322     fw=16    matches no step
+  TP0175.BLG   start_ms=519352     fw=16    matches no step
+  TP0176.BLG   start_ms=706714     fw=16    matches no step
+  TP0177.BLG   start_ms=751741     fw=16    matches no step
+  TP0178.BLG   start_ms=796778     fw=16    matches no step
+  TP0179.BLG   start_ms=841816     fw=16    matches no step
+  TP0180.BLG   start_ms=886857     fw=16    matches no step
+  TP0199.BLG   start_ms=314520     fw=18    matches no step
+  TP0200.BLG   start_ms=334554     fw=18    matches no step
+  TP0201.BLG   start_ms=354589     fw=18    matches no step
+  TP0202.BLG   start_ms=374621     fw=18    matches no step
+  TP0205.BLG   start_ms=258503     fw=19    matches no step
+  TP0206.BLG   start_ms=278502     fw=19    matches no step
+  TP0207.BLG   start_ms=298568     fw=19    matches no step
+  TP0208.BLG   start_ms=318611     fw=19    matches no step
+  TP0209.BLG   start_ms=338644     fw=19    matches no step
+  TP0210.BLG   start_ms=358684     fw=19    matches no step
+  TP0211.BLG   start_ms=378716     fw=19    matches no step
+  TP0212.BLG   start_ms=398756     fw=19    matches no step
+  WP0039.BLG   start_ms=1328977    fw=3     matches no step
+  WP0040.BLG   start_ms=45600      fw=3     matches no step
+  WP0069.BLG   start_ms=462132     fw=4     matches no step
+  WP0070.BLG   start_ms=505753     fw=4     matches no step
+  WP0071.BLG   start_ms=547187     fw=4     matches no step
+  WP0072.BLG   start_ms=591961     fw=4     matches no step
+  WP0073.BLG   start_ms=19622      fw=4     matches no step
+  WP0095.BLG   start_ms=1587028    fw=5     matches no step
+  WP0096.BLG   start_ms=1673910    fw=5     matches no step
+  WP0097.BLG   start_ms=26089      fw=5     matches no step
+  WP0098.BLG   start_ms=5377       fw=5     matches no step
+  WP0099.BLG   start_ms=32882      fw=5     matches no step
+  WP0100.BLG   start_ms=216282     fw=5     matches no step
+  WP0101.BLG   start_ms=263595     fw=5     matches no step
+  WP0121.BLG   start_ms=1867436    fw=6     matches no step
+  WP0122.BLG   start_ms=1916768    fw=6     matches no step
+  WP0123.BLG   start_ms=1957700    fw=6     matches no step
+  WP0124.BLG   start_ms=2325914    fw=6     matches no step
+  WP0160.BLG   start_ms=321421     fw=14    matches no step
+  WP0161.BLG   start_ms=368555     fw=14    matches no step
+  WP0167.BLG   start_ms=160335     fw=16    matches no step
+  WP0197.BLG   start_ms=186831     fw=18    matches no step
+  WP0213.BLG   start_ms=434673     fw=19    matches no step
+  YP0152.BLG   start_ms=176338     fw=14    matches no step
+  YP0158.BLG   start_ms=203849     fw=14    matches no step
+  YP0159.BLG   start_ms=267103     fw=14    matches no step
+  YP0166.BLG   start_ms=96915      fw=16    matches no step
+  YP0196.BLG   start_ms=138507     fw=18    matches no step
+  YP0198.BLG   start_ms=239979     fw=18    matches no step
+  YP0204.BLG   start_ms=103230     fw=18    matches no step
+  YP0214.BLG   start_ms=487296     fw=19    matches no step

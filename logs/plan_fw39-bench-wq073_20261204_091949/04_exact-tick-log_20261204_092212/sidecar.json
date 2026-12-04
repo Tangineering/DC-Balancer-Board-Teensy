@@ -1,0 +1,294 @@
+{
+ "config": {
+  "charge_goal": 0.0,
+  "la_faults": null,
+  "lookahead": true,
+  "profile": {
+   "duration_s": 26.0,
+   "key": "hil:exact-tick",
+   "kind": "policy",
+   "la_faults_default": null,
+   "lookahead_default": true,
+   "points": 6,
+   "run_entry_s": 3.0,
+   "run_exit_s": 23.0,
+   "source": "tools/hil_plant_sim.py SCENARIOS['exact-tick']",
+   "title": "HIL exact-tick: 1.5 m/s cruise, 15 s"
+  },
+  "share": {
+   "clamped": false,
+   "raw": [
+    0.5
+   ],
+   "spec": "hold:0.5",
+   "values": [
+    0.5
+   ]
+  },
+  "share_override": false
+ },
+ "firmware_banner": {
+  "bench_test": null,
+  "build": {
+   "bench_test": 1,
+   "fc_charge_allowed": 0,
+   "fw": 39,
+   "hil_sim": 0,
+   "use_drive_feedforward": 1,
+   "use_ethernet": 1
+  },
+  "build_line": "[BUILD] fw=39 BENCH_TEST=1 HIL_SIM=0 USE_ETHERNET=1 USE_DRIVE_FEEDFORWARD=1 FC_CHARGE_ALLOWED=0",
+  "ff_off_build": false,
+  "fw_version": null,
+  "fw_version_logged": null,
+  "hil_sim": null,
+  "ip": null,
+  "lines": [],
+  "seen": false,
+  "use_ethernet": null
+ },
+ "firmware_build_line": "[BUILD] fw=39 BENCH_TEST=1 HIL_SIM=0 USE_ETHERNET=1 USE_DRIVE_FEEDFORWARD=1 FC_CHARGE_ALLOWED=0",
+ "format": 1,
+ "laptop": {
+  "clock_at_start": {
+   "local_iso": "2026-12-04T09:22:13-0800",
+   "perf_counter": 279649.7236383,
+   "time_time": 1796404933.6347172,
+   "tz": [
+    "Pacific Standard Time",
+    "Pacific Daylight Time"
+   ],
+   "utc_iso": "2026-12-04T17:22:13Z"
+  },
+  "clock_info": {
+   "monotonic": {
+    "adjustable": false,
+    "implementation": "GetTickCount64()",
+    "monotonic": true,
+    "resolution": 0.015625
+   },
+   "perf_counter": {
+    "adjustable": false,
+    "implementation": "QueryPerformanceCounter()",
+    "monotonic": true,
+    "resolution": 1e-07
+   }
+  },
+  "frozen_exe": true,
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.13 (main, May 10 2026, 19:35:37) [MSC v.1944 64 bit (AMD64)]"
+ },
+ "link": {
+  "bind": [
+   "192.168.1.100",
+   5000
+  ],
+  "teensy": [
+   "192.168.1.50",
+   5001
+  ]
+ },
+ "options": {
+  "bind_ip": "192.168.1.100",
+  "cmd": null,
+  "com": null,
+  "command_port": 5001,
+  "drop_every": null,
+  "expect_bench_test": 1,
+  "force": false,
+  "late_every": null,
+  "late_ms": 8.0,
+  "lookahead": "on",
+  "no_run_log": false,
+  "plan_step": "fw39-bench-wq073/04 exact-tick-log",
+  "preflight_s": 2.0,
+  "rate_every": 5.0,
+  "runs_dir": "C:\\Users\\ricky\\Downloads\\PiEmulator_1.3.0\\PiEmulator\\runs\\plan_fw39-bench-wq073_20261204_091949",
+  "share": null,
+  "share_override": false,
+  "teensy_ip": "192.168.1.50",
+  "telemetry_port": 5000,
+  "vbatt_stop": 7.6
+ },
+ "profile_title": "HIL exact-tick: 1.5 m/s cruise, 15 s",
+ "results": {
+  "board_entered_run": true,
+  "board_idle_after_stop": true,
+  "board_state_final": 1,
+  "duration_s": 26.918180200038478,
+  "emergency_safe_sent": 0,
+  "end_reason": "complete",
+  "errors": [],
+  "first_run_request_t_s": 3.0000010000076145,
+  "freezes": 0,
+  "idle_reply": "Idle keys: T = State 98 (TEST) | S = 1 Hz sensor stream on/off | L = Run log on/off (RLnnnn.BLG, samples Idle/Run/Finish) | # = loop/share/drive rates since the last # (also in Run) | ? = this list",
+  "laptop_clock_at_end": {
+   "local_iso": "2026-12-04T09:22:40-0800",
+   "perf_counter": 279676.812464,
+   "time_time": 1796404960.7204797,
+   "tz": [
+    "Pacific Standard Time",
+    "Pacific Daylight Time"
+   ],
+   "utc_iso": "2026-12-04T17:22:40Z"
+  },
+  "lookahead_summary": {
+   "dropped": 0,
+   "frames": 1326,
+   "late": 0,
+   "next_frame_index": 1326,
+   "sent_22": 0,
+   "sent_33": 1326
+  },
+  "packet_rate": {
+   "counter_breaks": 0,
+   "designed_gaps": 0,
+   "fail_reasons": [],
+   "frame_breaks": 0,
+   "grid_max_ms": 1.7363999888764248,
+   "grid_p50_ms": 0.000399980927046073,
+   "grid_p99_ms": 0.0782999966770781,
+   "lengths": [
+    33
+   ],
+   "lost_fraction": 0.0,
+   "lost_slots": 0,
+   "max_ms": 21.736099966801703,
+   "mean_ms": 19.998751396207876,
+   "min_ms": 18.26360000995919,
+   "off_grid_2ms": 0,
+   "off_grid_fraction": 0.0,
+   "outside_20pm0p2": 11,
+   "outside_fraction": 0.00830188679245283,
+   "p50_ms": 19.999900017865002,
+   "p999_ms": 21.462799981236458,
+   "p99_ms": 20.073799998499453,
+   "packets": 1326,
+   "reanchors": 0,
+   "rule": "WQ-082 send-grid rule: FAIL on a counter/length/frame break, lost slots > max(0.1 %, 3) or a gap > 250 ms; WARN on any stall (gap > 30 ms), grid p99 > 0.5 ms, > 0.5 % of frames > 2 ms off grid, or a gap > 100 ms",
+   "segments": 1,
+   "slots": 1326,
+   "spacings": 1325,
+   "stall_gaps_ms": [],
+   "stall_max_ms": 0.0,
+   "stalls": 0,
+   "verdict": "PASS",
+   "warn_reasons": []
+  },
+  "packets_sent": 1326,
+  "rate_lines": [
+   [
+    279652.9148498,
+    "rate: dt=63679484us loops=111940 share=9599 drive=5512 | loop=1757.87Hz share=150.74Hz drive=86.56Hz"
+   ],
+   [
+    279657.912529,
+    "rate: dt=4997857us loops=8539 share=4269 drive=2499 | loop=1708.53Hz share=854.17Hz drive=500.01Hz"
+   ],
+   [
+    279662.9205006,
+    "rate: dt=5008093us loops=8539 share=4270 drive=2504 | loop=1705.04Hz share=852.62Hz drive=499.99Hz"
+   ],
+   [
+    279667.9252032,
+    "rate: dt=5004540us loops=8533 share=4266 drive=2502 | loop=1705.05Hz share=852.43Hz drive=499.95Hz"
+   ],
+   [
+    279672.9364212,
+    "rate: dt=5010817us loops=8710 share=4318 drive=2485 | loop=1738.24Hz share=861.74Hz drive=495.93Hz"
+   ],
+   [
+    279676.5164301,
+    "rate: dt=3580529us loops=6210 share=0 drive=0 | loop=1734.38Hz share=0.00Hz drive=0.00Hz"
+   ]
+  ],
+  "run_log": {
+   "armed": true,
+   "blg_name": "RL0288.BLG",
+   "closed": {
+    "dropped": 0,
+    "name": "RL0288.BLG",
+    "records": 22909
+   },
+   "notes": [],
+   "teensy_ms_at_open": 201003
+  },
+  "state_lines": [
+   [
+    279652.8940066,
+    "State 1 -> State 2 (RUN)"
+   ],
+   [
+    279672.8942148,
+    "State 2 -> State 3 (FINISH)"
+   ],
+   [
+    279672.8944771,
+    "State 3 -> State 1 (IDLE)"
+   ]
+  ],
+  "stop_reason": "complete",
+  "stop_t_s": 26.002328100032173,
+  "telemetry": {
+   "bad": 0,
+   "counter_gaps": 0,
+   "foreign": 0,
+   "last": {
+    "I_batt": 0.016117215156555176,
+    "I_charge": 0.0,
+    "I_fc": 0.0,
+    "V_batt": 8.211060523986816,
+    "V_bus": 15.925871849060059,
+    "V_chg": 0.0,
+    "V_fc": 10.006213188171387,
+    "V_rgn": 13.702688217163086,
+    "charger_status": 0,
+    "checksum": 118,
+    "droop_bt_q16": 29341,
+    "droop_fc_q16": 29140,
+    "error_code": 0,
+    "error_source_state": 0,
+    "fault_flags": 0,
+    "pkt_counter": 10637,
+    "power_share_actual": 0.0,
+    "switch_state": 39,
+    "sync": 170,
+    "timestamp_ms": 227900,
+    "v_actual": 0.0
+   },
+   "packets": 1283,
+   "teensy_ms_first": 200840,
+   "teensy_ms_last": 227900
+  },
+  "usb_notes": [],
+  "valid_33_byte_before_run_request": true
+ },
+ "run_label": "04_exact-tick-log_20261204_092212",
+ "run_tag": 2707743448,
+ "run_tag_hex": "0xA164E2D8",
+ "stalls": {
+  "file": "stalls.csv",
+  "gap_min_ms": 30.0,
+  "gc": {},
+  "gc_log_min_ms": 1.0,
+  "sources": {
+   "main-rx": {
+    "gaps_over_min": 0,
+    "max_gap_ms": 17.643,
+    "ticks": 2447
+   },
+   "sender": {
+    "gaps_over_min": 0,
+    "max_gap_ms": 9.86,
+    "ticks": 5302
+   }
+  },
+  "write_error": null
+ },
+ "tool": "pi_emulator",
+ "usb": {
+  "connected": true,
+  "port": "COM8"
+ },
+ "version": "1.3.0"
+}

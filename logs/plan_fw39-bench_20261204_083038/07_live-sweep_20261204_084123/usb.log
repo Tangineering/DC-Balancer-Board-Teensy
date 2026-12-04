@@ -1,0 +1,10 @@
+277201.158736 [BUILD] fw=39 BENCH_TEST=1 HIL_SIM=0 USE_ETHERNET=1 USE_DRIVE_FEEDFORWARD=1 FC_CHARGE_ALLOWED=0
+277201.158752 Idle keys: T = State 98 (TEST) | S = 1 Hz sensor stream on/off | L = Run log on/off (RLnnnn.BLG, samples Idle/Run/Finish) | # = loop/share/drive rates since the last # (also in Run) | ? = this list
+277201.189174 Run log: armed (opens now; 'L' again in Idle closes it)
+277201.311527 [SD] logging -> RL0279.BLG
+277201.311535 [SD] Run log open in 122 ms (samples through Idle, Run and Finish)
+277204.404686 State 1 -> State 2 (RUN)
+277321.343858 State 2 -> State 3 (FINISH)
+277321.344338 State 3 -> State 1 (IDLE)
+277322.512079 Run log: close requested (drains, then closes in Idle)
+277322.562563 [SD] closed: RL0279.BLG 103511 records, 0 dropped

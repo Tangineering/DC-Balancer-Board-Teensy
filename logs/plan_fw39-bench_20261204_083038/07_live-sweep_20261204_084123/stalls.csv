@@ -1,0 +1,5 @@
+perf_s,run_t_s,source,kind,length_ms,interval_ms,expected_ms,thread,detail
+277201.331985,0.008648,gc,gc,6.869,6.869,0.000,pi-node-bridge,generation 0 collected 155 uncollectable 0
+277223.359473,22.036137,main-rx,gap,30.522,30.522,0.000,MainThread,
+277317.311908,115.988571,main-rx,gap,34.080,34.080,0.000,MainThread,
+277317.314147,115.990810,teensy_bridge_node/timer0,gap,39.367,59.367,20.000,pi-node-bridge,

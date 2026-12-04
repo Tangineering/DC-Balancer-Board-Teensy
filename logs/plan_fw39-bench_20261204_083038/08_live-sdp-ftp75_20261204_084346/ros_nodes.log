@@ -1,0 +1,41 @@
+[INFO] [1796402627.874860] [teensy_bridge_node]: H2: Faraday from stack current, N=14 cells (INFERRED), eta 0.9, purge 0.0 ml/min (UNMEASURED)
+[INFO] [1796402627.874947] [teensy_bridge_node]: SOC: EKF, 5.00 Ah, R0 0.05 ohm, 1-state (R only), sigma_v 20 mV
+[INFO] [1796402627.874974] [teensy_bridge_node]: SOC: soc_k_rest/soc_k_load are retained but UNUSED — the EKF derives its gain from the OCV slope and the covariances.
+[WARN] [1796402627.875022] [teensy_bridge_node]: pack_r_int_ohm is still the 0.050 placeholder. At 0.8 A that is 40 mV of IR, against ~23 mV of OCV swing across a run — absolute SOC is not trustworthy until this is measured.
+[INFO] [1796402627.875487] [teensy_bridge_node]: TeensyBridgeNode ready | Teensy=192.168.1.50 | rx=:5000 tx=:5001 | pub=50Hz | packet=v4 (58 bytes)
+[WARN] [1796402628.381997] [teensy_bridge_node]: No EMS command for 507ms -> SAFE mode sent to Teensy
+[WARN] [1796402628.476930] [teensy_bridge_node]: No EMS command for 602ms -> SAFE mode sent to Teensy
+[WARN] [1796402628.585524] [teensy_bridge_node]: No EMS command for 710ms -> SAFE mode sent to Teensy
+[WARN] [1796402628.680585] [teensy_bridge_node]: No EMS command for 805ms -> SAFE mode sent to Teensy
+[WARN] [1796402628.791705] [teensy_bridge_node]: No EMS command for 916ms -> SAFE mode sent to Teensy
+[WARN] [1796402628.891250] [teensy_bridge_node]: No EMS command for 1016ms -> SAFE mode sent to Teensy
+[WARN] [1796402628.985259] [teensy_bridge_node]: No EMS command for 1110ms -> SAFE mode sent to Teensy
+[WARN] [1796402629.079606] [teensy_bridge_node]: No EMS command for 1204ms -> SAFE mode sent to Teensy
+[WARN] [1796402629.191061] [teensy_bridge_node]: No EMS command for 1316ms -> SAFE mode sent to Teensy
+[WARN] [1796402629.287292] [teensy_bridge_node]: No EMS command for 1412ms -> SAFE mode sent to Teensy
+[WARN] [1796402629.381127] [teensy_bridge_node]: No EMS command for 1506ms -> SAFE mode sent to Teensy
+[WARN] [1796402629.491286] [teensy_bridge_node]: No EMS command for 1616ms -> SAFE mode sent to Teensy
+[WARN] [1796402629.585719] [teensy_bridge_node]: No EMS command for 1711ms -> SAFE mode sent to Teensy
+[WARN] [1796402629.681474] [teensy_bridge_node]: No EMS command for 1806ms -> SAFE mode sent to Teensy
+[WARN] [1796402629.777148] [teensy_bridge_node]: No EMS command for 1902ms -> SAFE mode sent to Teensy
+[WARN] [1796402629.886991] [teensy_bridge_node]: No EMS command for 2012ms -> SAFE mode sent to Teensy
+[WARN] [1796402629.981116] [teensy_bridge_node]: No EMS command for 2106ms -> SAFE mode sent to Teensy
+[WARN] [1796402630.091403] [teensy_bridge_node]: No EMS command for 2216ms -> SAFE mode sent to Teensy
+[WARN] [1796402630.185889] [teensy_bridge_node]: No EMS command for 2311ms -> SAFE mode sent to Teensy
+[WARN] [1796402630.280406] [teensy_bridge_node]: No EMS command for 2405ms -> SAFE mode sent to Teensy
+[WARN] [1796402630.391328] [teensy_bridge_node]: No EMS command for 2516ms -> SAFE mode sent to Teensy
+[WARN] [1796402630.486114] [teensy_bridge_node]: No EMS command for 2611ms -> SAFE mode sent to Teensy
+[WARN] [1796402630.583271] [teensy_bridge_node]: No EMS command for 2708ms -> SAFE mode sent to Teensy
+[WARN] [1796402630.691860] [teensy_bridge_node]: No EMS command for 2817ms -> SAFE mode sent to Teensy
+[WARN] [1796402630.785671] [teensy_bridge_node]: No EMS command for 2910ms -> SAFE mode sent to Teensy
+[WARN] [1796402630.882863] [teensy_bridge_node]: No EMS command for 3007ms -> SAFE mode sent to Teensy
+[INFO] [1796402630.921446] [sdp_ems_node]: SDP loaded: C:\Users\ricky\Downloads\PiEmulator_1.3.0\PiEmulator\_internal\pi_ros_nodes\CostToGo_J_scaled_2026-10-26A.mat | alpha=500.0 | SOC grid [0.25,0.9] | pack 5.0 Ah @ 7.2 V
+[INFO] [1796402630.922172] [sdp_ems_node]: SDPEMSNode ready | 20Hz | regen=on (arm < 0.0 W, release > 0.5 W) | discounted | I_fc cap 1.10 A | FC charge: blocked | share clamped to [0.16,0.84] | H2 purge 0.0000 g / 10.34 s | FC may charge: False
+[WARN] [1796402630.975567] [sdp_ems_node]: share 0.000 outside [0.16,0.84] -> clamped; commanding a rail would arm the firmware share cut
+[WARN] [1796402630.976665] [teensy_bridge_node]: No EMS command for 3101ms -> SAFE mode sent to Teensy
+[WARN] [1796402633.149702] [teensy_bridge_node]: Teensy telemetry stale (700ms)
+[WARN] [1796402633.149805] [teensy_bridge_node]: No EMS command for 722ms -> SAFE mode sent to Teensy
+[WARN] [1796402633.155982] [teensy_bridge_node]: Teensy telemetry stale (707ms)
+[ERROR] [1796402633.161699] [sdp_ems_node]: LATCHED fault_flags=0x8000 (ERROR(latched)) -> SAFE
+[ERROR] [1796402633.188342] [sdp_ems_node]: LATCHED fault_flags=0x8000 (ERROR(latched)) -> SAFE
+[INFO] [1796402633.838084] [teensy_bridge_node]: Bridge shutdown — SAFE sent to Teensy

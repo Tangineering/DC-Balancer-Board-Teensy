@@ -1,0 +1,468 @@
+{
+ "config": {
+  "charge_goal": 0.0,
+  "la_faults": null,
+  "live": {
+   "bridge_params": {},
+   "charge_goal_zeroed_frames": 0,
+   "cycle": "FTP75_smoothed_50Hz_3.5mps.csv",
+   "cycle_len_s": 333.0,
+   "cycle_params": {
+    "csv_path": "C:\\Users\\ricky\\Downloads\\PiEmulator_1.3.0\\PiEmulator\\_internal\\pi_emulator\\drive_cycles\\FTP75_smoothed_50Hz_3.5mps.csv"
+   },
+   "cycle_peak_mps": 3.5,
+   "duration_s": 345.0,
+   "ems": "sdp",
+   "ems_params": {
+    "cost_j_path": "C:\\Users\\ricky\\Downloads\\PiEmulator_1.3.0\\PiEmulator\\_internal\\pi_ros_nodes\\CostToGo_J_scaled_2026-10-26A.mat"
+   },
+   "frames_from_bridge": 204,
+   "gaps_s": [
+    3.0,
+    2.0,
+    1.0
+   ],
+   "mode_rejected_frames": 0,
+   "record": true,
+   "share_clamped_frames": 74,
+   "v_clamped_frames": 0,
+   "v_max": 4.0
+  },
+  "lookahead": false,
+  "profile": {
+   "duration_s": 345.0,
+   "key": "live:sdp+FTP75_smoothed_50Hz_3.5mps",
+   "kind": "policy",
+   "la_faults_default": null,
+   "lookahead_default": false,
+   "points": 0,
+   "run_entry_s": 0.0,
+   "run_exit_s": 345.0,
+   "source": "tools/pi_ros_nodes (D-148)",
+   "title": "live EMS sdp, drive cycle FTP75_smoothed_50Hz_3.5mps.csv"
+  },
+  "share": {
+   "clamped": true,
+   "spec": "live (the bridge's command)"
+  },
+  "share_override": false
+ },
+ "firmware_banner": {
+  "bench_test": null,
+  "build": {
+   "bench_test": 1,
+   "fc_charge_allowed": 0,
+   "fw": 39,
+   "hil_sim": 0,
+   "use_drive_feedforward": 1,
+   "use_ethernet": 1
+  },
+  "build_line": "[BUILD] fw=39 BENCH_TEST=1 HIL_SIM=0 USE_ETHERNET=1 USE_DRIVE_FEEDFORWARD=1 FC_CHARGE_ALLOWED=0",
+  "ff_off_build": false,
+  "fw_version": null,
+  "fw_version_logged": null,
+  "hil_sim": null,
+  "ip": null,
+  "lines": [],
+  "seen": false,
+  "use_ethernet": null
+ },
+ "firmware_build_line": "[BUILD] fw=39 BENCH_TEST=1 HIL_SIM=0 USE_ETHERNET=1 USE_DRIVE_FEEDFORWARD=1 FC_CHARGE_ALLOWED=0",
+ "format": 1,
+ "laptop": {
+  "clock_at_start": {
+   "local_iso": "2026-12-04T08:43:47-0800",
+   "perf_counter": 277343.7541145,
+   "time_time": 1796402627.6653974,
+   "tz": [
+    "Pacific Standard Time",
+    "Pacific Daylight Time"
+   ],
+   "utc_iso": "2026-12-04T16:43:47Z"
+  },
+  "clock_info": {
+   "monotonic": {
+    "adjustable": false,
+    "implementation": "GetTickCount64()",
+    "monotonic": true,
+    "resolution": 0.015625
+   },
+   "perf_counter": {
+    "adjustable": false,
+    "implementation": "QueryPerformanceCounter()",
+    "monotonic": true,
+    "resolution": 1e-07
+   }
+  },
+  "frozen_exe": true,
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.13 (main, May 10 2026, 19:35:37) [MSC v.1944 64 bit (AMD64)]"
+ },
+ "link": {
+  "bind": [
+   "192.168.1.100",
+   5000
+  ],
+  "teensy": [
+   "192.168.1.50",
+   5001
+  ]
+ },
+ "live": {
+  "bridge": {
+   "bridge_destinations": {
+    "192.168.1.50:5001": 68
+   },
+   "datagrams_from_bridge": 68,
+   "invalid": 0,
+   "modes": {
+    "BATT": 36,
+    "SAFE": 32
+   },
+   "telemetry_dropped": 0,
+   "telemetry_fed": 301
+  },
+  "bridge_silent_t_s": 4.936559199995827,
+  "launched": [
+   [
+    0.001,
+    "bridge",
+    []
+   ],
+   [
+    3.009,
+    "sdp",
+    [
+     "--ros-args",
+     "-p",
+     "cost_j_path:=C:\\Users\\ricky\\Downloads\\PiEmulator_1.3.0\\PiEmulator\\_internal\\pi_ros_nodes\\CostToGo_J_scaled_2026-10-26A.mat"
+    ]
+   ]
+  ],
+  "load_errors": [],
+  "log_lines_dropped": 0,
+  "node_errors": [],
+  "node_files": {
+   "bridge": {
+    "file": "teensy_bridge_node_2026-11-03A.py",
+    "matches_source": true,
+    "sha256": "8215f9ef174f700874362902d6607f92143a97a783b6eef57a45ac5f3e9149fc",
+    "source": "references/EMS/Pi_2026-11-05/teensy_bridge_node_2026-11-03A.py"
+   },
+   "drive_cycle": {
+    "file": "drive_cycle_node_newbuild.py",
+    "matches_source": true,
+    "sha256": "3cfce89e27625c143f54791f5eb279fbf0b597111a4f497e289fff40f4d821ca",
+    "source": "references/EMS/Pi_2026-11-03/EMS/ROS2/drive_cycle_node_newbuild.py"
+   },
+   "sdp": {
+    "file": "sdp_ems_node_newbuild.py",
+    "matches_source": true,
+    "sha256": "a79a4a2575821ca28e5f981eb98b9c413ef26ef7420600378ee4f4e3cf551a62",
+    "source": "references/EMS/Pi_2026-11-03/EMS/ROS2/sdp_ems_node_newbuild.py"
+   }
+  },
+  "parameters": {
+   "sdp_ems_node": {
+    "allow_grid_mismatch": false,
+    "alpha": 500.0,
+    "control_hz": 20.0,
+    "cost_j_path": "C:\\Users\\ricky\\Downloads\\PiEmulator_1.3.0\\PiEmulator\\_internal\\pi_ros_nodes\\CostToGo_J_scaled_2026-10-26A.mat",
+    "cost_j_soc_max": 0.9,
+    "cost_j_soc_min": 0.25,
+    "fc_charge_goal": 1.0,
+    "fc_charge_min_w": 0.5,
+    "i_fc_max_a": 1.1,
+    "itot_tau_s": 0.3,
+    "purge_g_per_event": 0.0,
+    "purge_interval_s": 10.34,
+    "regen_charge_goal": 1.0,
+    "regen_enable": true,
+    "regen_pdem_w": 0.0,
+    "regen_release_w": 0.5,
+    "share_band_margin": 0.01,
+    "share_band_max": 0.85,
+    "share_band_min": 0.15
+   },
+   "teensy_bridge_node": {
+    "boost_efficiency": 0.9,
+    "comms_hz": 1.0,
+    "h2_eta_boost": 0.9,
+    "h2_n_cells": 14,
+    "h2_purge_ml_min": 0.0,
+    "pack_capacity_ah": 5.0,
+    "pack_r1_ohm": 0.0,
+    "pack_r_int_ohm": 0.05,
+    "pack_tau_s": 30.0,
+    "publish_hz": 50.0,
+    "share_min_i_a": 0.05,
+    "soc_i_batt_bidirectional": false,
+    "soc_i_charge_bus_side": false,
+    "soc_init": -1.0,
+    "soc_k_load": 0.002,
+    "soc_k_rest": 0.05,
+    "soc_p0": 0.01,
+    "soc_q_soc": 1e-09,
+    "soc_q_v1": 1e-07,
+    "soc_r_meas": 0.0004,
+    "soc_rest_i_a": 0.05,
+    "soc_rest_s": 3.0,
+    "teensy_ip": "192.168.1.50"
+   }
+  },
+  "qos_mismatch": [],
+  "rosbag": {
+   "closed": true,
+   "dropped": 0,
+   "folder": "rosbag_sdp_2026-12-04_08-43-53",
+   "messages": 0,
+   "started_after_launch_s": 5.392,
+   "stopped_run_t_s": 5.48,
+   "write_error": null
+  },
+  "route": "D-148 (rosshim, no ROS 2)",
+  "spec": {
+   "bridge_params": {},
+   "cycle": "FTP75_smoothed_50Hz_3.5mps.csv",
+   "cycle_len_s": 333.0,
+   "cycle_params": {
+    "csv_path": "C:\\Users\\ricky\\Downloads\\PiEmulator_1.3.0\\PiEmulator\\_internal\\pi_emulator\\drive_cycles\\FTP75_smoothed_50Hz_3.5mps.csv"
+   },
+   "cycle_peak_mps": 3.5,
+   "duration_s": 345.0,
+   "ems": "sdp",
+   "ems_params": {
+    "cost_j_path": "C:\\Users\\ricky\\Downloads\\PiEmulator_1.3.0\\PiEmulator\\_internal\\pi_ros_nodes\\CostToGo_J_scaled_2026-10-26A.mat"
+   },
+   "gaps_s": [
+    3.0,
+    2.0,
+    1.0
+   ],
+   "record": true
+  },
+  "topic_counts": {
+   "/comms_status": 5,
+   "/ems_command": 39,
+   "/ems_diagnostics": 39,
+   "/h2_usage": 261,
+   "/soc_diagnostics": 261,
+   "/vehicle_state": 261
+  }
+ },
+ "options": {
+  "bind_ip": "192.168.1.100",
+  "cmd": null,
+  "com": null,
+  "command_port": 5001,
+  "drop_every": null,
+  "expect_bench_test": 1,
+  "force": false,
+  "late_every": null,
+  "late_ms": 8.0,
+  "lookahead": null,
+  "no_run_log": false,
+  "plan_step": "fw39-bench/08 live-sdp-ftp75",
+  "preflight_s": 2.0,
+  "rate_every": 0.0,
+  "runs_dir": "C:\\Users\\ricky\\Downloads\\PiEmulator_1.3.0\\PiEmulator\\runs\\plan_fw39-bench_20261204_083038",
+  "share": null,
+  "share_override": false,
+  "teensy_ip": "192.168.1.50",
+  "telemetry_port": 5000,
+  "vbatt_stop": 7.6
+ },
+ "profile_title": "live EMS sdp, drive cycle FTP75_smoothed_50Hz_3.5mps.csv",
+ "results": {
+  "board_entered_run": true,
+  "board_idle_after_stop": true,
+  "board_state_final": 1,
+  "duration_s": 6.383838100009598,
+  "emergency_safe_sent": 0,
+  "end_reason": "stopped: Pi EMS silent (/ems_command count flat at 30 for 496 ms; the bridge has nothing to send)",
+  "errors": [],
+  "first_run_request_t_s": 3.120001200004481,
+  "freezes": 0,
+  "idle_reply": "Idle keys: T = State 98 (TEST) | S = 1 Hz sensor stream on/off | L = Run log on/off (RLnnnn.BLG, samples Idle/Run/Finish) | # = loop/share/drive rates since the last # (also in Run) | ? = this list",
+  "laptop_clock_at_end": {
+   "local_iso": "2026-12-04T08:43:54-0800",
+   "perf_counter": 277350.3469827,
+   "time_time": 1796402634.2586043,
+   "tz": [
+    "Pacific Standard Time",
+    "Pacific Daylight Time"
+   ],
+   "utc_iso": "2026-12-04T16:43:54Z"
+  },
+  "lookahead_summary": null,
+  "packet_rate": {
+   "counter_breaks": 0,
+   "designed_gaps": 0,
+   "fail_reasons": [
+    "lost slots 11.871 % > 0.1 %",
+    "gap 356.6 ms > 250 ms"
+   ],
+   "frame_breaks": 0,
+   "grid_max_ms": 15.141099998727446,
+   "grid_p50_ms": 0.0004999653901993639,
+   "grid_p99_ms": 6.374399974010885,
+   "lengths": [
+    22
+   ],
+   "lost_fraction": 0.11870503597122302,
+   "lost_slots": 33,
+   "max_ms": 356.5583999734372,
+   "mean_ms": 22.802187295174456,
+   "min_ms": 4.850899975281209,
+   "off_grid_2ms": 5,
+   "off_grid_fraction": 0.02040816326530612,
+   "outside_20pm0p2": 19,
+   "outside_fraction": 0.0778688524590164,
+   "p50_ms": 19.999900017865002,
+   "p999_ms": 356.5583999734372,
+   "p99_ms": 123.83080000290647,
+   "packets": 245,
+   "reanchors": 4,
+   "rule": "WQ-082 send-grid rule: FAIL on a counter/length/frame break, lost slots > max(0.1 %, 3) or a gap > 250 ms; WARN on any stall (gap > 30 ms), grid p99 > 0.5 ms, > 0.5 % of frames > 2 ms off grid, or a gap > 100 ms",
+   "segments": 5,
+   "slots": 278,
+   "spacings": 244,
+   "stall_gaps_ms": [
+    356.6,
+    228.7,
+    123.8,
+    41.8,
+    35.1
+   ],
+   "stall_max_ms": 356.5583999734372,
+   "stalls": 5,
+   "verdict": "FAIL",
+   "warn_reasons": [
+    "5 stall(s), max 356.6 ms",
+    "grid p99 6.374 ms > 0.5 ms",
+    "2.04 % of frames > 2 ms off grid"
+   ]
+  },
+  "packets_sent": 245,
+  "rate_lines": [],
+  "run_log": {
+   "armed": true,
+   "blg_name": "RL0280.BLG",
+   "closed": {
+    "dropped": 0,
+    "name": "RL0280.BLG",
+    "records": 5576
+   },
+   "notes": [],
+   "teensy_ms_at_open": 897156
+  },
+  "state_lines": [
+   [
+    277347.0831876,
+    "State 1 -> State 2 (RUN)"
+   ],
+   [
+    277349.2398816,
+    "State 2 -> State 3 (FINISH)"
+   ],
+   [
+    277349.2398952,
+    "State 3 -> State 1 (IDLE)"
+   ]
+  ],
+  "stop_reason": "Pi EMS silent (/ems_command count flat at 30 for 496 ms; the bridge has nothing to send)",
+  "stop_t_s": 5.060394699976314,
+  "telemetry": {
+   "bad": 0,
+   "counter_gaps": 0,
+   "foreign": 0,
+   "last": {
+    "I_batt": 0.024175822734832764,
+    "I_charge": 0.0,
+    "I_fc": 0.0,
+    "V_batt": 8.130828857421875,
+    "V_bus": 15.93041706085205,
+    "V_chg": 0.0,
+    "V_fc": 10.015254974365234,
+    "V_rgn": 13.695540428161621,
+    "charger_status": 0,
+    "checksum": 174,
+    "droop_bt_q16": 52465,
+    "droop_fc_q16": 38811,
+    "error_code": 0,
+    "error_source_state": 0,
+    "fault_flags": 0,
+    "pkt_counter": 42779,
+    "power_share_actual": 0.0,
+    "switch_state": 38,
+    "sync": 170,
+    "timestamp_ms": 903477,
+    "v_actual": 0.0
+   },
+   "packets": 307,
+   "teensy_ms_first": 896953,
+   "teensy_ms_last": 903477
+  },
+  "usb_notes": [],
+  "valid_33_byte_before_run_request": false
+ },
+ "run_label": "08_live-sdp-ftp75_20261204_084346",
+ "run_tag": 3842662460,
+ "run_tag_hex": "0xE50A603C",
+ "stalls": {
+  "file": "stalls.csv",
+  "gap_min_ms": 30.0,
+  "gc": {
+   "0": {
+    "count": 1,
+    "max_ms": 0.206,
+    "total_ms": 0.206
+   }
+  },
+  "gc_log_min_ms": 1.0,
+  "sources": {
+   "bridge-rx": {
+    "gaps_over_min": 0,
+    "max_gap_ms": 22.971,
+    "ticks": 507
+   },
+   "main-rx": {
+    "gaps_over_min": 4,
+    "max_gap_ms": 460.756,
+    "ticks": 428
+   },
+   "sdp_ems_node/timer0": {
+    "gaps_over_min": 1,
+    "max_gap_ms": 683.902,
+    "ticks": 38
+   },
+   "sender": {
+    "gaps_over_min": 3,
+    "max_gap_ms": 341.524,
+    "ticks": 951
+   },
+   "teensy_bridge_node/timer0": {
+    "gaps_over_min": 1,
+    "max_gap_ms": 670.382,
+    "ticks": 261
+   },
+   "teensy_bridge_node/timer1": {
+    "gaps_over_min": 1,
+    "max_gap_ms": 260.405,
+    "ticks": 5
+   },
+   "teensy_bridge_node/timer2": {
+    "gaps_over_min": 1,
+    "max_gap_ms": 668.405,
+    "ticks": 53
+   }
+  },
+  "write_error": null
+ },
+ "tool": "pi_emulator",
+ "usb": {
+  "connected": true,
+  "port": "COM8"
+ },
+ "version": "1.3.0"
+}

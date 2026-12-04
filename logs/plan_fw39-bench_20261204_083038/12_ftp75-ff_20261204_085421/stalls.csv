@@ -1,0 +1,9 @@
+perf_s,run_t_s,source,kind,length_ms,interval_ms,expected_ms,thread,detail
+277979.654060,0.369330,gc,gc,9.196,9.196,0.000,pi-emulator-sender,generation 1 collected 1162 uncollectable 0
+278005.442533,26.157802,sender,gap,39.010,39.010,0.000,pi-emulator-sender,
+278005.452754,26.168024,main-rx,gap,49.412,49.412,0.000,MainThread,
+278009.729892,30.445162,sender,gap,42.890,42.890,0.000,pi-emulator-sender,
+278009.753519,30.468788,main-rx,gap,65.933,65.933,0.000,MainThread,
+278119.995488,140.710758,sender,gap,30.448,30.448,0.000,pi-emulator-sender,
+278120.031562,140.746831,sender,gap,36.074,36.074,0.000,pi-emulator-sender,
+278120.041671,140.756940,main-rx,gap,66.776,66.776,0.000,MainThread,

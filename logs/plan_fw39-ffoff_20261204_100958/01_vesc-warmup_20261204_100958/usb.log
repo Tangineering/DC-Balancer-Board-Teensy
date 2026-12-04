@@ -1,0 +1,5 @@
+282515.863099 [BUILD] fw=1039 BENCH_TEST=1 HIL_SIM=0 USE_ETHERNET=1 USE_DRIVE_FEEDFORWARD=0 FC_CHARGE_ALLOWED=0
+282515.863115 Idle keys: T = State 98 (TEST) | S = 1 Hz sensor stream on/off | L = Run log on/off (RLnnnn.BLG, samples Idle/Run/Finish) | # = loop/share/drive rates since the last # (also in Run) | ? = this list
+282518.868491 State 1 -> State 2 (RUN)
+282529.868274 State 2 -> State 3 (FINISH)
+282529.868851 State 3 -> State 1 (IDLE)

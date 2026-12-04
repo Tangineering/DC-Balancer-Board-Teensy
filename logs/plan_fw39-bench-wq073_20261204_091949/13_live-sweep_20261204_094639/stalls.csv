@@ -1,0 +1,11 @@
+perf_s,run_t_s,source,kind,length_ms,interval_ms,expected_ms,thread,detail
+281116.606659,0.004176,gc,gc,2.087,2.087,0.000,pi-node-bridge,generation 0 collected 155 uncollectable 0
+281129.641875,13.039392,main-rx,gap,33.685,33.685,0.000,MainThread,
+281129.647257,13.044775,teensy_bridge_node/timer0,gap,32.004,52.004,20.000,pi-node-bridge,
+281129.648957,13.046475,teensy_bridge_node/timer1,gap,34.317,1034.317,1000.000,pi-node-bridge,
+281129.649595,13.047113,teensy_bridge_node/timer2,gap,31.273,131.273,100.000,pi-node-bridge,
+281154.546355,37.943872,sweep_ems_node/timer0,gap,35.977,85.977,50.000,pi-node-sweep,
+281154.546518,37.944035,teensy_bridge_node/timer0,gap,34.903,54.903,20.000,pi-node-bridge,
+281154.547387,37.944904,sender,gap,31.244,31.244,0.000,pi-emulator-sender,
+281154.548057,37.945575,teensy_bridge_node/timer2,gap,34.214,134.214,100.000,pi-node-bridge,
+281154.556889,37.954407,main-rx,gap,35.336,35.336,0.000,MainThread,
